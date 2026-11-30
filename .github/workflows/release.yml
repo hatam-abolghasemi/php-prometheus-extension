@@ -1,0 +1,153 @@
+name: Release
+
+# Push an annotated tag vX.Y.Z; its message is the title after the dash:
+#   git tag -a v0.0.1 -m "short description" && git push origin v0.0.1
+# Or rerun for an existing tag: Actions -> Release -> Run workflow.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag, e.g. v0.0.1"
+        required: true
+      title:
+        description: "Title after the dash (default: the tag's message)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Check version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not vX.Y.Z"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.v.outputs.tag }}
+      - name: Tag, source, package.xml and changelog agree
+        env:
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          src=$(sed -n 's/^#define PHP_PROMETHEUS_VERSION "\(.*\)"/\1/p' src/php_prometheus.h)
+          pkg=$(sed -n 's|.*<release>\(.*\)</release>.*|\1|p' package.xml)
+          [ "$src" = "$V" ] || { echo "::error::src/php_prometheus.h has $src, tag is $V"; exit 1; }
+          [ "$pkg" = "$V" ] || { echo "::error::package.xml has $pkg, tag is $V"; exit 1; }
+          grep -q "^## ${V}\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## ${V}' section"; exit 1; }
+
+  ci:
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: php${{ matrix.php }}-${{ matrix.ts }}-${{ matrix.libc }}-${{ matrix.arch }}
+    needs: [prepare, ci]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
+        ts: [nts, zts]
+        libc: [glibc, musl]
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - name: Build and test in the official image
+        env:
+          IMAGE: php:${{ matrix.php }}-${{ matrix.ts == 'zts' && 'zts' || 'cli' }}${{ matrix.libc == 'musl' && '-alpine' || '' }}
+          NAME: php_prometheus-${{ needs.prepare.outputs.version }}-php${{ matrix.php }}-${{ matrix.ts }}-${{ matrix.libc }}-${{ matrix.arch }}.so
+        run: |
+          docker run --rm -v "$PWD:/src" "$IMAGE" /src/.github/scripts/build.sh
+          mkdir -p dist && cp modules/php_prometheus.so "dist/$NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: so-php${{ matrix.php }}-${{ matrix.ts }}-${{ matrix.libc }}-${{ matrix.arch }}
+          path: dist/*.so
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Title and notes
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          V: ${{ needs.prepare.outputs.version }}
+          TITLE: ${{ github.event.inputs.title }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          if [ -z "$TITLE" ]; then
+            TITLE=$(git tag -l --format='%(contents:subject)' "$TAG")
+            case "$TITLE" in "$TAG"|"$V") TITLE="" ;; esac
+          fi
+          if [ -n "$TITLE" ]; then echo "TITLE=$TAG — $TITLE" >> "$GITHUB_ENV"; else echo "TITLE=$TAG" >> "$GITHUB_ENV"; fi
+          (cd dist && sha256sum *.so > SHA256SUMS)
+          python3 - <<'PY' > notes.md
+          import os, re
+          v, tag, repo = os.environ["V"], os.environ["TAG"], os.environ["REPO_URL"]
+          text = open("CHANGELOG.md").read()
+          sec = text.split(f"\n## {v}\n", 1)[1].split("\n## ", 1)[0].strip("\n")
+          out, cur = [], ""
+          for line in sec.split("\n"):
+              if not line.strip():
+                  if cur: out.append(cur); cur = ""
+                  out.append("")
+              elif line.startswith("#") or re.match(r"^\s*- ", line):
+                  if cur: out.append(cur)
+                  cur = line.rstrip()
+              else:
+                  cur = f"{cur} {line.strip()}" if cur else line.rstrip()
+          if cur: out.append(cur)
+          body = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+          body = re.sub(r"\]\((?!https?://)([^)]+)\)", lambda m: f"]({repo}/blob/{tag}/{m.group(1)})", body)
+          fence = "`" * 3
+          print(body)
+          print()
+          print("Downloads: one `.so` per PHP version, NTS/ZTS, glibc/musl and CPU, named")
+          print(f"`php_prometheus-{v}-php<version>-<nts|zts>-<glibc|musl>-<amd64|arm64>.so`; checksums in `SHA256SUMS`.")
+          print()
+          print(fence + "bash")
+          print("# e.g. PHP 8.3, NTS, Debian/Ubuntu, x86_64")
+          print(f"curl -fLo \"$(php-config --extension-dir)/php_prometheus.so\" \\")
+          print(f"  {repo}/releases/download/{tag}/php_prometheus-{v}-php8.3-nts-glibc-amd64.so")
+          print("echo 'extension=php_prometheus.so' > \"$(php --ini | sed -n 's/^Scan for additional .ini files in: //p')/php_prometheus.ini\"")
+          print(fence)
+          PY
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes-file notes.md --latest
+            gh release upload "$TAG" dist/*.so dist/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" --title "$TITLE" --notes-file notes.md --latest --verify-tag dist/*.so dist/SHA256SUMS
+          fi

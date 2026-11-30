@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: PHP ${{ matrix.php }} ${{ matrix.ts }} ${{ matrix.libc }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
+        ts: [nts, zts]
+        libc: [glibc]
+        include:
+          - {php: "8.4", ts: nts, libc: musl}
+          - {php: "8.4", ts: zts, libc: musl}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build (-Werror) and run the tests without opcache, with opcache, with the tracing JIT
+        env:
+          IMAGE: php:${{ matrix.php }}-${{ matrix.ts == 'zts' && 'zts' || 'cli' }}${{ matrix.libc == 'musl' && '-alpine' || '' }}
+        run: docker run --rm -v "$PWD:/src" "$IMAGE" /src/.github/scripts/build.sh
+
+  sanitizers:
+    name: AddressSanitizer and UndefinedBehaviorSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with sanitizers and run the tests
+        run: |
+          docker run --rm -v "$PWD:/src" php:8.4-cli sh -euc '
+            apt-get update -qq >/dev/null && apt-get install -y -qq $PHPIZE_DEPS >/dev/null
+            docker-php-ext-install pcntl >/dev/null 2>&1
+            cd /src && phpize >/dev/null && ./configure --enable-php-prometheus >/dev/null
+            make CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" \
+                 LDFLAGS="-fsanitize=address,undefined"
+            # PHP loads extensions with RTLD_DEEPBIND, which the sanitizers refuse: strip it
+            printf "#define _GNU_SOURCE\n#include <dlfcn.h>\nvoid *dlopen(const char *f, int fl) { static void *(*r)(const char *, int); if (!r) r = dlsym(RTLD_NEXT, \"dlopen\"); return r(f, fl & ~RTLD_DEEPBIND); }\n" > /tmp/nodeepbind.c
+            gcc -shared -fPIC -o /tmp/nodeepbind.so /tmp/nodeepbind.c -ldl
+            export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:verify_asan_link_order=0
+            export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
+            export LD_PRELOAD="/tmp/nodeepbind.so:$(gcc -print-file-name=libasan.so):$(gcc -print-file-name=libubsan.so)"
+            NO_INTERACTION=1 REPORT_EXIT_STATUS=1 make test TESTS="-q --show-diff tests/"'
+
+  fpm:
+    name: php-fpm ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.4", "8.6"]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Workers, reload, daemonize and stop under php-fpm
+        run: |
+          docker run --rm -v "$PWD:/src" php:${{ matrix.php }}-fpm sh -euc '
+            apt-get update -qq >/dev/null && apt-get install -y -qq procps >/dev/null
+            /src/.github/scripts/build.sh --no-test
+            /src/tests/integration/fpm.sh /usr/local/sbin/php-fpm /src/modules/php_prometheus.so'
+
+  swoole:
+    name: Swoole
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Coroutines and worker processes under Swoole
+        run: |
+          docker run --rm -v "$PWD:/src" php:8.4-cli sh -euc '
+            apt-get update -qq >/dev/null && apt-get install -y -qq git libbrotli-dev >/dev/null
+            /src/.github/scripts/build.sh --no-test
+            git clone -q --depth 1 --branch v6.3.0 https://github.com/swoole/swoole-src.git /tmp/swoole
+            cd /tmp/swoole && phpize >/dev/null && ./configure >/dev/null && make -j"$(nproc)" >/dev/null
+            /src/tests/integration/swoole.sh /tmp/swoole/modules/swoole.so /src/modules/php_prometheus.so'
+
+  frankenphp:
+    name: FrankenPHP
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Classic and worker mode under FrankenPHP
+        run: |
+          docker run --rm -v "$PWD:/src" dunglas/frankenphp:php8.4 sh -euc '
+            /src/.github/scripts/build.sh --no-test
+            /src/tests/integration/frankenphp.sh "$(command -v frankenphp)" /src/modules/php_prometheus.so'
