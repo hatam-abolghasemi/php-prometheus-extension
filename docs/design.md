@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 0.0.5. Target: PHP 8.1 to 8.6, NTS and ZTS, Linux x86_64 and aarch64.
+Status: describes 0.0.6. Target: PHP 8.1 to 8.6, NTS and ZTS, Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
 what it does and does not promise. Every engine interaction named here was
@@ -218,9 +218,17 @@ Notes:
 
 Filtering, also decided on a cache miss: a function is **excluded** (not
 observed at all, the same as `exclude`) when it matches `exclude`, or when
-`functions = app` and it is outside the application's code: a built-in with no
-category, or a user function whose `op_array.filename` matches
-`exclude_paths`. A match in `include` or in a user `categories` rule overrides
+`functions = app` and it is outside what is observed by default: a built-in
+whose category isn't in `app_categories` (default `db,cache,http,net,fs,proc,sleep`:
+where code waits; `regex`, `json`, `serialize`, `crypto` and `compress` only
+compute, and `preg_match` alone is often the most called function in a
+framework application, at about a microsecond a call), a user function whose
+`op_array.filename` matches `exclude_paths`, or, unless `app_constructors`
+is on, a user-defined `__construct`: called once per object, usually a few
+assignments, and its time stays in the caller. Built-in constructors are not
+affected, so `PDO::__construct`, the database connect, stays observed. A
+name pattern can't tell the two apart, which is why this is not an entry in
+the default `exclude` list. A match in `include` or in a user `categories` rule overrides
 the second case, so one library can be brought back by name. Closures are
 judged by the file they are defined in: an application closure passed to a
 library is observed, a library's own closure is not. Excluded user functions
@@ -716,6 +724,8 @@ the setting and uses the default.
 | `php_prometheus.mode` | `self` | `self`, `leaf`, `inclusive` |
 | `php_prometheus.functions` | `app` | `app`: user functions outside `exclude_paths` and categorized built-ins; `all` |
 | `php_prometheus.exclude_paths` | `*/vendor/*` | comma-separated globs on the defining file's full path |
+| `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | categories whose built-ins `functions = app` observes |
+| `php_prometheus.app_constructors` | `0` | bool: with `functions = app`, observe constructors defined in the app's code |
 | `php_prometheus.include` | empty (all) | comma-separated globs on display names |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists` | same |
 | `php_prometheus.sample_rate` | `1` | integer 1 to 1000000; 1 = time every call |
@@ -740,8 +750,9 @@ wiki page; registering it is a follow-up after 0.0.1.
 
 ## 12. Metrics
 
-Function level (label `name`):
-- `php_function_calls_total{name,status}`, `status` = `ok|exception|abort`
+Function level (labels `name` and, since 0.0.6, `category`: the function's
+one category, so it adds no series; `name="other"` is one series per category):
+- `php_function_calls_total{name,category,status}`, `status` = `ok|exception|abort`
 - `php_function_duration_seconds_total{name}`: total time of sampled calls,
   as the mode measures it. Average per call: divide by calls (by
   `calls / sample_rate` when sampling).
@@ -752,10 +763,11 @@ Function level (label `name`):
   already a v2 metric (`max_duration`).
 - `php_function_duration_seconds_histogram{name}` (`duration_histogram`, off):
   for percentiles.
-- off by default: `php_function_cpu_seconds_total`,
+- `php_function_cpu_seconds_total` (off by default),
   `php_function_memory_peak_bytes_total` and
   `php_function_memory_retained_bytes_total` (section 5),
-  `php_function_input_bytes_total`, `php_function_output_bytes_total` (shallow:
+  `php_function_input_bytes_total`, `php_function_output_bytes_total` (on by
+  default since 0.0.5; shallow:
   string length, array element count, other types 0). Averages per call come
   from PromQL: `rate(x[5m]) / rate(php_function_calls_total[5m])`.
 - `name="other"` has calls, total time and the collectors, but no gauge: its
