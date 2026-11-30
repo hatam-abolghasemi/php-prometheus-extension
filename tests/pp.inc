@@ -1,5 +1,13 @@
 <?php
 /* Shared helpers: scrape this process group's own listener over HTTP. */
+
+/* PHP 7.4: the PHP 8 string functions the tests use (these get observed as
+ * user functions there, but are mostly called after the scrape) */
+if (!function_exists('str_contains')) {
+    function str_contains(string $h, string $n): bool { return $n === '' || strpos($h, $n) !== false; }
+    function str_starts_with(string $h, string $n): bool { return strncmp($h, $n, strlen($n)) === 0; }
+    function str_ends_with(string $h, string $n): bool { return $n === '' || substr($h, -strlen($n)) === $n; }
+}
 /* Waits until the port is listening, without connecting: a refused connection
  * raises a warning, which php_errors_total would count even under @. */
 function pp_wait_listen(int $port): void
@@ -13,7 +21,7 @@ function pp_wait_listen(int $port): void
             }
             foreach (explode("\n", $t) as $line) {
                 $c = preg_split('/\s+/', trim($line));
-                if (isset($c[3]) && $c[3] === '0A' && str_ends_with($c[1] . ' ', $hex)) {
+                if (isset($c[3]) && $c[3] === '0A' && substr($c[1] . ' ', -strlen($hex)) === $hex) {
                     return; /* 0A: LISTEN */
                 }
             }
