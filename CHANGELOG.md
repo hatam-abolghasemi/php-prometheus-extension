@@ -1,17 +1,36 @@
 # Changelog
 
-## 0.2.1
+## 0.2.2
 
-The first release with PHP 7 builds: 0.1.0 and 0.2.0 were tagged, but their
-releases failed to build on the Debian-based PHP 7 images and were never
-published. Everything in them is in this release; their sections in
-[CHANGELOG.md](CHANGELOG.md) have the details:
+The first published release with PHP 7 builds: 0.1.0, 0.2.0 and 0.2.1 were
+tagged, but their releases failed to build on the Debian-based PHP 7 images
+and were never published. Everything in them is in this release; their
+sections in [CHANGELOG.md](CHANGELOG.md) have the details:
 
 - **PHP 7.0 to 7.4**, NTS and ZTS, glibc and musl, amd64 and arm64, through a
   `zend_execute_ex` backend chosen at build time; 8.x builds are unchanged.
   The differences from PHP 8 are in the README under "PHP 7".
 - The Grafana dashboard imports again: its data source variable lacked the
   text and value the v2 schema requires.
+- The build script installs its tools on the retired Debian releases the
+  PHP 7 images are built on (0.2.1).
+
+### Fixed
+
+- **CI and the release failed on PHP 7.0's images** (Debian stretch): the
+  archive's stretch signatures are by keys that expired in the image or that
+  it doesn't have, so apt refused the packages as unauthenticated. CI now
+  installs `debian-archive-keyring` on the runner, from Ubuntu's verified
+  repositories, and mounts it read-only into the container, where the build
+  script trusts those keys for archive.debian.org only. Packages are never
+  installed unauthenticated.
+- The php-fpm CI job installed `procps` before the build script had repaired
+  the package sources of retired Debian releases; it now does so after.
+
+## 0.2.1
+
+Tagged but never published: its release still failed on PHP 7.0 (see
+0.2.2).
 
 ### Fixed
 
