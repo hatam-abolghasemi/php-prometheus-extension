@@ -15,7 +15,8 @@ function temp() { $s = str_repeat('x', 4 << 20); strrev('a'); unset($s); }
 $keep = [];
 function keep(array &$k) { $k[] = str_repeat('y', 1 << 20); }
 function echoes(string $s, array $a) { return $s; }
-burn(); usleep(50000); temp(); keep($keep); echoes(str_repeat('z', 100), [1, 2, 3]);
+/* the result is used: on PHP 7.4 an unused result reaches no hook */
+burn(); usleep(50000); temp(); keep($keep); $r = echoes(str_repeat('z', 100), [1, 2, 3]);
 $m = pp_scrape(19816);
 $v = fn($f, $n) => (float) pp_value($m, "php_function_{$f}{name=\"$n\"}");
 /* working: CPU close to wall time; waiting: CPU near zero */

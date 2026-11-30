@@ -1,5 +1,7 @@
 --TEST--
 Interleaved fibers keep each call chain right (self mode)
+--SKIPIF--
+<?php if (PHP_VERSION_ID < 80100) die('skip Fibers need PHP 8.1'); ?>
 --INI--
 php_prometheus.listen=127.0.0.1:19819
 php_prometheus.mode=self
