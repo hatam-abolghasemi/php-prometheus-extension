@@ -45,7 +45,8 @@ jobs:
           V: ${{ steps.v.outputs.version }}
         run: |
           src=$(sed -n 's/^#define PHP_PROMETHEUS_VERSION "\(.*\)"/\1/p' src/php_prometheus.h)
-          pkg=$(sed -n 's|.*<release>\(.*\)</release>.*|\1|p' package.xml)
+          # the <release> inside <version>, not the one inside <stability>
+          pkg=$(sed -n '/<version>/,/<\/version>/s|.*<release>\(.*\)</release>.*|\1|p' package.xml)
           [ "$src" = "$V" ] || { echo "::error::src/php_prometheus.h has $src, tag is $V"; exit 1; }
           [ "$pkg" = "$V" ] || { echo "::error::package.xml has $pkg, tag is $V"; exit 1; }
           grep -q "^## ${V}\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## ${V}' section"; exit 1; }
