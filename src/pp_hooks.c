@@ -164,13 +164,18 @@ static void pp_begin(zend_execute_data *ex)
 
 static zend_always_inline void observe(pp_slot *s, uint64_t ns)
 {
-	uint32_t b = 0, nb = pp_cfg.nbounds;
-	while (b < nb && ns > pp_cfg.bounds_ns[b]) {
-		b++;
-	}
-	pp_add(&s->buckets[b], 1);
+	pp_add(&s->timed, 1);
 	pp_add(&s->sum_ns, ns);
-	__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
+	if (pp_cfg.last_duration) {
+		__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
+	}
+	if (pp_cfg.buckets) { /* off by default: histograms are opt-in */
+		uint32_t b = 0, nb = pp_cfg.nbounds;
+		while (b < nb && ns > pp_cfg.bounds_ns[b]) {
+			b++;
+		}
+		pp_add(&s->buckets[b], 1);
+	}
 }
 
 static zend_always_inline pp_slot *slot_of(pp_centry *e, const zend_function *f)
