@@ -134,11 +134,10 @@ jobs:
           print("Downloads: one `.so` per PHP version, NTS/ZTS, glibc/musl and CPU, named")
           print(f"`php_prometheus-{v}-php<version>-<nts|zts>-<glibc|musl>-<amd64|arm64>.so`; checksums in `SHA256SUMS`.")
           print()
+          print("Install the one matching this machine's PHP, checked against `SHA256SUMS`:")
+          print()
           print(fence + "bash")
-          print("# e.g. PHP 8.3, NTS, Debian/Ubuntu, x86_64")
-          print(f"curl -fLo \"$(php-config --extension-dir)/php_prometheus.so\" \\")
-          print(f"  {repo}/releases/download/{tag}/php_prometheus-{v}-php8.3-nts-glibc-amd64.so")
-          print("echo 'extension=php_prometheus.so' > \"$(php --ini | sed -n 's/^Scan for additional .ini files in: //p')/php_prometheus.ini\"")
+          print(f"curl -fsSL {repo.replace('https://github.com/', 'https://raw.githubusercontent.com/')}/main/install.sh | sudo VERSION={v} sh")
           print(fence)
           PY
       - name: Create or update the release
