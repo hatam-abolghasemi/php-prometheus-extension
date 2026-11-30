@@ -20,6 +20,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -130,12 +131,12 @@ static void o_family(out_t *o, const char *name, const char *type, const char *h
 /* ---------------------------------------------------------------- snapshot */
 
 typedef struct {
-	uint64_t calls[3], sum, last, cpu, peak, retained, in, out;
+	uint64_t calls[3], sum, last, timed, cpu, peak, retained, in, out;
 	uint64_t b[PP_MAX_BUCKETS];
 } snap_t;
 
 typedef struct {
-	uint64_t calls, sum;
+	uint64_t calls, timed, sum;
 	uint64_t b[PP_MAX_BUCKETS];
 } agg_t;
 
@@ -145,6 +146,7 @@ static void snap_add(snap_t *d, const pp_slot *s, uint32_t nb)
 		d->calls[i] += __atomic_load_n(&s->calls[i], __ATOMIC_RELAXED);
 	}
 	d->sum += __atomic_load_n(&s->sum_ns, __ATOMIC_RELAXED);
+	d->timed += __atomic_load_n(&s->timed, __ATOMIC_RELAXED);
 	d->cpu += __atomic_load_n(&s->cpu_ns, __ATOMIC_RELAXED);
 	d->peak += __atomic_load_n(&s->mem_peak, __ATOMIC_RELAXED);
 	d->retained += __atomic_load_n(&s->mem_retained, __ATOMIC_RELAXED);
@@ -159,13 +161,26 @@ static void snap_add(snap_t *d, const pp_slot *s, uint32_t nb)
 	}
 }
 
+/*
+ * Activity, for gauge expiry: per slot, the call count the last scrape saw and
+ * when it last changed. Kept in the listener only and updated at each scrape,
+ * so the hot path pays nothing for it. A function is active while its count
+ * changed within php_prometheus.gauge_expiry seconds.
+ */
+typedef struct {
+	uint64_t calls;
+	uint64_t changed_ms;
+} seen_t;
+
+static seen_t *seen;
+
 /* ---------------------------------------------------------------- connections */
 
 enum { C_FREE, C_READ, C_WRITE };
 
 enum {
-	F_CALLS, F_DURATION, F_LAST, F_CPU, F_PEAK, F_RETAINED, F_IN, F_OUT,
-	F_CAT_CALLS, F_CAT_DURATION, F_RUNTIME, F_META, F_END
+	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_PEAK, F_RETAINED, F_IN, F_OUT,
+	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
 };
 
 typedef struct {
@@ -181,6 +196,7 @@ typedef struct {
 	int      fam;
 	uint32_t idx;
 	uint64_t t0;
+	uint64_t now_ms;
 	/* computed once at the start of a scrape */
 	agg_t    cats[PP_MAX_CATS];
 	snap_t   other;
@@ -214,6 +230,17 @@ static bool is_alias(const conn_t *c, uint32_t idx)
 	return false;
 }
 
+static bool zeros(void)
+{
+	return pp_hdr->flags & PP_F_ZERO;
+}
+
+static bool active(const conn_t *c, uint32_t idx)
+{
+	uint64_t expiry = pp_hdr->gauge_expiry_s;
+	return expiry == 0 || !seen || c->now_ms - seen[idx].changed_ms <= expiry * 1000u;
+}
+
 static void scrape_prepare(conn_t *c)
 {
 	uint32_t nb = pp_hdr->nbounds, ns = pp_hdr->nslots;
@@ -223,6 +250,7 @@ static void scrape_prepare(conn_t *c)
 	c->tracked = c->sampled = c->workers = 0;
 	c->naliases = 0;
 	c->t0 = mono_ns();
+	c->now_ms = c->t0 / 1000000u;
 
 	for (uint32_t i = 0; i < ns; i++) {
 		const pp_slot *s = &pp_slots[i];
@@ -232,13 +260,19 @@ static void scrape_prepare(conn_t *c)
 		snap_t v;
 		memset(&v, 0, sizeof(v));
 		snap_add(&v, s, nb);
+		uint64_t calls = v.calls[0] + v.calls[1] + v.calls[2];
+		if (seen && calls != seen[i].calls) {
+			seen[i].calls = calls;
+			seen[i].changed_ms = c->now_ms;
+		}
 		agg_t *a = &c->cats[s->category < PP_MAX_CATS ? s->category : 0];
-		a->calls += v.calls[0] + v.calls[1] + v.calls[2];
+		a->calls += calls;
+		a->timed += v.timed;
 		a->sum += v.sum;
 		for (uint32_t b = 0; b <= nb; b++) {
 			a->b[b] += v.b[b];
-			c->sampled += v.b[b];
 		}
+		c->sampled += v.timed;
 		if (i < PP_MAX_CATS) {
 			snap_add(&c->other, s, nb);
 			continue;
@@ -347,11 +381,15 @@ static const struct { const char *name, *type, *help; uint32_t need; } fams[] = 
 	 "Calls of each observed function by outcome: ok returned, exception threw, abort ended by exit(), "
 	 "a fatal error or a timeout. In leaf mode only calls that called no observed function. "
 	 "name=\"other\" counts functions over php_prometheus.max_functions or outside php_prometheus.include.", 0},
-	{"php_function_duration_seconds", "histogram",
-	 "Wall time of sampled calls: full time in inclusive mode, time minus observed children in self mode, "
-	 "calls that called no observed function in leaf mode.", 0},
-	{"php_function_last_duration_seconds", "gauge",
-	 "Duration of the most recent sampled call of each function, in any worker.", 0},
+	{"php_function_duration_seconds_total", "counter",
+	 "Total wall time of sampled calls: full time in inclusive mode, time minus observed children in self mode, "
+	 "calls that called no observed function in leaf mode. Divide by calls for the average "
+	 "(by calls / php_prometheus.sample_rate when sampling).", 0},
+	{"php_function_duration_seconds", "gauge",
+	 "Duration of the most recent sampled call of each function, in any worker; left out once the function "
+	 "has had no call for php_prometheus.gauge_expiry seconds.", PP_F_LAST},
+	{"php_function_duration_seconds_histogram", "histogram",
+	 "Durations of sampled calls, measured as in php_function_duration_seconds_total.", PP_F_HIST},
 	{"php_function_cpu_seconds_total", "counter",
 	 "Thread CPU time of sampled calls, minus observed children in self mode.", PP_F_CPU},
 	{"php_function_memory_peak_bytes_total", "counter",
@@ -367,13 +405,20 @@ static const struct { const char *name, *type, *help; uint32_t need; } fams[] = 
 	 "other types 0.", PP_F_SIZES},
 };
 
-static void o_slot_family(out_t *o, int fam, const char *name, size_t len, const snap_t *v)
+/*
+ * One function's lines for one family. Without php_prometheus.zero_series,
+ * a series whose value is 0 is not written (no exception or abort line until
+ * one happens), and the last-value gauge only while the function is active.
+ */
+static void o_slot_family(out_t *o, int fam, const char *name, size_t len, const snap_t *v, bool is_active)
 {
 	const char *m = fams[fam].name;
-	switch (fam) {
-		case F_CALLS: {
-			static const char *st[3] = {"ok", "exception", "abort"};
-			for (int i = 0; i < 3; i++) {
+	bool z = zeros();
+
+	if (fam == F_CALLS) {
+		static const char *st[3] = {"ok", "exception", "abort"};
+		for (int i = 0; i < 3; i++) {
+			if (v->calls[i] || z) {
 				o_name_label(o, m, "", name, len);
 				o_str(o, ",status=\"");
 				o_str(o, st[i]);
@@ -381,36 +426,56 @@ static void o_slot_family(out_t *o, int fam, const char *name, size_t len, const
 				o_u64(o, v->calls[i]);
 				o_str(o, "\n");
 			}
-			return;
 		}
-		case F_DURATION:
-			o_hist(o, m, "name", name, len, v->b, v->sum);
-			return;
-		case F_LAST:
+		return;
+	}
+	if (fam == F_LAST) {
+		if (v->timed && is_active) {
 			o_name_label(o, m, "", name, len);
 			o_str(o, "} ");
 			o_secs(o, v->last);
 			o_str(o, "\n");
-			return;
-		default: {
-			uint64_t x = fam == F_CPU ? v->cpu : fam == F_PEAK ? v->peak
-				: fam == F_RETAINED ? v->retained : fam == F_IN ? v->in : v->out;
-			o_name_label(o, m, "", name, len);
-			o_str(o, "} ");
-			if (fam == F_CPU) {
-				o_secs(o, x);
-			} else {
-				o_u64(o, x);
-			}
-			o_str(o, "\n");
 		}
+		return;
 	}
+	if (!v->timed && !z) {
+		return; /* never measured: nothing true to say */
+	}
+	if (fam == F_HIST) {
+		o_hist(o, m, "name", name, len, v->b, v->sum);
+		return;
+	}
+	uint64_t x = fam == F_TIME ? v->sum : fam == F_CPU ? v->cpu : fam == F_PEAK ? v->peak
+		: fam == F_RETAINED ? v->retained : fam == F_IN ? v->in : v->out;
+	o_name_label(o, m, "", name, len);
+	o_str(o, "} ");
+	if (fam == F_TIME || fam == F_CPU) {
+		o_secs(o, x);
+	} else {
+		o_u64(o, x);
+	}
+	o_str(o, "\n");
+}
+
+static void o_cat_line(out_t *o, const char *metric, const char *cat, uint64_t v, bool secs)
+{
+	o_str(o, metric);
+	o_str(o, "{category=\"");
+	o_str(o, cat);
+	o_str(o, "\"} ");
+	if (secs) {
+		o_secs(o, v);
+	} else {
+		o_u64(o, v);
+	}
+	o_str(o, "\n");
 }
 
 /* Write one bounded step of the scrape. Returns false once everything is out. */
 static bool scrape_step(conn_t *c, out_t *o)
 {
 	uint32_t nb = pp_hdr->nbounds, ns = pp_hdr->nslots;
+	bool z = zeros();
 
 	while (c->fam < F_END) {
 		if (c->fam <= F_OUT) {
@@ -431,45 +496,56 @@ static bool scrape_step(conn_t *c, out_t *o)
 				snap_t v;
 				memset(&v, 0, sizeof(v));
 				snap_add(&v, s, nb);
+				bool act = active(c, i);
 				for (uint32_t a = 0; a < c->naliases; a++) {
 					if (c->alias_to[a] == i) {
 						snap_add(&v, &pp_slots[c->alias_from[a]], nb);
+						act = act || active(c, c->alias_from[a]);
 					}
 				}
-				o_slot_family(o, c->fam, s->name, s->name_len, &v);
+				o_slot_family(o, c->fam, s->name, s->name_len, &v, act);
 				return true;
 			}
-			if (c->fam != F_LAST) {
-				o_slot_family(o, c->fam, "other", 5, &c->other);
+			/* "other" has no last-value gauge: its slots can't tell which call was last */
+			uint64_t oc = c->other.calls[0] + c->other.calls[1] + c->other.calls[2];
+			if (c->fam != F_LAST && (oc || z)) {
+				o_slot_family(o, c->fam, "other", 5, &c->other, false);
 			}
 			c->fam++;
 			c->idx = 0;
 			return true;
 		}
-		if (c->fam == F_CAT_CALLS) {
-			o_family(o, "php_category_calls_total", "counter",
-				"Calls by category of the called function, all outcomes; same leaf rule as php_function_calls_total.");
+		if (c->fam == F_CAT_CALLS || c->fam == F_CAT_TIME) {
+			bool calls = c->fam == F_CAT_CALLS;
+			const char *m = calls ? "php_category_calls_total" : "php_category_duration_seconds_total";
+			o_family(o, m, "counter", calls
+				? "Calls by category of the called function, all outcomes; same leaf rule as php_function_calls_total."
+				: "Total wall time of sampled calls by category, measured as in php_function_duration_seconds_total.");
 			for (uint32_t i = 0; i < pp_hdr->ncats; i++) {
-				o_str(o, "php_category_calls_total{category=\"");
-				o_str(o, pp_hdr->cat_names[i]);
-				o_str(o, "\"} ");
-				o_u64(o, c->cats[i].calls);
-				o_str(o, "\n");
+				const agg_t *a = &c->cats[i];
+				if ((calls ? a->calls : a->timed) || z) {
+					o_cat_line(o, m, pp_hdr->cat_names[i], calls ? a->calls : a->sum, !calls);
+				}
 			}
 			c->fam++;
 			return true;
 		}
-		if (c->fam == F_CAT_DURATION) {
-			if (c->idx == 0) {
-				o_family(o, "php_category_duration_seconds", "histogram",
-					"Sampled call durations by category, measured as in php_function_duration_seconds.");
+		if (c->fam == F_CAT_HIST) {
+			if (!(pp_hdr->flags & PP_F_CAT_HIST)) {
+				c->fam++;
+				continue;
 			}
-			if (c->idx < pp_hdr->ncats) {
-				const char *n = pp_hdr->cat_names[c->idx];
-				o_hist(o, "php_category_duration_seconds", "category", n, strlen(n),
-					c->cats[c->idx].b, c->cats[c->idx].sum);
-				c->idx++;
-				return true;
+			if (c->idx == 0) {
+				o_family(o, "php_category_duration_seconds_histogram", "histogram",
+					"Durations of sampled calls by category, measured as in php_function_duration_seconds_total.");
+			}
+			while (c->idx < pp_hdr->ncats) {
+				const agg_t *a = &c->cats[c->idx];
+				const char *n = pp_hdr->cat_names[c->idx++];
+				if (a->timed || z) {
+					o_hist(o, "php_category_duration_seconds_histogram", "category", n, strlen(n), a->b, a->sum);
+					return true;
+				}
 			}
 			c->fam++;
 			c->idx = 0;
@@ -479,11 +555,14 @@ static bool scrape_step(conn_t *c, out_t *o)
 			o_family(o, "php_errors_total", "counter",
 				"Errors raised, by level, counted before error_reporting, @ and error handlers apply.");
 			for (int i = 0; level_names[i]; i++) {
-				o_str(o, "php_errors_total{level=\"");
-				o_str(o, level_names[i]);
-				o_str(o, "\"} ");
-				o_u64(o, __atomic_load_n(&pp_hdr->errors[i], __ATOMIC_RELAXED));
-				o_str(o, "\n");
+				uint64_t n = __atomic_load_n(&pp_hdr->errors[i], __ATOMIC_RELAXED);
+				if (n || z) {
+					o_str(o, "php_errors_total{level=\"");
+					o_str(o, level_names[i]);
+					o_str(o, "\"} ");
+					o_u64(o, n);
+					o_str(o, "\n");
+				}
 			}
 			o_simple(o, "php_gc_runs_total", "counter", "Runs of the garbage collector's cycle collection.",
 				__atomic_load_n(&pp_hdr->gc_runs, __ATOMIC_RELAXED), false);
@@ -853,6 +932,10 @@ static void listener_main(int live_rd)
 		conns[i].state = C_FREE;
 		conns[i].fd = -1;
 	}
+	/* activity table for gauge expiry: listener memory only, 16 bytes per slot */
+	void *p = mmap(NULL, (size_t) pp_hdr->nslots * sizeof(seen_t), PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	seen = p == MAP_FAILED ? NULL : p; /* without it, gauges just never expire */
 
 	int lfd = -1;
 	bool warned = false;
