@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.1
+
+The first release with PHP 7 builds: 0.1.0 and 0.2.0 were tagged, but their
+releases failed to build on the Debian-based PHP 7 images and were never
+published. Everything in them is in this release; their sections in
+[CHANGELOG.md](CHANGELOG.md) have the details:
+
+- **PHP 7.0 to 7.4**, NTS and ZTS, glibc and musl, amd64 and arm64, through a
+  `zend_execute_ex` backend chosen at build time; 8.x builds are unchanged.
+  The differences from PHP 8 are in the README under "PHP 7".
+- The Grafana dashboard imports again: its data source variable lacked the
+  text and value the v2 schema requires.
+
+### Fixed
+
+- **CI and the release failed on every Debian-based PHP 7 image**, with
+  apt-get exiting 100. Debian has retired the releases those images are
+  built on: bullseye's index still lists security updates whose files are
+  gone (404), and stretch and buster are only on archive.debian.org. The
+  build script now tries the image's own package sources, then the release's
+  main repository alone, then archive.debian.org, and says which it used.
+  PHP 8 images are unaffected: their first try succeeds.
+
 ## 0.2.0
 
 Every PHP 7: 7.0, 7.1, 7.2 and 7.3 join 7.4, through the same `zend_execute_ex`
