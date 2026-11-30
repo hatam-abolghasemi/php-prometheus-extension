@@ -79,7 +79,7 @@ jobs:
       - name: Coroutines and worker processes under Swoole
         run: |
           docker run --rm -v "$PWD:/src" php:8.4-cli sh -euc '
-            apt-get update -qq >/dev/null && apt-get install -y -qq git libbrotli-dev >/dev/null
+            apt-get update -qq >/dev/null && apt-get install -y -qq git libssl-dev zlib1g-dev libbrotli-dev >/dev/null
             /src/.github/scripts/build.sh --no-test
             git clone -q --depth 1 --branch v6.3.0 https://github.com/swoole/swoole-src.git /tmp/swoole
             cd /tmp/swoole && phpize >/dev/null && ./configure >/dev/null && make -j"$(nproc)" >/dev/null
