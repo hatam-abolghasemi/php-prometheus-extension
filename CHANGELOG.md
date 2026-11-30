@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.3
+
+### Fixed
+
+- **`php_prometheus_workers` counted one process twice** when several of its
+  threads ran their first PHP code at the same moment, as FrankenPHP worker
+  mode does at startup. Each thread could see the process as new and
+  register it. Now exactly one thread registers a process, and the listener
+  counts each live process once even if it was listed twice.
+- Releases were never published: the release workflow's version check read
+  `<release>alpha</release>` from `package.xml`'s stability block along with
+  the version. It now reads only the version. v0.0.1 and v0.0.2 can be
+  published from their tags with Actions → Release → Run workflow.
+- The Swoole CI job built Swoole without the OpenSSL headers it needs.
+
+### Added
+
+- `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue templates and
+  `.editorconfig`.
+
 ## 0.0.2
 
 Scrapes now carry only what's happening: about 3 series per active function
