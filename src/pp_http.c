@@ -297,9 +297,14 @@ static void scrape_prepare(conn_t *c)
 	}
 	for (uint32_t i = 0; i < PP_MAX_PIDS; i++) {
 		int32_t pid = __atomic_load_n(&pp_hdr->pids[i], __ATOMIC_RELAXED);
-		if (pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)) {
-			c->workers++;
+		if (pid <= 0 || !(kill(pid, 0) == 0 || errno == EPERM)) {
+			continue;
 		}
+		bool dup = false; /* a pid registered twice is still one process */
+		for (uint32_t j = 0; j < i && !dup; j++) {
+			dup = __atomic_load_n(&pp_hdr->pids[j], __ATOMIC_RELAXED) == pid;
+		}
+		c->workers += !dup;
 	}
 }
 
