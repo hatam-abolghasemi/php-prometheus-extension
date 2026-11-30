@@ -94,13 +94,14 @@ applies.
 
 | PHP | User functions | Internal functions |
 |---|---|---|
-| 7.4 | `zend_execute_ex` wrapper | `zend_execute_internal` wrapper |
+| 7.0 to 7.4 | `zend_execute_ex` wrapper | `zend_execute_internal` wrapper |
 | 8.1 | Observer API (`zend_observer_fcall_register`) | `zend_execute_internal` wrapper |
 | 8.2+ | Observer API | Observer API |
 
 8.0 is not supported: the extension has never been built or tested against
-its Observer API, and 8.0 is out of support. 7.4 is, since 0.1.0, through a separate backend chosen
-at compile time; see 3.6.
+its Observer API, and 8.0 is out of support. PHP 7 is supported through a
+separate backend chosen at compile time (7.4 since 0.1.0, 7.0 to 7.3 since
+0.2.0); see 3.6.
 
 Verified in php-src: in 8.1 the observer asserts `function->type !=
 ZEND_INTERNAL_FUNCTION` and never installs on internal functions; from 8.2 the
@@ -294,10 +295,10 @@ a framework turns into exceptions. The help text says exactly that. `level`
 takes one of the 15 `E_*` names in lowercase (`warning`, `deprecated`,
 `user_notice`...).
 
-### 3.6 PHP 7.4
+### 3.6 PHP 7
 
-PHP 7.4 has no Observer API. Since 0.1.0 the extension supports it through a
-second backend, chosen at compile time from `PHP_VERSION_ID`; 8.x builds don't
+PHP 7 has no Observer API. Since 0.1.0 (7.4) and 0.2.0 (7.0 to 7.3) the
+extension supports it through a second backend, chosen at compile time from `PHP_VERSION_ID`; 8.x builds don't
 contain it.
 
 - **User functions** go through a `zend_execute_ex` wrapper: with the pointer
@@ -308,9 +309,16 @@ contain it.
   freed when the call returns, so the shadow stack keeps the function from
   begin, and the return value pointer is read before the call: the caller's
   slot, NULL when the result is unused.
-- **Generators**: the generator function's own call only creates the
-  Generator; its frame has no `ZEND_CALL_GENERATOR` flag and is not observed.
-  Each resume is, as on 8.x.
+- **Generators**: from 7.1 the generator function's own call only creates
+  the Generator; its frame has no `ZEND_CALL_GENERATOR` flag and is not
+  observed. 7.0 creates it without entering the function. Each resume is
+  observed, as on 8.x.
+- **Differences between 7.x minors**, all at compile time: 7.0 to 7.2 have no
+  `zend_gc_get_status` (the GC run counter is read from `GC_G(gc_runs)`), 7.0
+  and 7.1 no `ZEND_ACC_FAKE_CLOSURE` and no `zif_handler` type, and 7.0 to 7.3
+  name anonymous classes after a memory address that differs between
+  processes, so their display name is built from the class's file and start
+  line instead, the same text 7.4 and 8.x produce.
 - **Internal functions** use the same `zend_execute_internal` wrapper as 8.1.
 - **Abort**: a fatal error or `exit()` unwinds with a longjmp, past the
   wrappers' ends. The error callback (a `zend_error_cb` wrapper) and a user
