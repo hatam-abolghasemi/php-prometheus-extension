@@ -1,5 +1,80 @@
 # Changelog
 
+## 0.0.5
+
+Metrics about your own code. Up to 0.0.4 every function was observed: in a
+framework application most of the series, and most of the overhead, were the
+framework's own functions and small built-ins like `str_starts_with` or
+`dirname`, called tens of thousands of times for a few hundred nanoseconds
+each. Now the defaults observe the functions your team wrote and the
+database, cache, HTTP and other I/O calls they make, and nothing else. On a
+request-shaped benchmark the time the extension adds is about a third of
+0.0.4's, with the memory and size collectors on.
+
+### Changed
+
+- **`php_prometheus.functions = app` by default** (new setting). A function is
+  observed when it is defined in a file that doesn't match
+  `php_prometheus.exclude_paths` (new setting, default `*/vendor/*`), when it
+  is a built-in with a category (`db`, `cache`, `http`, `net`, `fs`, `regex`,
+  `json`, `serialize`, `crypto`, `compress`, `sleep`, `proc`), or when
+  `include` or a `categories` rule names it. Everything else is not observed
+  at all, as with `exclude`: no series, and its time counts in the function
+  that called it. The decision is made once per function per process; a
+  call that isn't observed still pays the engine's own observer check, about
+  7 ns (11 ns for built-ins on PHP 8.1). `functions = all` observes every
+  function, as 0.0.4 did.
+- **`php_prometheus.mode = self` by default** (was `leaf`). Your functions
+  call the database, a cache or an HTTP API, so they are rarely leaves; in
+  `self` mode a function's time is its own code plus the library code it
+  calls, minus the observed calls it makes. That answers "which of my
+  functions costs what".
+- **`php_prometheus.collect_memory = 1` and `collect_sizes = 1` by default**
+  (were `0`): about 10 ns each per observed call, worth it now that far fewer
+  calls are observed. An active function has about 7 series instead of 3.
+  `collect_cpu` stays off: two syscalls per timed call, about 350 ns or more.
+- Memory peak is sampled at observed function boundaries, so with fewer
+  calls observed it is a lower bound more often. Retained memory is exact.
+
+### Added
+
+- **Idle slots are recycled** (`php_prometheus.slot_idle_expiry`, new,
+  default `3600` seconds, `0` turns it off). In a long-lived process group
+  the table used to fill up with functions that ran once, and new functions
+  went to `name="other"`. Now, while over 90% of `max_functions` are taken,
+  the listener frees the slots of functions idle that long, until a tenth are
+  free. Their counts move into hidden per-category slots, so category
+  counters never go down; the function's own series disappear and start over
+  at 0 if it runs again. `php_prometheus_recycled_slots_total` counts them.
+  A call pays one extra load from a line that is written only on recycling;
+  the benchmark shows no difference.
+- **Up to 32 categories** (was 16): `php_prometheus.categories` can add 19.
+  Shared memory at default settings is 552 KiB (was 528 KiB).
+- A `proc` category: `exec`, `shell_exec`, `system`, `passthru`, `proc_open`,
+  `proc_close`, `popen`, `pclose`.
+- Swoole's coroutine clients in the built-in categories:
+  `Swoole\Coroutine::sleep` and `Swoole\Coroutine\System::sleep` (`sleep`),
+  its MySQL and PostgreSQL clients (`db`), Redis client (`cache`), HTTP and
+  HTTP/2 clients (`http`), and its client and socket (`net`). Without them
+  `functions = app` would hide a coroutine's waiting.
+- `install.sh`: installs the release `.so` matching the machine's PHP
+  version, NTS/ZTS, libc and CPU, checks it against `SHA256SUMS`, and enables
+  it (with `phpenmod` on Debian and Ubuntu). README: a Quick start, a
+  compatibility table, and recipes for Symfony and Laravel generated code.
+- `bench/app.sh`: a request-shaped benchmark next to the call-heavy one.
+
+### Upgrading from 0.0.4
+
+- To keep 0.0.4's output, set `php_prometheus.functions = all`,
+  `php_prometheus.mode = leaf`, `php_prometheus.collect_memory = 0` and
+  `php_prometheus.collect_sizes = 0`.
+- Series of library functions and uncategorized built-ins stop growing, and
+  the functions that called them now include that time. `name="other"` and
+  category totals no longer count them.
+- On Symfony, add `*/var/cache/*` to `exclude_paths`; on Laravel,
+  `*/storage/framework/*` and `*/bootstrap/cache/*`. Otherwise the generated
+  container, proxies and compiled views count as your code.
+
 ## 0.0.4
 
 ### Fixed
