@@ -22,7 +22,7 @@ command -v curl >/dev/null 2>&1 || die "curl is needed"
 
 phpv=$("$PHP" -n -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')
 ts=$("$PHP" -n -r 'echo PHP_ZTS ? "zts" : "nts";')
-case "$phpv" in 8.[1-6]) ;; *) die "PHP $phpv is not supported (8.1 to 8.6)";; esac
+case "$phpv" in 7.4|8.[1-6]) ;; *) die "PHP $phpv is not supported (7.4, 8.1 to 8.6)";; esac
 
 case "$(uname -m)" in
   x86_64|amd64) arch=amd64 ;;
