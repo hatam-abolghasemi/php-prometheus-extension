@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.3
+
+### Fixed
+
+- **`php_prometheus_workers` was 0 on builds from PHP 7.0's images.** A
+  process puts itself in the pid table at its first call, found through a
+  page the kernel zeroes in each forked child (`MADV_WIPEONFORK`, Linux 4.14).
+  Debian stretch's glibc 2.24 headers don't define that flag, so builds from
+  the php:7.0 images (the released 7.0 `.so` files included) used the
+  fallback, which only checked the pid every 65536 calls: a php-fpm worker
+  serving short requests was never counted. The flag is now defined when the
+  headers lack it, and the fallback (kernels older than 4.14) also checks the
+  pid at each request start, so a worker is counted from its first request.
+  Calls, durations and every other series were not affected. Found by the
+  php-fpm 7.0 CI job.
+
 ## 0.2.2
 
 The first published release with PHP 7 builds: 0.1.0, 0.2.0 and 0.2.1 were

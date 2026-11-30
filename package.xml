@@ -15,15 +15,15 @@
  </lead>
  <date>2026-11-30</date>
  <version>
-  <release>0.2.2</release>
-  <api>0.2.2</api>
+  <release>0.2.3</release>
+  <api>0.2.3</api>
  </version>
  <stability>
   <release>alpha</release>
   <api>alpha</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>The first published release with PHP 7 builds: CI and the release build PHP 7.0 on its retired Debian too. See CHANGELOG.md.</notes>
+ <notes>php_prometheus_workers is counted on builds from PHP 7.0 images and on kernels without MADV_WIPEONFORK. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
