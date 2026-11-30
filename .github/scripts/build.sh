@@ -13,6 +13,14 @@ docker-php-ext-install -j"$(nproc)" pcntl >/dev/null 2>&1   # for the multi-proc
 phpize >/dev/null
 ./configure --enable-php-prometheus >/dev/null
 make -j"$(nproc)" CFLAGS="-O2 -g -Wall -Wextra -Werror"
+# The .so must load on older glibc systems (Ubuntu 22.04, Debian 12, RHEL 8...):
+# fail if it needs anything newer than glibc 2.17. musl builds have no versions.
+newest=$(objdump -T modules/php_prometheus.so | grep -o 'GLIBC_2\.[0-9]*' | sed 's/GLIBC_2\.//' | sort -n | tail -1)
+if [ -n "$newest" ] && [ "$newest" -gt 17 ]; then
+  echo "php_prometheus.so needs GLIBC_2.$newest:"
+  objdump -T modules/php_prometheus.so | grep "GLIBC_2\.$newest"
+  exit 1
+fi
 [ "${1:-}" = "--no-test" ] && exit 0
 # opcache is a shared zend_extension up to PHP 8.4, always built in from 8.5
 OPC=""
