@@ -432,18 +432,38 @@ static const char *level_names[16] = {
 
 static const char *mode_names[] = {"leaf", "self", "inclusive"};
 
+static const char *cat_name(uint8_t cat)
+{
+	return pp_hdr->cat_names[cat < pp_hdr->ncats ? cat : 0];
+}
+
+/* metric{name="...",category="..." (the caller closes the brace) */
 static void o_name_label(out_t *o, const char *metric, const char *suffix,
-		const char *name, size_t len)
+		const char *name, size_t len, uint8_t cat)
 {
 	o_str(o, metric);
 	o_str(o, suffix);
 	o_str(o, "{name=\"");
 	o_label(o, name, len);
+	o_str(o, "\",category=\"");
+	o_str(o, cat_name(cat));
 	o_str(o, "\"");
 }
 
+/* lname="lval" and, for function histograms (cat >= 0), category="..." */
+static void o_hist_labels(out_t *o, const char *lname, const char *lval, size_t lval_len, int cat)
+{
+	o_str(o, lname);
+	o_str(o, "=\"");
+	o_label(o, lval, lval_len);
+	if (cat >= 0) {
+		o_str(o, "\",category=\"");
+		o_str(o, cat_name((uint8_t) cat));
+	}
+}
+
 static void o_hist(out_t *o, const char *metric, const char *lname, const char *lval,
-		size_t lval_len, const uint64_t *b, uint64_t sum)
+		size_t lval_len, int cat, const uint64_t *b, uint64_t sum)
 {
 	uint32_t nb = pp_hdr->nbounds;
 	uint64_t cum = 0;
@@ -451,9 +471,7 @@ static void o_hist(out_t *o, const char *metric, const char *lname, const char *
 		cum += b[i];
 		o_str(o, metric);
 		o_str(o, "_bucket{");
-		o_str(o, lname);
-		o_str(o, "=\"");
-		o_label(o, lval, lval_len);
+		o_hist_labels(o, lname, lval, lval_len, cat);
 		o_str(o, "\",le=\"");
 		if (i < nb) {
 			o_secs(o, pp_hdr->bounds_ns[i]);
@@ -466,17 +484,13 @@ static void o_hist(out_t *o, const char *metric, const char *lname, const char *
 	}
 	o_str(o, metric);
 	o_str(o, "_sum{");
-	o_str(o, lname);
-	o_str(o, "=\"");
-	o_label(o, lval, lval_len);
+	o_hist_labels(o, lname, lval, lval_len, cat);
 	o_str(o, "\"} ");
 	o_secs(o, sum);
 	o_str(o, "\n");
 	o_str(o, metric);
 	o_str(o, "_count{");
-	o_str(o, lname);
-	o_str(o, "=\"");
-	o_label(o, lval, lval_len);
+	o_hist_labels(o, lname, lval, lval_len, cat);
 	o_str(o, "\"} ");
 	o_u64(o, cum);
 	o_str(o, "\n");
@@ -499,7 +513,9 @@ static const struct { const char *name, *type, *help; uint32_t need; } fams[] = 
 	{"php_function_calls_total", "counter",
 	 "Calls of each observed function by outcome: ok returned, exception threw, abort ended by exit(), "
 	 "a fatal error or a timeout. In leaf mode only calls that called no observed function. "
-	 "name=\"other\" counts functions over php_prometheus.max_functions or outside php_prometheus.include.", 0},
+	 "category is the function's category (\"other\": the application's own code and anything uncategorized). "
+	 "name=\"other\" counts functions over php_prometheus.max_functions or outside php_prometheus.include, "
+	 "one series per category.", 0},
 	{"php_function_duration_seconds_total", "counter",
 	 "Total wall time of sampled calls: full time in inclusive mode, time minus observed children in self mode, "
 	 "calls that called no observed function in leaf mode. Divide by calls for the average "
@@ -529,7 +545,8 @@ static const struct { const char *name, *type, *help; uint32_t need; } fams[] = 
  * a series whose value is 0 is not written (no exception or abort line until
  * one happens), and the last-value gauge only while the function is active.
  */
-static void o_slot_family(out_t *o, int fam, const char *name, size_t len, const snap_t *v, bool is_active)
+static void o_slot_family(out_t *o, int fam, const char *name, size_t len, uint8_t cat, const snap_t *v,
+	bool is_active)
 {
 	const char *m = fams[fam].name;
 	bool z = zeros();
@@ -538,7 +555,7 @@ static void o_slot_family(out_t *o, int fam, const char *name, size_t len, const
 		static const char *st[3] = {"ok", "exception", "abort"};
 		for (int i = 0; i < 3; i++) {
 			if (v->calls[i] || z) {
-				o_name_label(o, m, "", name, len);
+				o_name_label(o, m, "", name, len, cat);
 				o_str(o, ",status=\"");
 				o_str(o, st[i]);
 				o_str(o, "\"} ");
@@ -550,7 +567,7 @@ static void o_slot_family(out_t *o, int fam, const char *name, size_t len, const
 	}
 	if (fam == F_LAST) {
 		if (v->timed && is_active) {
-			o_name_label(o, m, "", name, len);
+			o_name_label(o, m, "", name, len, cat);
 			o_str(o, "} ");
 			o_secs(o, v->last);
 			o_str(o, "\n");
@@ -561,12 +578,12 @@ static void o_slot_family(out_t *o, int fam, const char *name, size_t len, const
 		return; /* never measured: nothing true to say */
 	}
 	if (fam == F_HIST) {
-		o_hist(o, m, "name", name, len, v->b, v->sum);
+		o_hist(o, m, "name", name, len, cat, v->b, v->sum);
 		return;
 	}
 	uint64_t x = fam == F_TIME ? v->sum : fam == F_CPU ? v->cpu : fam == F_PEAK ? v->peak
 		: fam == F_RETAINED ? v->retained : fam == F_IN ? v->in : v->out;
-	o_name_label(o, m, "", name, len);
+	o_name_label(o, m, "", name, len, cat);
 	o_str(o, "} ");
 	if (fam == F_TIME || fam == F_CPU) {
 		o_secs(o, x);
@@ -622,13 +639,20 @@ static bool scrape_step(conn_t *c, out_t *o)
 						act = act || active(c, c->alias_from[a]);
 					}
 				}
-				o_slot_family(o, c->fam, s->name, s->name_len, &v, act);
+				o_slot_family(o, c->fam, s->name, s->name_len, s->category, &v, act);
 				return true;
 			}
-			/* "other" has no last-value gauge: its slots can't tell which call was last */
-			uint64_t oc = c->other.calls[0] + c->other.calls[1] + c->other.calls[2];
-			if (c->fam != F_LAST && (oc || z)) {
-				o_slot_family(o, c->fam, "other", 5, &c->other, false);
+			/* name="other", one series per category: its hidden slot. No
+			 * last-value gauge: a hidden slot can't tell which call was last */
+			while (c->fam != F_LAST && c->idx < ns + pp_hdr->ncats) {
+				uint32_t k = c->idx++ - ns;
+				snap_t v;
+				memset(&v, 0, sizeof(v));
+				snap_add(&v, &pp_slots[k], nb);
+				if (v.calls[0] + v.calls[1] + v.calls[2] || z) {
+					o_slot_family(o, c->fam, "other", 5, (uint8_t) k, &v, false);
+					return true;
+				}
 			}
 			c->fam++;
 			c->idx = 0;
@@ -662,7 +686,7 @@ static bool scrape_step(conn_t *c, out_t *o)
 				const agg_t *a = &c->cats[c->idx];
 				const char *n = pp_hdr->cat_names[c->idx++];
 				if (a->timed || z) {
-					o_hist(o, "php_category_duration_seconds_histogram", "category", n, strlen(n), a->b, a->sum);
+					o_hist(o, "php_category_duration_seconds_histogram", "category", n, strlen(n), -1, a->b, a->sum);
 					return true;
 				}
 			}
