@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hatam-abolghasemi/php-prometheus-extension)](https://github.com/hatam-abolghasemi/php-prometheus-extension/releases/latest)
-![PHP](https://img.shields.io/badge/php-8.1%20to%208.6-777BB4?logo=php&logoColor=white)
+![PHP](https://img.shields.io/badge/php-7.4%20%7C%208.1%20to%208.6-777BB4?logo=php&logoColor=white)
 ![NTS and ZTS](https://img.shields.io/badge/NTS%20%26%20ZTS-supported-success)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 
@@ -98,7 +98,7 @@ writing an ini file.
 
 | | Supported | Tested in CI | Notes |
 |---|---|---|---|
-| PHP | 8.1, 8.2, 8.3, 8.4, 8.5, 8.6 | all | a function that is not observed still costs a few ns per call: about 7 ns on 8.2+ (the engine's own observer check), 11 ns for built-ins on 8.1 (observed through `zend_execute_internal`) |
+| PHP | 7.4, and 8.1 to 8.6 (not 8.0) | all | a function that is not observed still costs a few ns per call: about 7 ns on 8.2+ (the engine's own observer check), 11 ns for built-ins on 8.1 (observed through `zend_execute_internal`), 4 to 6 ns on 7.4; 7.4 has [limits of its own](#php-74) |
 | Thread safety | NTS and ZTS | both | |
 | OS and libc | Linux with glibc 2.17 or newer (back to CentOS 7), or musl (Alpine) | both | macOS builds for development |
 | CPU | x86_64, aarch64 | both | |
@@ -243,6 +243,30 @@ php_prometheus.enable = 0
 ```
 
 or per command: `php -d php_prometheus.enable=0 bin/console cache:clear`.
+
+### PHP 7.4
+
+PHP 7.4 has no Observer API, so the extension hooks calls the older way,
+by wrapping `zend_execute_ex` as Xdebug and Tideways do. Everything works
+as on PHP 8, with these differences:
+
+- `php_errors_total` counts the errors that reach PHP's own error handler:
+  every fatal error, and others unless a user error handler (most frameworks
+  install one) took them. PHP 8 reports every error raised.
+- Argument and return sizes count a return value only when the caller uses
+  it.
+- Calls run one C function deeper each, so very deep recursion reaches the C
+  stack limit sooner, as with Xdebug. With another extension that wraps
+  `zend_execute_ex`, both work; which one sees a call first depends on load
+  order.
+- A call that isn't observed still passes through the wrapper: about 4 to
+  6 ns, about what the engine's observer check costs on PHP 8.
+- Not tested under Swoole (its 4.x versions support 7.4); FrankenPHP needs
+  PHP 8.2 anyway.
+
+PHP 7.4 has had no security fixes since November 2022. PHP 8.0 is not
+supported: the extension has never been built or tested against it, and it
+is out of support too.
 
 ### Swoole
 
