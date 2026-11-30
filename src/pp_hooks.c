@@ -5,7 +5,7 @@
  * PHP 8.1:  the Observer API sees user functions only (it asserts on internal
  *           ones), so internal functions go through a zend_execute_internal
  *           wrapper. One hook per function type: nothing is counted twice.
- * PHP 7.4:  no Observer API: user functions go through a zend_execute_ex
+ * PHP 7:    no Observer API: user functions go through a zend_execute_ex
  *           wrapper, internal ones through the same zend_execute_internal
  *           wrapper as 8.1. A fatal error or exit() unwinds with a longjmp
  *           that skips the wrappers' ends, so calls still open are ended as
@@ -355,7 +355,9 @@ static void pp_execute_ex(zend_execute_data *ex)
 	 * runs in the resumes, whose frames carry ZEND_CALL_GENERATOR (as on 8.x,
 	 * each resume is one observation) */
 	if (!f->common.function_name || !PPG(cache)
+#ifdef ZEND_CALL_GENERATOR /* 7.1+; 7.0 creates the Generator without entering the function */
 			|| ((f->common.fn_flags & ZEND_ACC_GENERATOR) && !(ZEND_CALL_INFO(ex) & ZEND_CALL_GENERATOR))
+#endif
 			|| (pp_resolve(f)->flags & PP_CE_EXCLUDED)) {
 		prev_execute_ex(ex);
 		return;
@@ -368,7 +370,7 @@ static void pp_execute_ex(zend_execute_data *ex)
 	pp_end_fn(ex, f, rv);
 }
 
-/* exit() bails out without an exception on 7.4: end the open calls first */
+/* exit() bails out without an exception on 7.x: end the open calls first */
 static int pp_exit_handler(zend_execute_data *ex)
 {
 	if (PPG(cache)) {

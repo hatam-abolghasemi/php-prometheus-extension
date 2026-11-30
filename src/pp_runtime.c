@@ -3,7 +3,7 @@
  *
  * Each hook is an engine function pointer or observer. Pointers are chained:
  * the previous value is saved and called, so other extensions wrapping the
- * same pointer keep working in any load order. PHP 7.4 has neither the error
+ * same pointer keep working in any load order. PHP 7 has neither the error
  * observer nor zend_autoload: errors go through zend_error_cb, autoloading
  * through the handler of spl_autoload_call, which spl_autoload_register()
  * makes the engine's autoloader.
@@ -22,6 +22,9 @@ static int (*prev_gc)(void);
 #if PHP_VERSION_ID >= 80000
 static zend_class_entry *(*prev_autoload)(zend_string *name, zend_string *lc_name);
 #else
+#if PHP_VERSION_ID < 70200
+typedef void (*zif_handler)(INTERNAL_FUNCTION_PARAMETERS);
+#endif
 static zif_handler prev_autoload_call;
 static void (*prev_error_cb)(int type, const char *file, const uint32_t line, const char *format, va_list args);
 #endif
@@ -65,7 +68,7 @@ static void pp_error_cb(int type, zend_string *file, uint32_t line, zend_string 
 }
 #else
 /*
- * 7.4: called for errors that reach PHP's own handler: all fatal ones, and
+ * 7.x: called for errors that reach PHP's own handler: all fatal ones, and
  * others unless a user error handler took them (it runs first and, when it
  * returns anything but false, the engine stops there). A fatal error bails
  * out right after this, past the call wrappers, so the open calls are ended
@@ -84,11 +87,17 @@ static void pp_error_cb74(int type, const char *file, const uint32_t line, const
 /* Automatic collection calls the same pointer: gc_adjust_threshold(gc_collect_cycles()) */
 static int pp_gc(void)
 {
+#if PHP_VERSION_ID >= 70300
 	zend_gc_status before, after;
 	zend_gc_get_status(&before);
 	int collected = prev_gc();
 	zend_gc_get_status(&after);
 	pp_add(&pp_hdr->gc_runs, after.runs - before.runs);
+#else
+	uint32_t before = GC_G(gc_runs);
+	int collected = prev_gc();
+	pp_add(&pp_hdr->gc_runs, GC_G(gc_runs) - before);
+#endif
 	if (collected > 0) {
 		pp_add(&pp_hdr->gc_collected, (uint64_t) collected);
 	}

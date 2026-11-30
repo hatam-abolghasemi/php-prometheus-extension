@@ -8,6 +8,10 @@
 #include <ctype.h>
 #include <string.h>
 
+#ifndef ZEND_ACC_FAKE_CLOSURE
+#define ZEND_ACC_FAKE_CLOSURE 0 /* before 7.2: Closure::fromCallable closures are named like any closure */
+#endif
+
 /* ---- built-in category rules: PHP extension APIs only, never framework classes ---- */
 
 static const char *builtin_cats[] = {
@@ -363,6 +367,17 @@ static void put_class(namebuf *nb, const zend_class_entry *ce)
 	}
 	size_t head = strnlen(s, len);
 	put(nb, s, head);
+#if PHP_VERSION_ID < 70400
+	/* 7.0 to 7.3 name it after the file and an address that differs from
+	 * process to process: use the declaration's file and line instead */
+	if (ce->type == ZEND_USER_CLASS && ce->info.user.filename) {
+		put(nb, "@", 1);
+		put_path(nb, ZSTR_VAL(ce->info.user.filename), ZSTR_LEN(ce->info.user.filename));
+		put(nb, ":", 1);
+		put_uint(nb, ce->info.user.line_start);
+		return;
+	}
+#endif
 	if (head < len) {
 		const char *loc = s + head + 1;
 		size_t llen = len - head - 1;
