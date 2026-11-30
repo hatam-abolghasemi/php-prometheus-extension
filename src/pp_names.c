@@ -1,0 +1,429 @@
+/*
+ * Display names, include/exclude filters, categories and the process-local
+ * name cache. Everything here runs on a cache miss only, normally once per
+ * function per process, never on every call.
+ */
+#include "pp.h"
+
+#include <ctype.h>
+#include <string.h>
+
+/* ---- built-in category rules: PHP extension APIs only, never framework classes ---- */
+
+static const char *builtin_cats[] = {
+	"other", "db", "cache", "http", "net", "fs", "regex", "json",
+	"serialize", "crypto", "compress", "sleep",
+};
+
+static const struct { uint8_t cat; const char *p; } builtin_rules[] = {
+	{1, "pdo::*"}, {1, "pdostatement::*"}, {1, "mysqli*"}, {1, "pg_*"}, {1, "sqlite3*"},
+	{1, "mongodb\\driver\\*"}, {1, "oci_*"},
+	{2, "redis::*"}, {2, "rediscluster::*"}, {2, "memcached::*"}, {2, "apcu_*"},
+	{3, "curl_*"},
+	{4, "stream_socket_*"}, {4, "fsockopen"}, {4, "socket_*"}, {4, "stream_select"},
+	{4, "gethostbyname*"}, {4, "dns_*"},
+	{5, "fopen"}, {5, "fread"}, {5, "fwrite"}, {5, "fgets"}, {5, "file"},
+	{5, "file_get_contents"}, {5, "file_put_contents"}, {5, "file_exists"}, {5, "is_file"},
+	{5, "is_dir"}, {5, "stat"}, {5, "mkdir"}, {5, "unlink"}, {5, "rename"}, {5, "scandir"},
+	{5, "glob"}, {5, "realpath"},
+	{6, "preg_*"},
+	{7, "json_*"},
+	{8, "serialize"}, {8, "unserialize"}, {8, "igbinary_*"}, {8, "msgpack_*"}, {8, "var_export"},
+	{9, "hash*"}, {9, "openssl_*"}, {9, "sodium_*"}, {9, "password_*"}, {9, "random_bytes"},
+	{9, "md5"}, {9, "sha1"}, {9, "crc32"},
+	{10, "gz*"}, {10, "zlib_*"},
+	{11, "sleep"}, {11, "usleep"}, {11, "time_nanosleep"},
+};
+
+/* ---- globs: '*' and '?', case-insensitive (PHP names are) ---- */
+
+bool pp_glob(const char *pat, const char *s, size_t len)
+{
+	const char *star = NULL;
+	size_t i = 0, back = 0;
+
+	while (i < len) {
+		char c = (char) tolower((unsigned char) s[i]);
+		if (*pat == '*') {
+			star = pat++;
+			back = i;
+		} else if (*pat != '\0' && (*pat == '?' || *pat == c)) {
+			pat++;
+			i++;
+		} else if (star) {
+			pat = star + 1;
+			i = ++back;
+		} else {
+			return false;
+		}
+	}
+	while (*pat == '*') {
+		pat++;
+	}
+	return *pat == '\0';
+}
+
+static bool glob_any(const pp_globs *g, const char *s, size_t len)
+{
+	for (uint32_t i = 0; i < g->n; i++) {
+		if (pp_glob(g->p[i], s, len)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* copy one trimmed, lowercased item of a list; false if it does not fit */
+static bool copy_item(char *dst, const char *src, size_t len)
+{
+	while (len && isspace((unsigned char) *src)) {
+		src++;
+		len--;
+	}
+	while (len && isspace((unsigned char) src[len - 1])) {
+		len--;
+	}
+	if (len == 0 || len >= PP_GLOB_LEN) {
+		return false;
+	}
+	for (size_t i = 0; i < len; i++) {
+		dst[i] = (char) tolower((unsigned char) src[i]);
+	}
+	dst[len] = '\0';
+	return true;
+}
+
+static int parse_globs(pp_globs *g, const char *list, const char *setting)
+{
+	g->n = 0;
+	const char *p = list;
+	while (p && *p) {
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t) (end - p) : strlen(p);
+		if (len) {
+			if (g->n == PP_MAX_GLOBS || !copy_item(g->p[g->n], p, len)) {
+				php_error_docref(NULL, E_WARNING,
+					"%s: more than %d patterns or a pattern of %d bytes or more; using the default",
+					setting, PP_MAX_GLOBS, PP_GLOB_LEN);
+				return FAILURE;
+			}
+			if (g->p[g->n][0] != '\0') {
+				g->n++;
+			}
+		}
+		p = end ? end + 1 : NULL;
+	}
+	return SUCCESS;
+}
+
+static int find_cat(const char *name)
+{
+	for (uint32_t i = 0; i < pp_cfg.ncats; i++) {
+		if (strcmp(pp_cfg.cat_names[i], name) == 0) {
+			return (int) i;
+		}
+	}
+	return -1;
+}
+
+static bool valid_cat(const char *s, size_t len)
+{
+	if (len == 0 || len > PP_CAT_LEN) {
+		return false;
+	}
+	for (size_t i = 0; i < len; i++) {
+		char c = s[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* "cat:pat,pat;cat2:pat" -> user rules, checked before the built-in ones */
+static int parse_categories(const char *spec)
+{
+	const char *p = spec;
+	while (p && *p) {
+		const char *end = strchr(p, ';');
+		size_t len = end ? (size_t) (end - p) : strlen(p);
+		while (len && isspace((unsigned char) *p)) {
+			p++;
+			len--;
+		}
+		if (len) {
+			const char *colon = memchr(p, ':', len);
+			if (!colon) {
+				goto bad;
+			}
+			size_t nlen = (size_t) (colon - p);
+			while (nlen && isspace((unsigned char) p[nlen - 1])) {
+				nlen--;
+			}
+			if (!valid_cat(p, nlen)) {
+				goto bad;
+			}
+			char name[PP_CAT_LEN + 1];
+			memcpy(name, p, nlen);
+			name[nlen] = '\0';
+			int cat = find_cat(name);
+			if (cat < 0) {
+				if (pp_cfg.ncats == PP_MAX_CATS) {
+					goto bad;
+				}
+				cat = (int) pp_cfg.ncats++;
+				memcpy(pp_cfg.cat_names[cat], name, nlen + 1);
+			}
+			const char *q = colon + 1, *qend = p + len;
+			while (q < qend) {
+				const char *c = memchr(q, ',', (size_t) (qend - q));
+				size_t ilen = c ? (size_t) (c - q) : (size_t) (qend - q);
+				if (pp_cfg.nrules == PP_MAX_RULES) {
+					goto bad;
+				}
+				if (copy_item(pp_cfg.rules[pp_cfg.nrules].p, q, ilen)) {
+					pp_cfg.rules[pp_cfg.nrules++].cat = (uint8_t) cat;
+				}
+				q = c ? c + 1 : qend;
+			}
+		}
+		p = end ? end + 1 : NULL;
+	}
+	return SUCCESS;
+bad:
+	php_error_docref(NULL, E_WARNING,
+		"php_prometheus.categories: expected \"name:glob,glob;name:glob\", names [a-z0-9_]{1,16}, "
+		"at most %d categories and %d rules; using the built-in categories only",
+		PP_MAX_CATS, PP_MAX_RULES);
+	return FAILURE;
+}
+
+static void builtin_categories(void)
+{
+	pp_cfg.ncats = sizeof(builtin_cats) / sizeof(builtin_cats[0]);
+	for (uint32_t i = 0; i < pp_cfg.ncats; i++) {
+		strcpy(pp_cfg.cat_names[i], builtin_cats[i]);
+	}
+	pp_cfg.nrules = 0;
+}
+
+static void builtin_rules_append(void)
+{
+	for (size_t i = 0; i < sizeof(builtin_rules) / sizeof(builtin_rules[0]); i++) {
+		pp_cfg.rules[pp_cfg.nrules].cat = builtin_rules[i].cat;
+		strcpy(pp_cfg.rules[pp_cfg.nrules].p, builtin_rules[i].p);
+		pp_cfg.nrules++;
+	}
+}
+
+int pp_names_config(const char *include, const char *exclude, const char *categories)
+{
+	static const char *default_exclude =
+		"strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,"
+		"spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists";
+
+	if (parse_globs(&pp_cfg.include, include, "php_prometheus.include") == FAILURE) {
+		pp_cfg.include.n = 0;
+	}
+	if (parse_globs(&pp_cfg.exclude, exclude, "php_prometheus.exclude") == FAILURE) {
+		parse_globs(&pp_cfg.exclude, default_exclude, "php_prometheus.exclude");
+	}
+	builtin_categories();
+	if (parse_categories(categories) == FAILURE) {
+		builtin_categories();
+	}
+	builtin_rules_append();
+	return SUCCESS;
+}
+
+/* ---- function identity and display names ---- */
+
+static zend_always_inline uint64_t mix(uint64_t x)
+{
+	/* splitmix64 finalizer */
+	x ^= x >> 30;
+	x *= UINT64_C(0xbf58476d1ce4e5b9);
+	x ^= x >> 27;
+	x *= UINT64_C(0x94d049bb133111eb);
+	x ^= x >> 31;
+	return x;
+}
+
+static zend_always_inline bool is_closure(const zend_function *f)
+{
+	return f->type == ZEND_USER_FUNCTION
+		&& (f->common.fn_flags & ZEND_ACC_CLOSURE)
+		&& !(f->common.fn_flags & ZEND_ACC_FAKE_CLOSURE);
+}
+
+/*
+ * A 64-bit identity built from hashes the engine already keeps on its strings
+ * (interned under opcache, so no hashing at all). Content-based, so it stays
+ * right across requests even without opcache, where op_arrays are rebuilt.
+ */
+uint64_t pp_function_key(const zend_function *f)
+{
+	uint64_t k = UINT64_C(0x9e3779b97f4a7c15);
+	if (f->common.function_name) {
+		k = mix(k ^ zend_string_hash_val(f->common.function_name));
+	}
+	if (f->common.scope) {
+		k = mix(k ^ zend_string_hash_val(f->common.scope->name) ^ UINT64_C(0x5555));
+	}
+	if (is_closure(f)) {
+		k = mix(k ^ zend_string_hash_val(f->op_array.filename) ^ ((uint64_t) f->op_array.line_start << 32));
+	}
+	return k | 1;
+}
+
+typedef struct {
+	char   b[PP_NAME_MAX * 2 + 64];
+	size_t n;
+} namebuf;
+
+static void put(namebuf *nb, const char *s, size_t len)
+{
+	size_t room = sizeof(nb->b) - 1 - nb->n;
+	if (len > room) {
+		len = room;
+	}
+	memcpy(nb->b + nb->n, s, len);
+	nb->n += len;
+}
+
+/* keep the most specific end of a long path */
+static void put_path(namebuf *nb, const char *s, size_t len)
+{
+	if (len > 120) {
+		put(nb, "...", 3);
+		s += len - 117;
+		len = 117;
+	}
+	put(nb, s, len);
+}
+
+static void put_uint(namebuf *nb, uint32_t v)
+{
+	char tmp[12];
+	int i = 11;
+	tmp[i] = '\0';
+	do {
+		tmp[--i] = (char) ('0' + v % 10);
+		v /= 10;
+	} while (v);
+	put(nb, tmp + i, (size_t) (11 - i));
+}
+
+/* "Parent@anonymous\0/path/file.php:12$0" -> "Parent@anonymous@/path/file.php:12" */
+static void put_class(namebuf *nb, const zend_class_entry *ce)
+{
+	const char *s = ZSTR_VAL(ce->name);
+	size_t len = ZSTR_LEN(ce->name);
+	if (!(ce->ce_flags & ZEND_ACC_ANON_CLASS)) {
+		put(nb, s, len);
+		return;
+	}
+	size_t head = strnlen(s, len);
+	put(nb, s, head);
+	if (head < len) {
+		const char *loc = s + head + 1;
+		size_t llen = len - head - 1;
+		const char *dollar = memchr(loc, '$', llen);
+		if (dollar) {
+			llen = (size_t) (dollar - loc);
+		}
+		put(nb, "@", 1);
+		put_path(nb, loc, llen);
+	}
+}
+
+static size_t display_name(const zend_function *f, char *out)
+{
+	namebuf nb;
+	nb.n = 0;
+
+	if (is_closure(f)) {
+		put(&nb, "{closure}@", 10);
+		put_path(&nb, ZSTR_VAL(f->op_array.filename), ZSTR_LEN(f->op_array.filename));
+		put(&nb, ":", 1);
+		put_uint(&nb, f->op_array.line_start);
+	} else {
+		if (f->common.scope) {
+			put_class(&nb, f->common.scope);
+			put(&nb, "::", 2);
+		}
+		put(&nb, ZSTR_VAL(f->common.function_name), ZSTR_LEN(f->common.function_name));
+	}
+
+	if (nb.n <= PP_NAME_MAX) {
+		memcpy(out, nb.b, nb.n);
+		out[nb.n] = '\0';
+		return nb.n;
+	}
+	/* too long: keep the start and make it unique with a hash of the whole name */
+	static const char hex[] = "0123456789abcdef";
+	uint64_t h = pp_fnv1a(nb.b, nb.n);
+	size_t keep = PP_NAME_MAX - 17;
+	memcpy(out, nb.b, keep);
+	out[keep] = '~';
+	for (int i = 0; i < 16; i++) {
+		out[keep + 1 + i] = hex[(h >> (60 - 4 * i)) & 15];
+	}
+	out[PP_NAME_MAX] = '\0';
+	return PP_NAME_MAX;
+}
+
+static uint8_t category_of(const char *name, size_t len)
+{
+	for (uint32_t i = 0; i < pp_cfg.nrules; i++) {
+		if (pp_glob(pp_cfg.rules[i].p, name, len)) {
+			return pp_cfg.rules[i].cat;
+		}
+	}
+	return 0;
+}
+
+uint32_t pp_claim_for(const zend_function *f, uint8_t cat)
+{
+	char name[PP_NAME_MAX + 1];
+	size_t len = display_name(f, name);
+	return pp_shm_claim(name, len, cat);
+}
+
+/*
+ * Cache miss: build the name, apply the filters, pick the category, find the
+ * shared slot, remember the answer for this process.
+ *  - excluded: not observed at all (no handlers, no time, not a "child")
+ *  - outside include: observed, counted in its category's hidden slot ("other")
+ *  - otherwise: its own named slot, or the hidden slot when the table is full
+ */
+pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
+{
+	char name[PP_NAME_MAX + 1];
+	size_t len = display_name(f, name);
+	pp_centry r = {0};
+
+	r.key = key;
+	r.cat = category_of(name, len);
+	if (glob_any(&pp_cfg.exclude, name, len)) {
+		r.flags = PP_CE_EXCLUDED;
+		r.slot = r.cat;
+	} else if (pp_cfg.include.n && !glob_any(&pp_cfg.include, name, len)) {
+		r.slot = r.cat;
+	} else {
+		r.slot = PP_SLOT_PENDING; /* leaf mode must not spend slots on non-leaves */
+	}
+
+	pp_centry *c = PPG(cache);
+	uint32_t mask = PPG(cache_mask);
+	for (uint32_t i = 0; i < 16; i++) {
+		pp_centry *e = &c[(key + i) & mask];
+		if (e->key == 0 || e->key == key) {
+			*e = r;
+			return e;
+		}
+	}
+	/* probe window full: answer without caching (slow, but counted as normal) */
+	PPG(scratch) = r;
+	return &PPG(scratch);
+}
