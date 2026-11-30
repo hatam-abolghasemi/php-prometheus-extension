@@ -30,7 +30,7 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   1
+#define PP_SHM_VERSION   2
 
 enum { PP_MODE_LEAF = 0, PP_MODE_SELF = 1, PP_MODE_INCLUSIVE = 2 };
 enum { PP_OK = 0, PP_EXCEPTION = 1, PP_ABORT = 2 };
@@ -55,11 +55,12 @@ typedef struct {
 	uint64_t mem_peak;
 	uint64_t mem_retained;
 
-	uint64_t buckets[PP_MAX_BUCKETS]; /* not cumulative; the last used one is +Inf */
+	uint64_t buckets[PP_MAX_BUCKETS]; /* not cumulative; the last used one is +Inf; only with a histogram on */
 
 	uint64_t in_bytes;
 	uint64_t out_bytes;
-	uint64_t reserved_v2[6];
+	uint64_t timed;             /* calls whose duration was measured */
+	uint64_t reserved_v2[5];
 
 	uint64_t hash;
 	uint32_t state;
@@ -81,8 +82,10 @@ typedef struct {
 	uint32_t nslots;
 	uint32_t nbounds;
 	uint32_t mode;
-	uint32_t flags;          /* PP_F_* collectors */
+	uint32_t flags;          /* PP_F_* collectors and outputs */
 	uint32_t ncats;
+	uint32_t gauge_expiry_s; /* 0: gauges never expire */
+	uint32_t pad;
 	uint64_t total_bytes;
 	uint64_t bounds_ns[PP_MAX_BOUNDS];
 	char     cat_names[PP_MAX_CATS][PP_CAT_LEN + 1];
@@ -101,6 +104,10 @@ typedef struct {
 #define PP_F_CPU    1u
 #define PP_F_MEMORY 2u
 #define PP_F_SIZES  4u
+#define PP_F_HIST     8u   /* php_function_duration_seconds_histogram */
+#define PP_F_CAT_HIST 16u  /* php_category_duration_seconds_histogram */
+#define PP_F_LAST     32u  /* php_function_duration_seconds (last value) */
+#define PP_F_ZERO     64u  /* write series whose value is 0 too */
 
 extern pp_header *pp_hdr;
 extern pp_slot   *pp_slots;
@@ -138,6 +145,9 @@ typedef struct {
 	uint32_t max_functions;
 	uint32_t max_stack;
 	bool     collect_cpu, collect_memory, collect_sizes;
+	bool     duration_histogram, category_histogram, last_duration, zero_series;
+	bool     buckets;        /* either histogram on: calls fill the buckets */
+	uint32_t gauge_expiry_s;
 	uint32_t nbounds;
 	uint64_t bounds_ns[PP_MAX_BOUNDS];
 	pp_globs include, exclude;

@@ -64,7 +64,12 @@ int pp_shm_create(void)
 	pp_hdr->mode = pp_cfg.mode;
 	pp_hdr->flags = (pp_cfg.collect_cpu ? PP_F_CPU : 0)
 		| (pp_cfg.collect_memory ? PP_F_MEMORY : 0)
-		| (pp_cfg.collect_sizes ? PP_F_SIZES : 0);
+		| (pp_cfg.collect_sizes ? PP_F_SIZES : 0)
+		| (pp_cfg.duration_histogram ? PP_F_HIST : 0)
+		| (pp_cfg.category_histogram ? PP_F_CAT_HIST : 0)
+		| (pp_cfg.last_duration ? PP_F_LAST : 0)
+		| (pp_cfg.zero_series ? PP_F_ZERO : 0);
+	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->ncats = pp_cfg.ncats;
 	pp_hdr->total_bytes = size;
 	memcpy(pp_hdr->bounds_ns, pp_cfg.bounds_ns, sizeof(pp_hdr->bounds_ns));
