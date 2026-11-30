@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hatam-abolghasemi/php-prometheus-extension)](https://github.com/hatam-abolghasemi/php-prometheus-extension/releases/latest)
-![PHP](https://img.shields.io/badge/php-7.4%20%7C%208.1%20to%208.6-777BB4?logo=php&logoColor=white)
+![PHP](https://img.shields.io/badge/php-7.0%20to%207.4%20%7C%208.1%20to%208.6-777BB4?logo=php&logoColor=white)
 ![NTS and ZTS](https://img.shields.io/badge/NTS%20%26%20ZTS-supported-success)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 
@@ -98,7 +98,7 @@ writing an ini file.
 
 | | Supported | Tested in CI | Notes |
 |---|---|---|---|
-| PHP | 7.4, and 8.1 to 8.6 (not 8.0) | all | a function that is not observed still costs a few ns per call: about 7 ns on 8.2+ (the engine's own observer check), 11 ns for built-ins on 8.1 (observed through `zend_execute_internal`), 4 to 6 ns on 7.4; 7.4 has [limits of its own](#php-74) |
+| PHP | 7.0 to 7.4, and 8.1 to 8.6 (not 8.0) | all | a function that is not observed still costs a few ns per call: about 7 ns on 8.2+ (the engine's own observer check), 11 ns for built-ins on 8.1 (observed through `zend_execute_internal`), 4 to 6 ns on 7.x; PHP 7 has [limits of its own](#php-7) |
 | Thread safety | NTS and ZTS | both | |
 | OS and libc | Linux with glibc 2.17 or newer (back to CentOS 7), or musl (Alpine) | both | macOS builds for development |
 | CPU | x86_64, aarch64 | both | |
@@ -244,9 +244,9 @@ php_prometheus.enable = 0
 
 or per command: `php -d php_prometheus.enable=0 bin/console cache:clear`.
 
-### PHP 7.4
+### PHP 7
 
-PHP 7.4 has no Observer API, so the extension hooks calls the older way,
+PHP 7.0 to 7.4 have no Observer API, so the extension hooks calls the older way,
 by wrapping `zend_execute_ex` as Xdebug and Tideways do. Everything works
 as on PHP 8, with these differences:
 
@@ -261,10 +261,16 @@ as on PHP 8, with these differences:
   order.
 - A call that isn't observed still passes through the wrapper: about 4 to
   6 ns, about what the engine's observer check costs on PHP 8.
-- Not tested under Swoole (its 4.x versions support 7.4); FrankenPHP needs
+- Not tested under Swoole (its 4.x versions support PHP 7); FrankenPHP needs
   PHP 8.2 anyway.
+- Before 7.2, a closure made by `Closure::fromCallable()` is named like any
+  closure, by its file and line, not after the function it wraps.
 
-PHP 7.4 has had no security fixes since November 2022. PHP 8.0 is not
+Anonymous classes get the same `class@anonymous@<file>:<line>` names on every
+version (7.0 to 7.3 name them internally after a memory address, which
+differs between processes).
+
+The last PHP 7 release, 7.4, has had no security fixes since November 2022. PHP 8.0 is not
 supported: the extension has never been built or tested against it, and it
 is out of support too.
 

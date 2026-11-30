@@ -49,8 +49,9 @@ function under `vendor/` (0.0.6, where the regex isn't observed by default;
 bench/app.sh php modules/php_prometheus.so
 ```
 
-`app.sh` needs PHP 8 (its workload uses `str_contains`); `run.sh` runs on 7.4
-too, where the default configuration added 105.6 ns per call on this machine.
+`app.sh` needs PHP 8 (its workload uses `str_contains`); `run.sh` needs 7.3 or
+newer (`hrtime`), and on 7.4 the default configuration added 105.6 ns per call
+on this machine.
 
 | configuration | ns per iteration | added ns |
 |---|---:|---:|
