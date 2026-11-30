@@ -14,10 +14,15 @@ measure() { # args: extra php flags
   for _ in $(seq "$RUNS"); do "$PHP" -n ${PHP_ARGS:-} "$@" "$HERE/workload.php" "$N"; done
 }
 
+# Rows other than the default pin mode, functions and collectors, so they mean
+# the same as in earlier versions; LEAF is the 0.0.4 default.
+LEAF="$EXT -d php_prometheus.functions=all -d php_prometheus.mode=leaf -d php_prometheus.collect_memory=0 -d php_prometheus.collect_sizes=0"
+
 declare -a NAMES=(
   "baseline (no extension)"
   "loaded, enable=0"
-  "leaf (default)"
+  "default: self, functions=app, memory + sizes"
+  "leaf, functions=all, no collectors (0.0.4 default)"
   "self"
   "inclusive"
   "leaf, sample_rate=10"
@@ -31,14 +36,15 @@ declare -a FLAGS=(
   ""
   "$EXT -d php_prometheus.enable=0"
   "$EXT"
-  "$EXT -d php_prometheus.mode=self"
-  "$EXT -d php_prometheus.mode=inclusive"
-  "$EXT -d php_prometheus.sample_rate=10"
-  "$EXT -d php_prometheus.duration_histogram=1"
-  "$EXT -d php_prometheus.collect_cpu=1"
-  "$EXT -d php_prometheus.collect_memory=1"
-  "$EXT -d php_prometheus.collect_sizes=1"
-  "$EXT -d php_prometheus.mode=inclusive -d php_prometheus.duration_histogram=1 -d php_prometheus.category_histogram=1 -d php_prometheus.collect_cpu=1 -d php_prometheus.collect_memory=1 -d php_prometheus.collect_sizes=1"
+  "$LEAF"
+  "$LEAF -d php_prometheus.mode=self"
+  "$LEAF -d php_prometheus.mode=inclusive"
+  "$LEAF -d php_prometheus.sample_rate=10"
+  "$LEAF -d php_prometheus.duration_histogram=1"
+  "$LEAF -d php_prometheus.collect_cpu=1"
+  "$LEAF -d php_prometheus.collect_memory=1"
+  "$LEAF -d php_prometheus.collect_sizes=1"
+  "$LEAF -d php_prometheus.mode=inclusive -d php_prometheus.duration_histogram=1 -d php_prometheus.category_histogram=1 -d php_prometheus.collect_cpu=1 -d php_prometheus.collect_memory=1 -d php_prometheus.collect_sizes=1"
 )
 
 echo "PHP: $("$PHP" -n -r 'echo PHP_VERSION, PHP_ZTS ? " ZTS" : " NTS";'), $(nproc) CPUs, $N iterations x 4 calls, median of $RUNS runs${PHP_ARGS:+, $PHP_ARGS}"

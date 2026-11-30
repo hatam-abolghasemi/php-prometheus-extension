@@ -2,7 +2,9 @@
 
 `run.sh` measures what the extension adds to each function call, and what each
 optional collector costs, on a call-heavy workload (`workload.php`: per
-iteration, three user function calls and one internal call, all observed).
+iteration, three user function calls and one internal call). `app.sh`
+measures a request-shaped workload, where most calls are framework-like code
+the default settings don't observe.
 
 ```bash
 bench/run.sh php modules/php_prometheus.so            # 1,000,000 iterations, median of 7 runs
@@ -13,38 +15,58 @@ PHP_ARGS="-d zend_extension=opcache -d opcache.enable_cli=1 -d opcache.jit=traci
 The listener is off (`listen=`) so runs don't compete for a port; it does not
 touch the hot path either way.
 
-## Results for 0.0.2
+## Results for 0.0.5
 
-Measured on a 2-CPU x86_64 VM (TSC clocksource), PHP 8.3.6 NTS, without
-opcache. Runs on this VM vary by about ±10 ns per call; compare rows of one
-run, not across runs.
+Measured on a 2-CPU x86_64 VM, PHP 8.3.6 NTS, without opcache. This VM is
+slower than the one used for 0.0.2 (its baseline is 15.9 ns per call, not
+11.7) and noisier: rows vary by about ±10–15 ns between runs, so compare rows
+of one run, not across runs or versions.
+
+`run.sh`, where every call is an observed application function except
+`abs()`, which `functions=app` doesn't observe:
 
 | configuration | ns per call | added ns per call | calls/s | RSS (KiB) |
 |---|---:|---:|---:|---:|
-| baseline (no extension) | 11.7 | +0.0 | 85,435,931 | 15,716 |
-| loaded, enable=0 | 11.6 | -0.1 | 85,956,206 | 15,796 |
-| leaf (default) | 88.5 | +76.8 | 11,305,815 | 16,132 |
-| self | 108.1 | +96.4 | 9,253,579 | 16,072 |
-| inclusive | 94.8 | +83.1 | 10,544,800 | 16,104 |
-| leaf, sample_rate=10 | 35.9 | +24.2 | 27,835,898 | 16,012 |
-| leaf + duration_histogram | 104.8 | +93.1 | 9,543,156 | 16,100 |
-| leaf + collect_cpu | 440.6 | +428.9 | 2,269,419 | 16,028 |
-| leaf + collect_memory | 100.3 | +88.6 | 9,972,219 | 16,028 |
-| leaf + collect_sizes | 99.5 | +87.8 | 10,050,503 | 16,040 |
-| inclusive + histograms + all collectors | 457.0 | +445.3 | 2,188,319 | 16,016 |
+| baseline (no extension) | 15.9 | +0.0 | 62,875,234 | 15,792 |
+| loaded, enable=0 | 16.1 | +0.2 | 62,051,320 | 15,848 |
+| default: self, functions=app, memory + sizes | 130.8 | +114.9 | 7,643,749 | 16,100 |
+| leaf, functions=all, no collectors (0.0.4 default) | 120.0 | +104.1 | 8,336,613 | 16,148 |
+| self | 140.8 | +124.9 | 7,102,696 | 16,128 |
+| inclusive | 127.6 | +111.7 | 7,837,944 | 16,104 |
+| leaf, sample_rate=10 | 66.8 | +50.9 | 14,974,243 | 16,172 |
+| leaf + duration_histogram | 132.0 | +116.1 | 7,573,408 | 16,140 |
+| leaf + collect_cpu | 645.7 | +629.8 | 1,548,685 | 16,032 |
+| leaf + collect_memory | 130.1 | +114.2 | 7,687,647 | 16,052 |
+| leaf + collect_sizes | 142.3 | +126.4 | 7,027,406 | 16,116 |
+| inclusive + histograms + all collectors | 648.1 | +632.2 | 1,542,986 | 16,076 |
 
-With opcache and the tracing JIT (0.0.1, same hot path), the extension adds
-the same per call (78.3 ns in leaf mode); the JIT only makes the baseline
-faster (5.4 ns).
+`app.sh`, a request-shaped workload (`app/app.php`): per iteration, one
+application function calling eight small built-ins, a regex and a library
+function under `vendor/`:
+
+```bash
+bench/app.sh php modules/php_prometheus.so
+```
+
+| configuration | ns per iteration | added ns |
+|---|---:|---:|
+| baseline (no extension) | 417 | +0 |
+| default: self, functions=app, memory + sizes | 771 | +353 |
+| functions=all, leaf, no collectors (0.0.4 default) | 1,388 | +971 |
 
 ## Reading the numbers
 
-- **About 75 ns per observed call** in the default configuration. A request's
-  added time is its number of observed calls times that: 10,000 calls is about
-  0.75 ms. Excluding small helpers you don't care about (`exclude`) removes
-  their cost entirely, since excluded functions are not observed at all.
-  `sample_rate=10` brings it to about 24 ns (every call is still counted;
-  1 in 10 is timed).
+- **Per observed call, the 0.0.5 default costs a little more than 0.0.4's**
+  (`self` mode, and the memory and size collectors at about 10 ns each), but
+  **far fewer calls are observed**: only your own functions and categorized
+  built-ins. On the request-shaped workload the added time is about a third of
+  0.0.4's. A request's added time is its number of observed calls times about
+  100 ns; `sample_rate=10` brings that down to about a third (every call is
+  still counted; 1 in 10 is timed).
+- **A call that isn't observed still costs a few ns**: once any observer is
+  registered, the engine checks every call for handlers (about 7 ns on PHP
+  8.3), and on PHP 8.1 built-ins pass through the `zend_execute_internal`
+  wrapper (about 11 ns).
 - **Where the time goes** (`perf record` on the workload): 47% is the two
   `clock_gettime(CLOCK_MONOTONIC)` reads, which cost 21 ns each on this VM
   through the vDSO; 20% is the end handler (finding the frame, the name-cache
@@ -56,9 +78,10 @@ faster (5.4 ns).
 - **`collect_cpu` costs about 350 ns more per sampled call**, because the
   thread CPU clock is not in the vDSO: two real syscalls. Use it with
   `sample_rate`.
-- **`collect_memory` and `collect_sizes` cost about 10 ns each; a histogram
-  about 16 ns** (one more atomic add and the bucket search), which is one
-  reason it is off by default.
+- **`collect_memory` and `collect_sizes` cost about 10 ns each**, which is why
+  they are on by default now that far fewer calls are observed; **a histogram
+  about 16 ns** (one more atomic add and the bucket search), and 17 series per
+  function, which is why it stays off.
 - **Memory**: about 300 KiB of RSS for one process (the per-thread call stack
   and name cache), plus the 528 KiB shared block, which is shared by every
   worker.

@@ -1,5 +1,6 @@
 <?php
-/* Call-heavy workload: each iteration makes 3 user calls and 1 internal call. */
+/* Call-heavy workload: each iteration makes 3 user calls and 1 internal call
+   (abs(), which has no category: functions=app doesn't observe it). */
 function leaf_fn(int $i) { static $n = 0; $n += $i; return $n; }
 function parent_fn(int $i) { return leaf_fn($i) + leaf_fn($i + 1) + abs($i); }
 
