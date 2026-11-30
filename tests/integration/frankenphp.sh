@@ -26,7 +26,8 @@ run() { # mode: classic | worker
   for _ in $(seq 90); do curl -sf -o /dev/null "$url"; done
   local calls; calls=$(value 'php_function_calls_total{name="handle",status="ok"}')
   [ "$calls" = 100 ] || fail "$1 mode: handle calls = ${calls:-none}, want 100 ($(tail -3 $DIR/fp.log))"
-  [ "$(value php_prometheus_workers)" = 1 ] || fail "$1 mode: workers != 1 (threads share one process)"
+  local w; w=$(value php_prometheus_workers)
+  [ "$w" = 1 ] || fail "$1 mode: workers = ${w:-none}, want 1 (threads share one process); $(tail -3 $DIR/fp.log)"
   kill $PID; wait $PID 2>/dev/null || true; PID=""
   for _ in $(seq 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/metrics" || break; sleep 0.1; done
   curl -sf -o /dev/null "http://127.0.0.1:$PORT/metrics" && fail "$1 mode: listener still serving after FrankenPHP stopped"
