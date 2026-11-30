@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.4
+
+### Fixed
+
+- **The prebuilt glibc `.so` files of 0.0.3 failed to load on Ubuntu 22.04,
+  Debian 12 and other systems older than glibc 2.38**, with `version
+  'GLIBC_2.38' not found`. The release builds in the official PHP images, now
+  based on a newer Debian, where `strtoul()` links to a symbol that exists
+  only from glibc 2.38. Settings are parsed without it now, so the extension
+  needs glibc 2.17 or newer again, whatever it was built on. PHP kept running
+  without the extension in that case; nothing crashed.
+
+### Added
+
+- The build fails if the extension would need a glibc newer than 2.17, so a
+  release can't ship a `.so` that older systems refuse.
+
 ## 0.0.3
 
 ### Fixed

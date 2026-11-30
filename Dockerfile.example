@@ -25,5 +25,5 @@ EXPOSE 9970
 
 # Or, instead of building, use a prebuilt .so from the GitHub release that
 # matches the image (php version, nts/zts, glibc/musl, amd64/arm64):
-#   ADD https://github.com/hatam-abolghasemi/php-prometheus-extension/releases/download/v0.0.3/php_prometheus-0.0.3-php8.3-nts-glibc-amd64.so \
+#   ADD https://github.com/hatam-abolghasemi/php-prometheus-extension/releases/download/v0.0.4/php_prometheus-0.0.4-php8.3-nts-glibc-amd64.so \
 #       /usr/local/lib/php/extensions/no-debug-non-zts-20230831/php_prometheus.so

@@ -15,15 +15,15 @@
  </lead>
  <date>2026-11-30</date>
  <version>
-  <release>0.0.3</release>
-  <api>0.0.3</api>
+  <release>0.0.4</release>
+  <api>0.0.4</api>
  </version>
  <stability>
   <release>alpha</release>
   <api>alpha</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>php_prometheus_workers no longer counts a process twice when threads start at once. See CHANGELOG.md.</notes>
+ <notes>Prebuilt glibc extensions load on systems with glibc 2.17 or newer again. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
