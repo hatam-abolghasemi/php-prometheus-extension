@@ -75,6 +75,17 @@
     <file name="021-zero-series-on.phpt" role="test"/>
     <file name="022-gauge-expiry.phpt" role="test"/>
     <file name="023-histograms.phpt" role="test"/>
+    <file name="024-functions-app.phpt" role="test"/>
+    <file name="025-functions-overrides.phpt" role="test"/>
+    <file name="026-functions-all.phpt" role="test"/>
+    <file name="027-functions-include.phpt" role="test"/>
+    <dir name="fixtures">
+     <dir name="vendor">
+      <dir name="acme">
+       <file name="lib.php" role="test"/>
+      </dir>
+     </dir>
+    </dir>
    </dir>
   </dir>
  </contents>

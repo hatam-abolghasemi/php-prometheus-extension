@@ -3,6 +3,7 @@ CPU, memory (peak and retained) and size collectors
 --INI--
 php_prometheus.listen=127.0.0.1:19816
 php_prometheus.mode=inclusive
+php_prometheus.functions=all
 php_prometheus.collect_cpu=1
 php_prometheus.collect_memory=1
 php_prometheus.collect_sizes=1
