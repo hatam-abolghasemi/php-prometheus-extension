@@ -7,13 +7,26 @@ cd /src
 if command -v apk >/dev/null; then
   apk add --no-cache $PHPIZE_DEPS linux-headers >/dev/null
 else
-  # PHP 7 images are Debian stretch, buster or bullseye: once their mirrors
-  # move to the archive, apt-get update fails there; fall back to it
-  if ! apt-get update -qq >/dev/null 2>&1; then
-    sed -i 's|deb.debian.org|archive.debian.org|g; /security.debian.org/d; /-updates/d' /etc/apt/sources.list
-    apt-get -o Acquire::Check-Valid-Until=false update -qq >/dev/null
+  # The PHP 7 images are on Debian releases Debian has retired: bullseye's
+  # index still lists security updates whose files are gone (404), and
+  # stretch and buster are only on archive.debian.org. Try the image's own
+  # sources, then the release's main repository alone, then the archive.
+  apt_install() {
+    apt-get "$@" update -qq >/dev/null 2>&1 && apt-get install -y -qq $PHPIZE_DEPS >/dev/null 2>&1
+  }
+  apt_lists() { ls /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null || true; }
+  if ! apt_install; then
+    echo "apt: the image's sources failed; retrying with the main repository only"
+    for f in $(apt_lists); do sed -i '/security/d; /-updates/d' "$f"; done
+    if ! apt_install; then
+      echo "apt: retrying with archive.debian.org"
+      for f in $(apt_lists); do
+        sed -i 's|https\{0,1\}://deb\.debian\.org/|http://archive.debian.org/|g; s|https\{0,1\}://httpredir\.debian\.org/|http://archive.debian.org/|g' "$f"
+      done
+      apt-get -o Acquire::Check-Valid-Until=false update -qq
+      apt-get install -y -qq $PHPIZE_DEPS
+    fi
   fi
-  apt-get install -y -qq $PHPIZE_DEPS >/dev/null
 fi
 docker-php-ext-install -j"$(nproc)" pcntl >/dev/null 2>&1   # for the multi-process test
 phpize >/dev/null
