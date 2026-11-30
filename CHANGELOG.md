@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0
+
+Every PHP 7: 7.0, 7.1, 7.2 and 7.3 join 7.4, through the same `zend_execute_ex`
+backend. 8.x builds are unchanged.
+
+### Added
+
+- **PHP 7.0 to 7.3**, NTS and ZTS, glibc and musl, amd64 and arm64, with
+  prebuilt `.so` files in the release and CI jobs, php-fpm on 7.0 included.
+  The differences from PHP 8 are 7.4's, in the README under "PHP 7", plus one:
+  before 7.2, a closure made by `Closure::fromCallable()` is named like any
+  closure, by its file and line.
+- The tests run on PHP 7.0: no arrow functions, typed properties or nullable
+  types in them, `list()` instead of `[]` destructuring.
+
+### Fixed
+
+- On PHP 7.0 to 7.3, anonymous classes would have been named after a memory
+  address that differs between processes, so every php-fpm worker would have
+  written its own series for the same class. They are named
+  `class@anonymous@<file>:<line>`, as on 7.4 and 8.x.
+
 ## 0.1.0
 
 PHP 7.4 support, for applications that can't move to PHP 8 yet. PHP 7.4 has
