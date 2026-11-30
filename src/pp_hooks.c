@@ -180,11 +180,21 @@ static zend_always_inline void observe(pp_slot *s, uint64_t ns)
 	}
 }
 
+/*
+ * The function's slot. Claimed at its first recorded call, once per function
+ * per process; claimed again when the listener has recycled it since (its gen
+ * changed), which costs one load of a line that is written only then.
+ */
 static zend_always_inline pp_slot *slot_of(pp_centry *e, const zend_function *f)
 {
-	if (UNEXPECTED(e->slot == PP_SLOT_PENDING)) {
-		e->slot = pp_claim_for(f, e->cat); /* once per function per process */
+	if (EXPECTED(e->slot != PP_SLOT_PENDING)) {
+		pp_slot *s = &pp_slots[e->slot];
+		if (e->slot < PP_FIRST_NAMED || EXPECTED((uint16_t) __atomic_load_n(&s->gen, __ATOMIC_RELAXED) == e->gen)) {
+			return s;
+		}
 	}
+	e->slot = pp_claim_for(f, e->cat);
+	e->gen = (uint16_t) __atomic_load_n(&pp_slots[e->slot].gen, __ATOMIC_RELAXED);
 	return &pp_slots[e->slot];
 }
 

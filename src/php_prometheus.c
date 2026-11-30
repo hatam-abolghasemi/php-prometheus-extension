@@ -58,6 +58,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.category_histogram", "0",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.last_duration",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "3600",         PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.zero_series",     "0",             PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
@@ -361,6 +362,7 @@ static void parse_config(void)
 	pp_cfg.buckets = pp_cfg.duration_histogram || pp_cfg.category_histogram;
 	pp_cfg.last_duration = ini_bool("php_prometheus.last_duration", true);
 	pp_cfg.gauge_expiry_s = ini_uint("php_prometheus.gauge_expiry", 0, 86400, 15);
+	pp_cfg.slot_idle_expiry_s = ini_uint("php_prometheus.slot_idle_expiry", 0, 2592000, 3600);
 	pp_cfg.zero_series = ini_bool("php_prometheus.zero_series", false);
 	parse_buckets();
 	parse_listen();
@@ -395,7 +397,7 @@ static PHP_MINIT_FUNCTION(php_prometheus)
 	}
 	if (pp_shm_create() == FAILURE) {
 		php_error_docref(NULL, E_WARNING, "php_prometheus: cannot map %u slots of shared memory; disabled",
-			PP_MAX_CATS + pp_cfg.max_functions);
+			PP_FIRST_NAMED + pp_cfg.max_functions);
 		return SUCCESS;
 	}
 	if (pp_cfg.listen && pp_listener_start() == FAILURE) {

@@ -20,7 +20,7 @@
 
 #define PP_MAX_BOUNDS    15   /* finite histogram bounds; one more bucket is +Inf */
 #define PP_MAX_BUCKETS   16
-#define PP_MAX_CATS      16   /* categories, including "other" at index 0 */
+#define PP_MAX_CATS      32   /* categories, including "other" at index 0 */
 #define PP_CAT_LEN       16
 #define PP_NAME_MAX      191  /* display name bytes, without the trailing NUL */
 #define PP_MAX_PIDS      1024
@@ -30,11 +30,18 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   2
+#define PP_SHM_VERSION   3
+
+/* slot index ranges: per category a hidden "other" slot, then per category a
+ * hidden "retired" slot holding what recycled slots counted, then named slots */
+#define PP_RETIRED_BASE  PP_MAX_CATS
+#define PP_FIRST_NAMED   (2 * PP_MAX_CATS)
 
 enum { PP_MODE_LEAF = 0, PP_MODE_SELF = 1, PP_MODE_INCLUSIVE = 2 };
 enum { PP_OK = 0, PP_EXCEPTION = 1, PP_ABORT = 2 };
-enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2 };
+/* RETIRING: idle, being recycled by the listener; still written in scrapes.
+ * TOMBSTONE: recycled; free to claim, but probe chains continue past it. */
+enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIRING = 3, PP_SLOT_TOMBSTONE = 4 };
 
 /* slot kind bits */
 #define PP_KIND_AFTER_SKIP 1  /* claimed after skipping a slot still being claimed: may duplicate a name */
@@ -68,7 +75,7 @@ typedef struct {
 	uint16_t name_len;
 	uint8_t  category;
 	uint8_t  kind;
-	uint32_t pad;
+	uint32_t gen;               /* bumped when the slot is recycled: process caches holding another gen re-resolve */
 	uint64_t reserved_exemplar[5];
 
 	char name[PP_NAME_MAX + 1];
@@ -85,7 +92,7 @@ typedef struct {
 	uint32_t flags;          /* PP_F_* collectors and outputs */
 	uint32_t ncats;
 	uint32_t gauge_expiry_s; /* 0: gauges never expire */
-	uint32_t pad;
+	uint32_t slot_idle_expiry_s; /* 0: slots are never recycled */
 	uint64_t total_bytes;
 	uint64_t bounds_ns[PP_MAX_BOUNDS];
 	char     cat_names[PP_MAX_CATS][PP_CAT_LEN + 1];
@@ -97,6 +104,7 @@ typedef struct {
 	uint64_t autoload_calls;
 	uint64_t autoload_ns;
 	uint64_t untimed_calls;
+	uint64_t recycled_slots; /* written by the listener only */
 
 	int32_t  pids[PP_MAX_PIDS] __attribute__((aligned(64)));
 } pp_header;
@@ -149,6 +157,7 @@ typedef struct {
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
+	uint32_t slot_idle_expiry_s;
 	uint32_t nbounds;
 	uint64_t bounds_ns[PP_MAX_BOUNDS];
 	pp_globs include, exclude, exclude_paths;
@@ -199,7 +208,7 @@ typedef struct {
 	uint32_t slot;
 	uint8_t  cat;
 	uint8_t  flags;
-	uint16_t pad;
+	uint16_t gen;   /* low 16 bits of the slot's gen when it was resolved */
 } pp_centry;
 
 #define PP_CE_EXCLUDED 1u

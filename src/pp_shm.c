@@ -42,7 +42,7 @@ static size_t round_up(size_t v, size_t a)
 
 int pp_shm_create(void)
 {
-	uint32_t nslots = PP_MAX_CATS + pp_cfg.max_functions;
+	uint32_t nslots = PP_FIRST_NAMED + pp_cfg.max_functions;
 	size_t head = round_up(sizeof(pp_header), 4096);
 	size_t size = round_up(head + (size_t) nslots * sizeof(pp_slot), 4096);
 
@@ -70,15 +70,19 @@ int pp_shm_create(void)
 		| (pp_cfg.last_duration ? PP_F_LAST : 0)
 		| (pp_cfg.zero_series ? PP_F_ZERO : 0);
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
+	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
 	pp_hdr->ncats = pp_cfg.ncats;
 	pp_hdr->total_bytes = size;
 	memcpy(pp_hdr->bounds_ns, pp_cfg.bounds_ns, sizeof(pp_hdr->bounds_ns));
 	memcpy(pp_hdr->cat_names, pp_cfg.cat_names, sizeof(pp_hdr->cat_names));
 
-	/* hidden per-category slots: everything not tracked by name lands here */
+	/* hidden per-category slots: everything not tracked by name lands here
+	 * ("other"), and what recycled slots had counted (written by the listener) */
 	for (uint32_t c = 0; c < PP_MAX_CATS; c++) {
 		pp_slots[c].category = (uint8_t) c;
 		pp_slots[c].state = PP_SLOT_READY;
+		pp_slots[PP_RETIRED_BASE + c].category = (uint8_t) c;
+		pp_slots[PP_RETIRED_BASE + c].state = PP_SLOT_READY;
 	}
 	return SUCCESS;
 }
@@ -99,11 +103,37 @@ static uint64_t mono_ns(void)
 	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
 }
 
+/* Write a claimed slot's identity and publish it. */
+static uint32_t fill(uint32_t idx, uint64_t h, const char *name, size_t len, uint8_t category, uint8_t kind)
+{
+	pp_slot *s = &pp_slots[idx];
+	s->hash = h;
+	s->name_len = (uint16_t) len;
+	memcpy(s->name, name, len);
+	s->name[len] = '\0';
+	s->category = category;
+	s->kind = kind;
+	s->claimer = (uint32_t) getpid();
+	__atomic_store_n(&s->state, PP_SLOT_READY, __ATOMIC_RELEASE);
+	return idx;
+}
+
+static bool cas_state(pp_slot *s, uint32_t from, uint32_t to)
+{
+	return __atomic_compare_exchange_n(&s->state, &from, to, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
 /*
  * Find or create the named slot for a display name. Runs on a name-cache miss
  * only: normally once per function per process. Lock-free, so a worker killed
  * mid-claim cannot block anyone: its slot just stays CLAIMING and is skipped.
  * Returns the hidden slot of the category when every named slot is taken.
+ *
+ * Open addressing: a name's slot is at or after its hash in the probe order,
+ * and an EMPTY slot ends the search, since slots never go back to EMPTY. A
+ * recycled slot is a TOMBSTONE instead: the search goes on past it, and the
+ * first one seen is reused when the name isn't found. Losing the race for it
+ * means someone else just claimed it, perhaps for this very name: search again.
  */
 uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category)
 {
@@ -111,48 +141,66 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category)
 	uint32_t n = pp_hdr->max_functions;
 	uint8_t kind = 0;
 
-	for (uint32_t k = 0; k < n; k++) {
-		uint32_t idx = PP_MAX_CATS + (uint32_t) ((h + k) % n);
-		pp_slot *s = &pp_slots[idx];
-		uint32_t st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE);
+	for (int attempt = 0; attempt < 4; attempt++) {
+		int64_t tomb = -1;
+		bool restart = false;
 
-		if (st == PP_SLOT_EMPTY) {
-			uint32_t expected = PP_SLOT_EMPTY;
-			if (__atomic_compare_exchange_n(&s->state, &expected, PP_SLOT_CLAIMING, false,
-					__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-				s->hash = h;
-				s->name_len = (uint16_t) len;
-				memcpy(s->name, name, len);
-				s->name[len] = '\0';
-				s->category = category;
-				s->kind = kind;
-				s->claimer = (uint32_t) getpid();
-				__atomic_store_n(&s->state, PP_SLOT_READY, __ATOMIC_RELEASE);
-				return idx;
-			}
-			st = expected;
-		}
-		if (st == PP_SLOT_CLAIMING) {
-			/* another worker is writing this slot's name: wait up to 10 ms */
-			uint64_t until = mono_ns() + 10000000u;
-			while ((st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) == PP_SLOT_CLAIMING
-					&& mono_ns() < until) {
-#if defined(__x86_64__) || defined(__i386__)
-				__builtin_ia32_pause();
-#elif defined(__aarch64__)
-				__asm__ __volatile__("yield");
-#endif
-			}
-			if (st == PP_SLOT_CLAIMING) {
-				/* the claimer is gone or very slow; a later slot may end up with
-				 * the same name, which the listener merges at scrape time */
-				kind = PP_KIND_AFTER_SKIP;
+		for (uint32_t k = 0; k < n && !restart; k++) {
+			uint32_t idx = PP_FIRST_NAMED + (uint32_t) ((h + k) % n);
+			pp_slot *s = &pp_slots[idx];
+			uint32_t st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE);
+
+			if (st == PP_SLOT_TOMBSTONE) {
+				if (tomb < 0) {
+					tomb = idx;
+				}
 				continue;
 			}
+			if (st == PP_SLOT_EMPTY) {
+				if (tomb >= 0) {
+					if (cas_state(&pp_slots[tomb], PP_SLOT_TOMBSTONE, PP_SLOT_CLAIMING)) {
+						return fill((uint32_t) tomb, h, name, len, category, kind);
+					}
+					restart = true;
+					continue;
+				}
+				if (cas_state(s, PP_SLOT_EMPTY, PP_SLOT_CLAIMING)) {
+					return fill(idx, h, name, len, category, kind);
+				}
+				st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE);
+			}
+			if (st == PP_SLOT_CLAIMING) {
+				/* another worker is writing this slot's name: wait up to 10 ms */
+				uint64_t until = mono_ns() + 10000000u;
+				while ((st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) == PP_SLOT_CLAIMING
+						&& mono_ns() < until) {
+#if defined(__x86_64__) || defined(__i386__)
+					__builtin_ia32_pause();
+#elif defined(__aarch64__)
+					__asm__ __volatile__("yield");
+#endif
+				}
+				if (st == PP_SLOT_CLAIMING) {
+					/* the claimer is gone or very slow; a later slot may end up with
+					 * the same name, which the listener merges at scrape time */
+					kind = PP_KIND_AFTER_SKIP;
+					continue;
+				}
+			}
+			/* a RETIRING slot is never a match: its name gets a new slot */
+			if (st == PP_SLOT_READY && s->hash == h && s->name_len == len
+					&& memcmp(s->name, name, len) == 0) {
+				return idx;
+			}
 		}
-		if (st == PP_SLOT_READY && s->hash == h && s->name_len == len
-				&& memcmp(s->name, name, len) == 0) {
-			return idx;
+		if (restart) {
+			continue;
+		}
+		if (tomb >= 0 && cas_state(&pp_slots[tomb], PP_SLOT_TOMBSTONE, PP_SLOT_CLAIMING)) {
+			return fill((uint32_t) tomb, h, name, len, category, kind);
+		}
+		if (tomb < 0) {
+			break;
 		}
 	}
 	return category; /* full: hidden slot of this category, exported as "other" */

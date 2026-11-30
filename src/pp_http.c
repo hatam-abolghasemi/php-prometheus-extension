@@ -1,7 +1,8 @@
 /*
  * The listener: a process forked at MINIT that serves GET /metrics.
  *
- * It only reads the shared block and never calls into the Zend engine. The
+ * It reads the shared block, writes to it only to recycle idle slots, and
+ * never calls into the Zend engine. The
  * fork may happen in a multi-threaded process (FrankenPHP, ZTS Apache), where
  * only async-signal-safe calls are safe in the child, so after the fork this
  * file uses raw syscalls only: no malloc, no stdio, no locale, no printf.
@@ -170,6 +171,7 @@ static void snap_add(snap_t *d, const pp_slot *s, uint32_t nb)
 typedef struct {
 	uint64_t calls;
 	uint64_t changed_ms;
+	uint64_t retire_ms; /* when the listener marked the slot RETIRING */
 } seen_t;
 
 static seen_t *seen;
@@ -235,6 +237,116 @@ static bool zeros(void)
 	return pp_hdr->flags & PP_F_ZERO;
 }
 
+/* written in scrapes: READY, or RETIRING until it is folded away */
+static bool live(uint32_t st)
+{
+	return st == PP_SLOT_READY || st == PP_SLOT_RETIRING;
+}
+
+static uint64_t take(uint64_t *p)
+{
+	return __atomic_exchange_n(p, 0, __ATOMIC_RELAXED);
+}
+
+/* Recycled slot: its counts move into its category's retired slot, so
+ * category totals never go down, and the slot becomes claimable. */
+static void fold(uint32_t i)
+{
+	pp_slot *s = &pp_slots[i];
+	pp_slot *r = &pp_slots[PP_RETIRED_BASE + (s->category < PP_MAX_CATS ? s->category : 0)];
+
+	/* a second bump: a cache that resolved the slot while it was being marked
+	 * RETIRING holds the first bump's gen, and must not write here later */
+	__atomic_add_fetch(&s->gen, 1, __ATOMIC_RELAXED);
+	for (int k = 0; k < 3; k++) {
+		pp_add(&r->calls[k], take(&s->calls[k]));
+	}
+	pp_add(&r->sum_ns, take(&s->sum_ns));
+	pp_add(&r->timed, take(&s->timed));
+	pp_add(&r->cpu_ns, take(&s->cpu_ns));
+	pp_add(&r->mem_peak, take(&s->mem_peak));
+	pp_add(&r->mem_retained, take(&s->mem_retained));
+	pp_add(&r->in_bytes, take(&s->in_bytes));
+	pp_add(&r->out_bytes, take(&s->out_bytes));
+	for (int b = 0; b < PP_MAX_BUCKETS; b++) {
+		pp_add(&r->buckets[b], take(&s->buckets[b]));
+	}
+	__atomic_store_n(&s->last_ns, 0, __ATOMIC_RELAXED);
+	s->hash = 0;
+	s->name_len = 0;
+	s->name[0] = '\0';
+	s->kind = 0;
+	memset(&seen[i], 0, sizeof(seen[i]));
+	__atomic_store_n(&s->state, PP_SLOT_TOMBSTONE, __ATOMIC_RELEASE);
+	pp_add(&pp_hdr->recycled_slots, 1);
+}
+
+/*
+ * Slot recycling, at scrape time, in two steps so no worker is mid-write:
+ * a slot idle for slot_idle_expiry seconds is marked RETIRING (and its gen
+ * bumped, so every process cache resolves the function again, to a new
+ * slot); after a grace period its counts are folded into the category's
+ * retired slot and it becomes a TOMBSTONE, free to claim. Only while fewer
+ * than a tenth of the named slots are free: a table with room keeps every
+ * series.
+ */
+static void recycle(uint64_t now_ms)
+{
+	uint64_t expiry_ms = (uint64_t) pp_hdr->slot_idle_expiry_s * 1000u;
+	if (!expiry_ms || !seen) {
+		return;
+	}
+	uint64_t grace_ms = expiry_ms < 5000 ? expiry_ms : 5000;
+	uint32_t ns = pp_hdr->nslots, n = pp_hdr->max_functions, used = 0;
+
+	for (uint32_t i = PP_FIRST_NAMED; i < ns; i++) {
+		uint32_t st = __atomic_load_n(&pp_slots[i].state, __ATOMIC_ACQUIRE);
+		if (st == PP_SLOT_RETIRING && now_ms - seen[i].retire_ms >= grace_ms) {
+			fold(i);
+		} else if (st == PP_SLOT_READY || st == PP_SLOT_CLAIMING || st == PP_SLOT_RETIRING) {
+			used++;
+		}
+	}
+	uint32_t want_free = (n + 9) / 10;
+	if (n - used >= want_free) {
+		return;
+	}
+	uint32_t need = want_free - (n - used);
+	for (uint32_t i = PP_FIRST_NAMED; i < ns && need; i++) {
+		pp_slot *s = &pp_slots[i];
+		uint32_t expected = PP_SLOT_READY;
+		if (seen[i].changed_ms && now_ms - seen[i].changed_ms >= expiry_ms
+				&& __atomic_compare_exchange_n(&s->state, &expected, PP_SLOT_RETIRING, false,
+					__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+			__atomic_add_fetch(&s->gen, 1, __ATOMIC_RELAXED);
+			seen[i].retire_ms = now_ms;
+			need--;
+		}
+	}
+}
+
+/* per slot, the call count at this scrape and when it last changed */
+static void track_activity(uint64_t now_ms)
+{
+	if (!seen) {
+		return;
+	}
+	uint32_t ns = pp_hdr->nslots;
+	for (uint32_t i = PP_FIRST_NAMED; i < ns; i++) {
+		const pp_slot *s = &pp_slots[i];
+		if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE))) {
+			continue;
+		}
+		uint64_t calls = __atomic_load_n(&s->calls[0], __ATOMIC_RELAXED)
+			+ __atomic_load_n(&s->calls[1], __ATOMIC_RELAXED)
+			+ __atomic_load_n(&s->calls[2], __ATOMIC_RELAXED);
+		if (calls != seen[i].calls) {
+			seen[i].calls = calls;
+			seen[i].changed_ms = now_ms;
+		}
+	}
+}
+
 static bool active(const conn_t *c, uint32_t idx)
 {
 	uint64_t expiry = pp_hdr->gauge_expiry_s;
@@ -252,19 +364,18 @@ static void scrape_prepare(conn_t *c)
 	c->t0 = mono_ns();
 	c->now_ms = c->t0 / 1000000u;
 
+	track_activity(c->now_ms);
+	recycle(c->now_ms);
+
 	for (uint32_t i = 0; i < ns; i++) {
 		const pp_slot *s = &pp_slots[i];
-		if (__atomic_load_n(&s->state, __ATOMIC_ACQUIRE) != PP_SLOT_READY) {
+		if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE))) {
 			continue;
 		}
 		snap_t v;
 		memset(&v, 0, sizeof(v));
 		snap_add(&v, s, nb);
 		uint64_t calls = v.calls[0] + v.calls[1] + v.calls[2];
-		if (seen && calls != seen[i].calls) {
-			seen[i].calls = calls;
-			seen[i].changed_ms = c->now_ms;
-		}
 		agg_t *a = &c->cats[s->category < PP_MAX_CATS ? s->category : 0];
 		a->calls += calls;
 		a->timed += v.timed;
@@ -277,13 +388,16 @@ static void scrape_prepare(conn_t *c)
 			snap_add(&c->other, s, nb);
 			continue;
 		}
+		if (i < PP_FIRST_NAMED) {
+			continue; /* retired: counted in its category only */
+		}
 		c->tracked++;
 		/* a slot claimed after skipping a stuck claim may share its name with
 		 * another slot: merge it into that one, so no series is duplicated */
 		if ((s->kind & PP_KIND_AFTER_SKIP) && c->naliases < MAX_ALIASES) {
-			for (uint32_t j = PP_MAX_CATS; j < ns; j++) {
+			for (uint32_t j = PP_FIRST_NAMED; j < ns; j++) {
 				const pp_slot *t = &pp_slots[j];
-				if (j != i && __atomic_load_n(&t->state, __ATOMIC_ACQUIRE) == PP_SLOT_READY
+				if (j != i && live(__atomic_load_n(&t->state, __ATOMIC_ACQUIRE))
 						&& t->hash == s->hash && t->name_len == s->name_len
 						&& memcmp(t->name, s->name, s->name_len) == 0
 						&& !((t->kind & PP_KIND_AFTER_SKIP) && j > i)) {
@@ -490,12 +604,12 @@ static bool scrape_step(conn_t *c, out_t *o)
 			}
 			if (c->idx == 0) {
 				o_family(o, fams[c->fam].name, fams[c->fam].type, fams[c->fam].help);
-				c->idx = PP_MAX_CATS;
+				c->idx = PP_FIRST_NAMED;
 			}
 			while (c->idx < ns) {
 				uint32_t i = c->idx++;
 				const pp_slot *s = &pp_slots[i];
-				if (__atomic_load_n(&s->state, __ATOMIC_ACQUIRE) != PP_SLOT_READY || is_alias(c, i)) {
+				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || is_alias(c, i)) {
 					continue;
 				}
 				snap_t v;
@@ -589,6 +703,10 @@ static bool scrape_step(conn_t *c, out_t *o)
 			o_simple(o, "php_prometheus_overflow_calls_total", "counter",
 				"Calls counted under name=\"other\": functions over max_functions or outside include.",
 				c->other.calls[0] + c->other.calls[1] + c->other.calls[2], false);
+			o_simple(o, "php_prometheus_recycled_slots_total", "counter",
+				"Named slots freed after php_prometheus.slot_idle_expiry seconds without a call, "
+				"while the table was over 90% full; their counts stay in the category totals.",
+				__atomic_load_n(&pp_hdr->recycled_slots, __ATOMIC_RELAXED), false);
 			o_simple(o, "php_prometheus_sampled_calls_total", "counter",
 				"Calls whose duration was measured.", c->sampled, false);
 			o_simple(o, "php_prometheus_untimed_calls_total", "counter",
@@ -937,7 +1055,7 @@ static void listener_main(int live_rd)
 		conns[i].state = C_FREE;
 		conns[i].fd = -1;
 	}
-	/* activity table for gauge expiry: listener memory only, 16 bytes per slot */
+	/* activity table for gauge expiry and slot recycling: listener memory only, 24 bytes per slot */
 	void *p = mmap(NULL, (size_t) pp_hdr->nslots * sizeof(seen_t), PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	seen = p == MAP_FAILED ? NULL : p; /* without it, gauges just never expire */
