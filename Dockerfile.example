@@ -1,0 +1,29 @@
+# Add php-prometheus-extension to an official PHP image.
+#
+#   docker build -f Dockerfile.example -t my-app .
+#
+# Works the same with any official tag: php:8.x-fpm, -cli, -apache, -zts,
+# and their -alpine variants.
+ARG PHP_IMAGE=php:8.3-fpm
+
+FROM ${PHP_IMAGE} AS build
+COPY . /src
+RUN cd /src \
+ && phpize \
+ && ./configure --enable-php-prometheus \
+ && make -j"$(nproc)" \
+ && make install
+
+FROM ${PHP_IMAGE}
+COPY --from=build /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
+# Listen on every interface so Prometheus can scrape the container;
+# switch off for one-shot CLI commands run in this image with
+# `php -d php_prometheus.enable=0 ...`.
+RUN docker-php-ext-enable php_prometheus \
+ && printf 'php_prometheus.listen = 0.0.0.0:9970\n' > "$PHP_INI_DIR/conf.d/zz-php_prometheus.ini"
+EXPOSE 9970
+
+# Or, instead of building, use a prebuilt .so from the GitHub release that
+# matches the image (php version, nts/zts, glibc/musl, amd64/arm64):
+#   ADD https://github.com/hatam-abolghasemi/php-prometheus-extension/releases/download/v0.0.1/php_prometheus-0.0.1-php8.3-nts-glibc-amd64.so \
+#       /usr/local/lib/php/extensions/no-debug-non-zts-20230831/php_prometheus.so

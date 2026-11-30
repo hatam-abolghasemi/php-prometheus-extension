@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package version="2.0" xmlns="http://pear.php.net/dtd/package-2.0"
+         xmlns:tasks="http://pear.php.net/dtd/tasks-1.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pear.php.net/dtd/tasks-1.0 http://pear.php.net/dtd/tasks-1.0.xsd http://pear.php.net/dtd/package-2.0 http://pear.php.net/dtd/package-2.0.xsd">
+ <name>php_prometheus</name>
+ <channel>pecl.php.net</channel>
+ <summary>Function-level Prometheus metrics for any PHP application</summary>
+ <description>Exposes calls, outcomes and durations of every function an application calls, by function and by category, plus errors, garbage collection and autoloading, in Prometheus text format on a TCP port. No application change; the same under php-fpm, Apache, CLI, Swoole, RoadRunner and FrankenPHP.</description>
+ <lead>
+  <name>Hatam Abolghasemi</name>
+  <user>hatam</user>
+  <email>hatamabolghasemi@gmail.com</email>
+  <active>yes</active>
+ </lead>
+ <date>2026-11-30</date>
+ <version>
+  <release>0.0.1</release>
+  <api>0.0.1</api>
+ </version>
+ <stability>
+  <release>alpha</release>
+  <api>alpha</api>
+ </stability>
+ <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
+ <notes>First release. See CHANGELOG.md.</notes>
+ <contents>
+  <dir name="/">
+   <file name="config.m4" role="src"/>
+   <file name="CHANGELOG.md" role="doc"/>
+   <file name="LICENSE" role="doc"/>
+   <file name="README.md" role="doc"/>
+   <dir name="docs">
+    <file name="design.md" role="doc"/>
+    <dir name="decisions">
+     <file name="0001-language.md" role="doc"/>
+    </dir>
+   </dir>
+   <dir name="src">
+    <file name="php_prometheus.c" role="src"/>
+    <file name="php_prometheus.h" role="src"/>
+    <file name="pp.h" role="src"/>
+    <file name="pp_hooks.c" role="src"/>
+    <file name="pp_http.c" role="src"/>
+    <file name="pp_names.c" role="src"/>
+    <file name="pp_runtime.c" role="src"/>
+    <file name="pp_shm.c" role="src"/>
+   </dir>
+   <dir name="tests">
+    <file name="pp.inc" role="test"/>
+    <file name="017-token.txt" role="test"/>
+    <file name="001-basic.phpt" role="test"/>
+    <file name="002-leaf.phpt" role="test"/>
+    <file name="003-self.phpt" role="test"/>
+    <file name="004-inclusive.phpt" role="test"/>
+    <file name="005-names.phpt" role="test"/>
+    <file name="006-generator.phpt" role="test"/>
+    <file name="007-exception.phpt" role="test"/>
+    <file name="008-exit.phpt" role="test"/>
+    <file name="009-fatal.phpt" role="test"/>
+    <file name="010-filters.phpt" role="test"/>
+    <file name="011-overflow.phpt" role="test"/>
+    <file name="012-sampling.phpt" role="test"/>
+    <file name="013-categories.phpt" role="test"/>
+    <file name="014-multiprocess.phpt" role="test"/>
+    <file name="015-runtime.phpt" role="test"/>
+    <file name="016-collectors.phpt" role="test"/>
+    <file name="017-http.phpt" role="test"/>
+    <file name="018-invalid-ini.phpt" role="test"/>
+    <file name="019-fibers.phpt" role="test"/>
+   </dir>
+  </dir>
+ </contents>
+ <dependencies>
+  <required>
+   <php>
+    <min>8.1.0</min>
+   </php>
+   <pearinstaller>
+    <min>1.10.0</min>
+   </pearinstaller>
+  </required>
+ </dependencies>
+ <providesextension>php_prometheus</providesextension>
+ <extsrcrelease/>
+</package>
