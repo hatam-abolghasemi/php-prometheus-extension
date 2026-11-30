@@ -24,7 +24,7 @@ run() { # mode: classic | worker
   for _ in $(seq 9); do curl -sf -o /dev/null "$url" & pids+=($!); done
   wait "${pids[@]}"
   for _ in $(seq 90); do curl -sf -o /dev/null "$url"; done
-  local calls; calls=$(value 'php_function_calls_total{name="handle",status="ok"}')
+  local calls; calls=$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')
   [ "$calls" = 100 ] || fail "$1 mode: handle calls = ${calls:-none}, want 100 ($(tail -3 $DIR/fp.log))"
   local w; w=$(value php_prometheus_workers)
   [ "$w" = 1 ] || fail "$1 mode: workers = ${w:-none}, want 1 (threads share one process); $(tail -3 $DIR/fp.log)"

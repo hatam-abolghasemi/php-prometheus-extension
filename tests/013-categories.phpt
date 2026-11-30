@@ -3,6 +3,7 @@ Built-in and user categories
 --INI--
 php_prometheus.listen=127.0.0.1:19813
 php_prometheus.mode=leaf
+php_prometheus.app_categories=db,cache,http,net,fs,proc,sleep,json
 php_prometheus.categories="queue:publish*;db:my_query"
 --FILE--
 <?php

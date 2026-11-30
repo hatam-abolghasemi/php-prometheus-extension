@@ -19,7 +19,7 @@ $anon->run();
 $m = \pp_scrape(19805);
 var_dump(\pp_calls($m, '{closure}@' . str_replace('\\', '\\\\', __FILE__) . ":$line"));
 var_dump(\pp_calls($m, 'App\\\\Repo::find'), \pp_calls($m, 'App\\\\Repo::make'), \pp_calls($m, 'App\\\\UsesT::t'));
-var_dump((bool) preg_match('/name="class@anonymous@[^"]*005-names\.php:\d+::run",status="ok"\} 1/', $m));
+var_dump((bool) preg_match('/name="class@anonymous@[^"]*005-names\.php:\d+::run",category="other",status="ok"\} 1/', $m));
 ?>
 --EXPECT--
 int(2)

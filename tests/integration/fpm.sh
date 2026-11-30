@@ -30,7 +30,7 @@ pm = static
 pm.max_children = 4
 CONF
   "$FPM" -n -R -y "$DIR/fpm.conf" -d extension="$SO" -d php_prometheus.listen=127.0.0.1:$PORT \
-    -d php_prometheus.mode=inclusive &
+    -d php_prometheus.mode=inclusive -d php_prometheus.app_categories=db,cache,http,net,fs,proc,sleep,json &
   for _ in $(seq 100); do [ -S "$DIR/fpm.sock" ] && [ -s "$DIR/fpm.pid" ] && break; sleep 0.1; done
   wait_port || fail "listener did not come up"
 }
@@ -38,8 +38,8 @@ CONF
 echo "== foreground master, 4 workers"
 start no
 requests 200
-[ "$(value 'php_function_calls_total{name="handle",status="ok"}')" = 200 ] || fail "handle calls != 200"
-[ "$(value 'php_function_calls_total{name="work",status="ok"}')" = 200 ] || fail "work calls != 200"
+[ "$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')" = 200 ] || fail "handle calls != 200"
+[ "$(value 'php_function_calls_total{name="work",category="other",status="ok"}')" = 200 ] || fail "work calls != 200"
 [ "$(value 'php_category_calls_total{category="json"}')" = 200 ] || fail "json category != 200"
 w=$(value php_prometheus_workers); [ "$w" -ge 2 ] && [ "$w" -le 4 ] || fail "workers = $w, want 2..4 (workers that served requests)"
 pgrep -x php-prometheus >/dev/null || fail "no listener process"
@@ -49,10 +49,10 @@ echo ok
 echo "== reload (SIGUSR2): new group, counters start again"
 kill -USR2 "$(cat $DIR/fpm.pid)"; sleep 1
 wait_port || fail "no listener after reload"
-for _ in $(seq 50); do [ "$(value 'php_function_calls_total{name="handle",status="ok"}')" = "" ] && break; sleep 0.1; done
+for _ in $(seq 50); do [ "$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')" = "" ] && break; sleep 0.1; done
 requests 10
-for _ in $(seq 50); do [ "$(value 'php_function_calls_total{name="handle",status="ok"}')" = 10 ] && break; sleep 0.1; done
-[ "$(value 'php_function_calls_total{name="handle",status="ok"}')" = 10 ] || fail "after reload handle calls != 10"
+for _ in $(seq 50); do [ "$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')" = 10 ] && break; sleep 0.1; done
+[ "$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')" = 10 ] || fail "after reload handle calls != 10"
 for _ in $(seq 50); do [ "$(listeners)" = 1 ] && break; sleep 0.1; done
 [ "$(listeners)" = 1 ] || fail "old listener still running after reload"
 echo ok
@@ -68,7 +68,7 @@ echo "== daemonize = yes"
 rm -f "$DIR/fpm.sock" "$DIR/fpm.pid"
 start yes
 requests 20
-[ "$(value 'php_function_calls_total{name="handle",status="ok"}')" = 20 ] || fail "daemonized handle calls != 20"
+[ "$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')" = 20 ] || fail "daemonized handle calls != 20"
 kill -QUIT "$(cat $DIR/fpm.pid)"; wait_closed || fail "listener survived daemonized fpm"
 echo ok
 echo PASS

@@ -17,8 +17,8 @@ exec('true');
 $m = pp_scrape(19824);
 echo "app functions\n";
 var_dump(pp_calls($m, 'mine'), pp_calls($m, 'send'));
-var_dump(preg_match('/\{closure\}@[^"]*024-functions-app\.php:\d+",status="ok"\} 3/', $m) === 1);
-echo "categorized built-ins\n";
+var_dump(preg_match('/\{closure\}@[^"]*024-functions-app\.php:\d+",category="other",status="ok"\} 3/', $m) === 1);
+echo "built-ins in app_categories, not the others (json)\n";
 var_dump(pp_calls($m, 'json_encode'), pp_calls($m, 'exec'));
 var_dump(pp_value($m, 'php_category_calls_total{category="proc"}'));
 echo "libraries and other built-ins\n";
@@ -32,8 +32,8 @@ app functions
 int(3)
 int(3)
 bool(true)
-categorized built-ins
-int(3)
+built-ins in app_categories, not the others (json)
+int(0)
 int(1)
 string(1) "1"
 libraries and other built-ins

@@ -19,7 +19,7 @@ SERVER=$!; trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 100); do curl -sf -o /dev/null http://127.0.0.1:19962/ && break; sleep 0.1; done
 for _ in $(seq 199); do curl -sf -o /dev/null http://127.0.0.1:19962/; done
 m=$(curl -sf http://127.0.0.1:19961/metrics)
-calls=$(echo "$m" | awk 'index($0, "php_function_calls_total{name=\"handle\",status=\"ok\"} ") == 1 { print $2 }')
+calls=$(echo "$m" | awk 'index($0, "php_function_calls_total{name=\"handle\",category=\"other\",status=\"ok\"} ") == 1 { print $2 }')
 workers=$(echo "$m" | awk '$1 == "php_prometheus_workers" { print $2 }')
 [ "$calls" = 200 ] || fail "handle calls = $calls, want 200"
 [ "$workers" -ge 2 ] || fail "workers = $workers, want at least 2"

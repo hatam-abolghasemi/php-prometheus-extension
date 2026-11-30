@@ -6,6 +6,7 @@ php_prometheus.mode=leaf
 php_prometheus.duration_histogram=1
 php_prometheus.category_histogram=1
 php_prometheus.last_duration=0
+php_prometheus.app_categories=db,cache,http,net,fs,proc,sleep,json
 --FILE--
 <?php
 require __DIR__ . '/pp.inc';
