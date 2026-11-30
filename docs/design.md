@@ -88,6 +88,13 @@ A thread shares the mapping by being in the same process; a forked child
 shares it because `MAP_SHARED` mappings survive fork. No code checks which case
 applies.
 
+`php_prometheus_workers` counts the processes in a pid table in the shared
+block. A process adds itself at its first call: a private page marked
+`MADV_WIPEONFORK` (Linux 4.14) reads 0 in every forked child, so the check is
+one load per call. The flag is defined by hand when old C library headers
+lack it. Where the kernel refuses it, a process compares its pid at each
+request start and every 65536 calls instead.
+
 ## 3. Hooks into the engine
 
 ### 3.1 Function calls
