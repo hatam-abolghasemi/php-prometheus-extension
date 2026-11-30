@@ -288,12 +288,13 @@ settings (`max_functions = 1024`):
 
 | Region | Contents | Size |
 |---|---|---|
-| header | magic, layout version, slot size, max_functions, bucket bounds (ns), mode, collectors, category names, runtime counters (errors, gc, autoload, untimed calls), 1024 pid entries | 8 KiB |
-| hidden slots | one per category (16): calls of functions without their own series | 8 KiB |
+| header | magic, layout version, slot size, max_functions, bucket bounds (ns), mode, collectors, category names, runtime counters (errors, gc, autoload, untimed calls, recycled slots), 1024 pid entries | 8 KiB |
+| hidden "other" slots | one per category (32): calls of functions without their own series | 16 KiB |
+| hidden "retired" slots | one per category (32): what recycled slots had counted (4.3) | 16 KiB |
 | named slots | `max_functions` × 512 B | 512 KiB |
-| **total** | | **528 KiB** (540,672 bytes, measured) |
+| **total** | | **552 KiB** (565,248 bytes, measured; 528 KiB before 0.0.5) |
 
-At `max_functions = 4096` the total is ~2.02 MiB, and at the maximum 16384 it is ~8 MiB.
+At `max_functions = 4096` the total is ~2.05 MiB, and at the maximum 16384 it is ~8 MiB.
 
 **Categories cost nothing on the hot path.** Every slot, named or hidden,
 records its function's category. The listener sums all slots by category at
@@ -313,7 +314,7 @@ Slot, 512 bytes = 8 cache lines, laid out so one call touches the fewest lines:
 line 0  hot   calls[ok, exception, abort], sum_ns, last_ns, cpu_ns, mem_peak, mem_retained
 line 1-2 hot  buckets[16]  (up to 15 finite bounds + +Inf; written only with a histogram on)
 line 3  opt   input_bytes, output_bytes, timed (calls measured), v2: inflight, max_ns, self_ns, slow_calls, pad
-line 4  cold  hash, state, name_len, category, kind, claimer_pid, v2: exemplar trace id + value
+line 4  cold  hash, state, name_len, category, kind, gen, claimer_pid, v2: exemplar trace id + value
 line 5-7 cold name[192]
 ```
 
@@ -330,7 +331,13 @@ lock-free instead (a change from the spec):
 1. Hash the display name and probe slots linearly from `hash % max_functions`.
 2. `READY` with the same hash and name: use it.
 3. `EMPTY`: CAS to `CLAIMING`, write the name, hash, category and claimer pid,
-   then store `READY` with release ordering.
+   then store `READY` with release ordering. An `EMPTY` slot ends the search:
+   slots never go back to `EMPTY`.
+3a. `TOMBSTONE` (a recycled slot, 4.3): not a match, and not the end of the
+   search; the first one seen is claimed if the name isn't found further on.
+   Losing the CAS for it means someone else just claimed it, maybe for this
+   very name, so the search starts again. `RETIRING` is never a match either:
+   a function whose slot is being recycled gets a new one.
 4. `CLAIMING` by someone else: spin up to 10 ms, then re-check. If the claimer
    died mid-claim the slot stays `CLAIMING` and is skipped.
 5. All slots taken: the function goes to its category's hidden slot, exported
@@ -349,12 +356,55 @@ scrape, so Prometheus never sees a duplicate series.
 | `last_ns` store | relaxed | last-write-wins by definition |
 | slot `state` publish (`READY`) | release | name and hash must be visible before the slot is used |
 | slot `state` read | acquire | pairs with the release above |
-| CAS `EMPTY -> CLAIMING` | acq_rel | exactly one claimer |
+| CAS `EMPTY -> CLAIMING`, `TOMBSTONE -> CLAIMING`, `READY -> RETIRING` | acq_rel | exactly one claimer, or one recycler |
+| slot `gen` | relaxed | a stale read only delays a re-resolve by a call; the grace period in 4.3 covers it |
 
 Histogram consistency: the listener reads one slot's buckets into locals and
 derives `_count` from the bucket total, so `_count` and the buckets always
 agree. `_sum` can lag by an in-flight call. That is normal for Prometheus client
 libraries.
+
+### 4.3 Recycling idle slots
+
+Without recycling, a slot belongs to its function until the process group
+restarts, and a long-running group (Swoole, RoadRunner, a php-fpm pool that is
+never reloaded) fills the table with functions that ran once, sending new ones
+to `name="other"`. Since 0.0.5 the listener frees slots, at scrape time, when:
+
+- the table is over 90% full (fewer than a tenth of the named slots are free),
+  so a table with room keeps every series; and
+- a slot's call count hasn't changed for `slot_idle_expiry` seconds (default
+  3600; `0` turns recycling off), judged from the activity table the listener
+  already keeps for gauge expiry.
+
+It frees only as many slots as needed to get back to a tenth free, in two
+steps, so no worker is writing to a slot when it is reused:
+
+1. CAS `READY -> RETIRING`, and bump the slot's `gen`. Every process cache
+   entry holds the `gen` it saw when it resolved its slot, and checks it on
+   each call: one relaxed load from the slot's identity line, which is written
+   only here (measured: no difference within the benchmark's noise). A
+   mismatch resolves the function again, to a new slot. A `RETIRING` slot is
+   still written in scrapes, so its series doesn't flap.
+2. After a grace period (5 s, or `slot_idle_expiry` if shorter), at a later
+   scrape: bump `gen` again (a cache that resolved the slot while step 1 was
+   happening holds the first bump), move every counter into the category's
+   hidden "retired" slot with an atomic exchange, clear the name and store
+   `TOMBSTONE`.
+
+The retired slots count in category totals and `php_prometheus_sampled_calls_total`
+but in no `name` series, so **category counters never go down**: a counter
+that dropped would look like a reset to `rate()` and show a false spike. The
+recycled function's own series disappear; if it runs again it starts over at
+0 in a new slot, which `rate()` handles like a restart.
+`php_prometheus_recycled_slots_total` counts recycled slots.
+
+What can go wrong: a worker descheduled for longer than the grace period
+between its `gen` check and its adds puts those few counts into the retired
+slot or, if the slot was claimed again meanwhile, into another function. A
+stress test (8 workers, 200 functions rotating through a 64-slot table,
+recycling every second, about 100 recycles per run) counted every call exactly
+in its category.
 
 ## 5. The hot path
 
@@ -450,7 +500,8 @@ A process forked at MINIT. It holds the shared mapping (inherited), the read
 end of the liveness pipe, and its own listening socket. It runs a
 single-threaded `poll()` loop (poll over epoll: at most 17 descriptors, and the
 same code builds on macOS). It never calls into the Zend engine, never calls
-malloc after startup, and never uses stdio.
+malloc after startup, and never uses stdio. It reads the shared block, and
+writes to it only to recycle idle slots (4.3).
 
 Why raw syscalls only: the fork may happen in a multi-threaded process
 (FrankenPHP's Go runtime, ZTS Apache). After such a fork, only async-signal-safe
@@ -647,8 +698,8 @@ php_prometheus.categories = "queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\
 ```
 
 User rules are checked before built-in ones; the first match wins. A category
-name is `[a-z0-9_]{1,16}`, and there are at most 16 categories in total, 13 of
-them built in, so users can add 3. Beyond that the setting is rejected with a
+name is `[a-z0-9_]{1,16}`, and there are at most 32 categories in total (16
+before 0.0.5), 13 of them built in, so users can add 19. Beyond that the setting is rejected with a
 startup warning and only the built-in categories are used. A function a user
 rule matches is observed even when `functions = app` would leave it out.
 
@@ -679,6 +730,7 @@ the setting and uses the default.
 | `php_prometheus.max_stack` | `512` | 64 to 8192, shadow-stack entries per thread (64 bytes each) |
 | `php_prometheus.last_duration` | `1` | bool: the last-value gauge |
 | `php_prometheus.gauge_expiry` | `15` | 0 to 86400 seconds; 0: gauges never expire |
+| `php_prometheus.slot_idle_expiry` | `3600` | 0 to 2592000 seconds; a function's slot is recycled after this long without a call, while the table is over 90% full; 0: never |
 | `php_prometheus.duration_histogram` | `0` | bool |
 | `php_prometheus.category_histogram` | `0` | bool |
 | `php_prometheus.zero_series` | `0` | bool: write series whose value is 0 too |
