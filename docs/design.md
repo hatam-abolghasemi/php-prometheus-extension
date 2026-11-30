@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 0.0.2. Target: PHP 8.1 to 8.6, NTS and ZTS, Linux x86_64 and aarch64.
+Status: describes 0.0.5. Target: PHP 8.1 to 8.6, NTS and ZTS, Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
 what it does and does not promise. Every engine interaction named here was
@@ -29,7 +29,17 @@ Consequence for scope: the request-lifecycle metrics from the original catalogue
 "request" in the engine's sense lasts as long as the worker, so these metrics
 would lie there. Request handling time is still visible generically: the
 framework's handler is a function (for example `HttpKernel::handle`) and shows
-up like any other function in `inclusive` mode.
+up like any other function in `inclusive` mode with `functions = all`.
+
+**What is observed by default: the application's own code.** Up to 0.0.4
+every function was observed. In a framework application that is mostly the
+framework and small built-ins (`str_starts_with`, `dirname`,
+`Composer\Autoload\ClassLoader::findFile`), called tens of thousands of times
+for a few hundred nanoseconds each: most of the series and most of the
+overhead, for numbers nobody reads. Since 0.0.5, `functions = app` observes
+functions defined outside `exclude_paths` (default `*/vendor/*`) and built-ins
+with a category; see 3.3. This keeps the rule: the default path pattern is
+Composer's, not a framework's, and categories match PHP extension APIs only.
 
 ## 2. Architecture
 
@@ -206,6 +216,28 @@ Notes:
   runs; if it turns out to cost too many series, a `trait` naming option can
   come later without a layout change.
 
+Filtering, also decided on a cache miss: a function is **excluded** (not
+observed at all, the same as `exclude`) when it matches `exclude`, or when
+`functions = app` and it is outside the application's code: a built-in with no
+category, or a user function whose `op_array.filename` matches
+`exclude_paths`. A match in `include` or in a user `categories` rule overrides
+the second case, so one library can be brought back by name. Closures are
+judged by the file they are defined in: an application closure passed to a
+library is observed, a library's own closure is not. Excluded user functions
+cost nothing from the next request's observer init on (none is installed);
+on PHP 8.1 an excluded built-in still goes through the `zend_execute_internal`
+wrapper, which answers from the cache (measured: about 11 ns per call, against
+about 7 ns on 8.3 for the engine's own observer check that every call pays
+once any observer is registered).
+
+Adaptive skipping (stop observing a function once its average stays under a
+threshold) was considered and left out: in `leaf` and `self` mode a skipped
+function's time moves to its caller, so series would change meaning partway
+through a run, differently after every restart, and in worker-mode runtimes
+the observer's init runs once per worker, so a later decision can't uninstall
+the handlers. A static rule gives the same saving for the functions that
+matter, and the same answer every time.
+
 Caching: a process-local open-addressing table maps a function identity to its
 slot (or to "excluded"). The identity is built from hashes the engine already
 keeps: `ZSTR_H` of the function name and the scope's name (interned strings
@@ -374,8 +406,15 @@ allocates itself.
 
 ## 6. Attribution modes
 
-`php_prometheus.mode` = `leaf` (default) | `self` | `inclusive`. One mode at a
-time, so series never double.
+`php_prometheus.mode` = `self` (default since 0.0.5; was `leaf`) | `leaf` |
+`inclusive`. One mode at a time, so series never double.
+
+`self` is the default because, with `functions = app`, the observed functions
+are the application's, and they call the database, a cache or an HTTP API, so
+they are rarely leaves. In `self` mode a function's time is its own code plus
+the unobserved library code and built-ins it calls, minus its observed calls:
+the cost of that piece of the application. `leaf` remains the mode for "where
+is time actually spent", best with `functions = all`.
 
 | Mode | What is recorded | Answers |
 |---|---|---|
@@ -519,8 +558,9 @@ Per function, at default settings:
 | `php_function_calls_total{status="exception"}`, `{status="abort"}` | 0 each, until the first one happens |
 | `php_function_duration_seconds_total` | 1 |
 | `php_function_duration_seconds` (last value) | 1 while the function had a call within `gauge_expiry`, else 0 |
-| **default, active function** | **3** (2 when idle) |
-| + cpu, memory peak, memory retained, input, output | 5 more, written once the function was timed |
+| memory peak, memory retained, input, output (on by default since 0.0.5) | up to 4, each once it is above 0 |
+| **default, active function** | **up to 7** (6 when idle) |
+| + cpu | 1 more |
 | + `duration_histogram` (14 bounds + `+Inf`, `_sum`, `_count`) | 17 more |
 
 **Why gauges and expiry:** a histogram multiplies every function by its
@@ -540,20 +580,26 @@ outcomes, empty categories and error levels, an empty `other`) without losing
 anything. `zero_series = 1` brings them back for those who want every label
 value present from the start.
 
+Since 0.0.5 a function has up to 7 series by default instead of 3, but with
+`functions = app` far fewer functions get one: in a framework application
+most functions are the framework's and PHP's own.
+
 Worst case = series per function × `max_functions`:
 
 | max_functions | default (active) | zero_series, both histograms and every collector on |
 |---|---|---|
-| 1024 (default) | about 3,000 | 27,648 |
-| 4096 | about 12,000 | 110,592 |
+| 1024 (default) | about 7,000 | 27,648 |
+| 4096 | about 28,000 | 110,592 |
 
-Measured: a scrape of 200 active functions wrote 632 series (37 KiB) at the
+Measured (0.0.2): a scrape of 200 active functions wrote 632 series (37 KiB) at the
 defaults, and 4,803 (326 KiB) with zero series and both histograms on.
 
 `php_prometheus_overflow_calls_total` shows when `max_functions` is too small;
-then raise it or narrow `include`. Recommendation, in the README: start in
-`leaf` mode with defaults, look at `php_prometheus_functions_tracked`, then
-write an `include` list for the namespaces you own.
+then raise it, add generated code to `exclude_paths`, or narrow `include`.
+Recommendation, in the README: start with the defaults, look at
+`php_prometheus_functions_tracked`, then add your framework's generated code
+to `exclude_paths` and, if `other` still grows, write an `include` list for
+the namespaces you own.
 
 ## 10. Categories
 
@@ -577,8 +623,19 @@ the rule in section 1:
 | serialize | `serialize`, `unserialize`, `igbinary_*`, `msgpack_*`, `var_export` |
 | crypto | `hash*`, `openssl_*`, `sodium_*`, `password_*`, `random_bytes`, `md5`, `sha1`, `crc32` |
 | compress | `gz*`, `zlib_*` |
-| sleep | `sleep`, `usleep`, `time_nanosleep` |
+| sleep | `sleep`, `usleep`, `time_nanosleep`, `Swoole\Coroutine::sleep`, `Swoole\Coroutine\System::sleep` |
+| proc | `exec`, `shell_exec`, `system`, `passthru`, `proc_open`, `proc_close`, `popen`, `pclose` |
 | other | everything else |
+
+Swoole's coroutine clients are in the categories too: `Swoole\Coroutine\MySQL::*`
+and `Swoole\Coroutine\PostgreSQL::*` (`db`), `Swoole\Coroutine\Redis::*`
+(`cache`), `Swoole\Coroutine\Http\Client::*` and `Swoole\Coroutine\Http2\Client::*`
+(`http`), `Swoole\Coroutine\Client::*` and `Swoole\Coroutine\Socket::*`
+(`net`). They are extension APIs, and with `functions = app` an uncategorized
+built-in is not observed, so without them a coroutine's waiting would vanish.
+
+Since 0.0.5 a category also decides whether a built-in is observed at all by
+default (section 3.3): a built-in worth seeing should have one.
 
 `file_get_contents` on a URL counts as `fs`. The extension does not inspect
 arguments to tell the two apart. Documented.
@@ -590,8 +647,10 @@ php_prometheus.categories = "queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\
 ```
 
 User rules are checked before built-in ones; the first match wins. A category
-name is `[a-z0-9_]{1,16}`, and there are at most 16 categories in total. Rules
-beyond that are rejected with a startup warning.
+name is `[a-z0-9_]{1,16}`, and there are at most 16 categories in total, 13 of
+them built in, so users can add 3. Beyond that the setting is rejected with a
+startup warning and only the built-in categories are used. A function a user
+rule matches is observed even when `functions = app` would leave it out.
 
 ## 11. Configuration
 
@@ -603,7 +662,9 @@ the setting and uses the default.
 |---|---|---|
 | `php_prometheus.enable` | `1` | bool; `0` registers no hook at all |
 | `php_prometheus.listen` | `127.0.0.1:9970` | `host:port`, `host:port-port`; empty disables the listener |
-| `php_prometheus.mode` | `leaf` | `leaf`, `self`, `inclusive` |
+| `php_prometheus.mode` | `self` | `self`, `leaf`, `inclusive` |
+| `php_prometheus.functions` | `app` | `app`: user functions outside `exclude_paths` and categorized built-ins; `all` |
+| `php_prometheus.exclude_paths` | `*/vendor/*` | comma-separated globs on the defining file's full path |
 | `php_prometheus.include` | empty (all) | comma-separated globs on display names |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists` | same |
 | `php_prometheus.sample_rate` | `1` | integer 1 to 1000000; 1 = time every call |
@@ -612,8 +673,8 @@ the setting and uses the default.
 | `php_prometheus.auth_token_file` | empty (no auth) | path readable at startup |
 | `php_prometheus.user` | `nobody` | user the listener switches to if started as root |
 | `php_prometheus.collect_cpu` | `0` | bool |
-| `php_prometheus.collect_memory` | `0` | bool |
-| `php_prometheus.collect_sizes` | `0` | bool |
+| `php_prometheus.collect_memory` | `1` | bool |
+| `php_prometheus.collect_sizes` | `1` | bool |
 | `php_prometheus.categories` | empty | see section 10 |
 | `php_prometheus.max_stack` | `512` | 64 to 8192, shadow-stack entries per thread (64 bytes each) |
 | `php_prometheus.last_duration` | `1` | bool: the last-value gauge |
@@ -720,6 +781,7 @@ count sampled calls only. With `sample_rate=1` the two agree.
 | `php_function_alloc_bytes_total` (net growth) | `memory_peak_bytes_total` and `memory_retained_bytes_total` | what a call needs while working, and what it leaves behind (5) |
 | configurable listener limits | fixed: 4 KiB head, 5 s read, 10 s write, 16 connections | no deployment needs them as settings yet; easy to expose later |
 | histogram on by default (0.0.1) | last-value gauge with expiry and a total-time counter; histograms opt-in; no zero series (0.0.2) | scrape size: about 3 series per active function instead of 21, like nginx-prometheus-module |
+| every function observed, `leaf` mode, memory and size collectors off (0.0.4) | the application's own functions and categorized built-ins, `self` mode, memory and size collectors on (0.0.5) | the series people read are the application's; about a third of the overhead on a request-shaped workload |
 
 ## 15. Platforms
 
