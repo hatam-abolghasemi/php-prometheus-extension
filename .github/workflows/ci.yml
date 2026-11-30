@@ -21,10 +21,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ["7.4", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
+        php: ["7.0", "7.1", "7.2", "7.3", "7.4", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
         ts: [nts, zts]
         libc: [glibc]
         include:
+          - {php: "7.0", ts: nts, libc: musl}
           - {php: "7.4", ts: nts, libc: musl}
           - {php: "8.4", ts: nts, libc: musl}
           - {php: "8.4", ts: zts, libc: musl}
@@ -62,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ["7.4", "8.1", "8.4", "8.6"]
+        php: ["7.0", "7.4", "8.1", "8.4", "8.6"]
     steps:
       - uses: actions/checkout@v7
       - name: Workers, reload, daemonize and stop under php-fpm

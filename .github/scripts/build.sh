@@ -7,8 +7,8 @@ cd /src
 if command -v apk >/dev/null; then
   apk add --no-cache $PHPIZE_DEPS linux-headers >/dev/null
 else
-  # PHP 7.4 images are Debian bullseye: once its mirrors move to the archive,
-  # apt-get update fails there; fall back to archive.debian.org
+  # PHP 7 images are Debian stretch, buster or bullseye: once their mirrors
+  # move to the archive, apt-get update fails there; fall back to it
   if ! apt-get update -qq >/dev/null 2>&1; then
     sed -i 's|deb.debian.org|archive.debian.org|g; /security.debian.org/d; /-updates/d' /etc/apt/sources.list
     apt-get -o Acquire::Check-Valid-Until=false update -qq >/dev/null
