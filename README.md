@@ -44,10 +44,12 @@ php_category_duration_seconds_total{category="db"} 1204.5
 - **Small**: about 100 ns added per observed call, and far fewer calls are
   observed than before: on a request-shaped workload the added time is about
   a third of 0.0.4's (see [bench/](bench/README.md)); no allocation, lock or
-  syscall on the hot path; 528 KiB of shared memory at default settings.
-- **Never in the way**: metrics are served by a separate process that only
-  reads shared memory, so a scrape can't slow a request, and PHP never waits
-  for it.
+  syscall on the hot path; 552 KiB of shared memory at default settings.
+- **Never in the way**: metrics are served by a separate process that reads
+  shared memory, so a scrape can't slow a request, and PHP never waits for it.
+- **Runs for months**: in a long-lived process group, the slot of a function
+  idle for an hour is recycled once the table is nearly full, so new
+  functions keep getting their own series.
 
 How it works, and why: [docs/design.md](docs/design.md). Why C:
 [docs/decisions/0001-language.md](docs/decisions/0001-language.md).
@@ -161,6 +163,7 @@ logs a startup warning naming the setting, and the default is used.
 | `php_prometheus.categories` | empty | extra categories: `queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\*`; a match is observed even outside the app's code |
 | `php_prometheus.last_duration` | `1` | the last-value gauge `php_function_duration_seconds` |
 | `php_prometheus.gauge_expiry` | `15` | seconds without a call after which a function's gauge is left out of scrapes; set it to your scrape interval; `0`: never |
+| `php_prometheus.slot_idle_expiry` | `3600` | seconds without a call after which a function's slot is recycled, while over 90% of `max_functions` are taken; its counts stay in the category totals; `0`: never |
 | `php_prometheus.duration_histogram` | `0` | `php_function_duration_seconds_histogram`, for percentiles: 17 series per function |
 | `php_prometheus.category_histogram` | `0` | `php_category_duration_seconds_histogram` |
 | `php_prometheus.zero_series` | `0` | `1`: also write series whose value is 0 (every status, category and error level) |
@@ -380,6 +383,9 @@ Per-call averages assume `sample_rate = 1`.
 - Each generator resume is one observation.
 - Counters start at 0 when the process group starts (a php-fpm reload or
   restart); `rate()` handles that.
+- A function whose slot was recycled (idle for `slot_idle_expiry` while the
+  table was nearly full) loses its series; if it runs again, its counters
+  start at 0 in a new slot. Category totals keep its counts.
 - Opcache removes calls to trivial functions at compile time; those calls
   never happen, so they are not counted.
 - With `functions = app`, a function excluded by path is not observed even

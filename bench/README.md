@@ -83,7 +83,7 @@ bench/app.sh php modules/php_prometheus.so
   about 16 ns** (one more atomic add and the bucket search), and 17 series per
   function, which is why it stays off.
 - **Memory**: about 300 KiB of RSS for one process (the per-thread call stack
-  and name cache), plus the 528 KiB shared block, which is shared by every
+  and name cache), plus the 552 KiB shared block, which is shared by every
   worker.
 - **`enable=0` costs nothing**: no hook is registered, so the engine runs its
   normal, non-observer code paths.
