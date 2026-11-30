@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.0.2
+
+Scrapes now carry only what's happening: about 3 series per active function
+instead of 21, in the way of nginx-prometheus-module. In a 200-function test
+scrape: 632 series and 37 KiB, down from 4,803 series and 326 KiB.
+
+### Changed
+
+- **Histograms are off by default.** The duration histogram is now
+  `php_function_duration_seconds_histogram` (was
+  `php_function_duration_seconds`), turned on with
+  `php_prometheus.duration_histogram = 1`; the category one is
+  `php_category_duration_seconds_histogram` (was
+  `php_category_duration_seconds`), with `php_prometheus.category_histogram =
+  1`. A histogram writes 17 series per function where a gauge writes one; turn
+  it on where you take percentiles. With both off, calls no longer touch the
+  buckets.
+- **The last call's duration is `php_function_duration_seconds`** (was
+  `php_function_last_duration_seconds`), a gauge, and it is left out of a
+  scrape once its function has had no call for `php_prometheus.gauge_expiry`
+  seconds (default `15`; set it to your scrape interval; `0`: never). Activity
+  is tracked by the listener between scrapes, so calls pay nothing for it.
+  `php_prometheus.last_duration = 0` turns the gauge off.
+- **Series whose value is 0 are not written**: a function's `exception` and
+  `abort` series appear with the first one, a category with its first call,
+  an error level with its first error, `name="other"` with its first call.
+  Counters still never expire, since a counter that comes and goes loses
+  increments in `rate()`. `php_prometheus.zero_series = 1` writes every label
+  value from the start, as 0.0.1 did.
+- `php_prometheus_sampled_calls_total` is counted per function now, instead
+  of from the histogram buckets.
+
+### Added
+
+- `php_function_duration_seconds_total{name}` and
+  `php_category_duration_seconds_total{category}`: total time of sampled
+  calls, as the mode measures it. Top functions by time and averages
+  (`rate(…_duration_seconds_total[5m]) / rate(php_function_calls_total[5m])`)
+  without a histogram.
+
+### Upgrading from 0.0.1
+
+- Queries on `php_function_duration_seconds_sum` or `_count` become
+  `php_function_duration_seconds_total` and `php_function_calls_total`; on
+  `php_function_duration_seconds_bucket`, turn on `duration_histogram` and use
+  `php_function_duration_seconds_histogram_bucket`.
+- `php_function_last_duration_seconds` is now `php_function_duration_seconds`.
+- Same for categories: `php_category_duration_seconds_sum` becomes
+  `php_category_duration_seconds_total`.
+
 ## 0.0.1
 
 First release: function-level Prometheus metrics for any PHP application,

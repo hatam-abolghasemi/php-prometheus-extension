@@ -15,15 +15,15 @@
  </lead>
  <date>2026-11-30</date>
  <version>
-  <release>0.0.1</release>
-  <api>0.0.1</api>
+  <release>0.0.2</release>
+  <api>0.0.2</api>
  </version>
  <stability>
   <release>alpha</release>
   <api>alpha</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>First release. See CHANGELOG.md.</notes>
+ <notes>Gauges instead of histograms by default, gauge expiry, no series of zeros. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -68,6 +68,10 @@
     <file name="017-http.phpt" role="test"/>
     <file name="018-invalid-ini.phpt" role="test"/>
     <file name="019-fibers.phpt" role="test"/>
+    <file name="020-zero-series.phpt" role="test"/>
+    <file name="021-zero-series-on.phpt" role="test"/>
+    <file name="022-gauge-expiry.phpt" role="test"/>
+    <file name="023-histograms.phpt" role="test"/>
    </dir>
   </dir>
  </contents>
