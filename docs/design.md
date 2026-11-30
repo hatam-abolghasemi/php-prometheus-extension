@@ -94,8 +94,13 @@ applies.
 
 | PHP | User functions | Internal functions |
 |---|---|---|
+| 7.4 | `zend_execute_ex` wrapper | `zend_execute_internal` wrapper |
 | 8.1 | Observer API (`zend_observer_fcall_register`) | `zend_execute_internal` wrapper |
 | 8.2+ | Observer API | Observer API |
+
+8.0 is not supported: the extension has never been built or tested against
+its Observer API, and 8.0 is out of support. 7.4 is, since 0.1.0, through a separate backend chosen
+at compile time; see 3.6.
 
 Verified in php-src: in 8.1 the observer asserts `function->type !=
 ZEND_INTERNAL_FUNCTION` and never installs on internal functions; from 8.2 the
@@ -106,7 +111,7 @@ extension); on 8.2+ it never touches that pointer. The choice is made at compile
 time from `PHP_VERSION_ID`, so one function is never seen by two hooks and
 nothing is counted twice.
 
-The extension does **not** override `zend_execute_ex`. That keeps the JIT
+On PHP 8 the extension does **not** override `zend_execute_ex`. That keeps the JIT
 working and removes every load-order requirement with Xdebug, Tideways, New
 Relic, Datadog and others: observers from several extensions run side by side
 by design. The pointers it does chain (`zend_execute_internal` on 8.1,
@@ -288,6 +293,37 @@ and user error handlers are applied (verified in `zend_error_impl`). So
 a framework turns into exceptions. The help text says exactly that. `level`
 takes one of the 15 `E_*` names in lowercase (`warning`, `deprecated`,
 `user_notice`...).
+
+### 3.6 PHP 7.4
+
+PHP 7.4 has no Observer API. Since 0.1.0 the extension supports it through a
+second backend, chosen at compile time from `PHP_VERSION_ID`; 8.x builds don't
+contain it.
+
+- **User functions** go through a `zend_execute_ex` wrapper: with the pointer
+  replaced, the compiler emits `ZEND_DO_FCALL`, which calls through it, instead
+  of `ZEND_DO_UCALL`. The wrapper resolves the function in the process cache
+  on every call (there is no per-request install to skip unobserved ones),
+  calls `pp_begin`, the previous `zend_execute_ex`, and `pp_end`. The frame is
+  freed when the call returns, so the shadow stack keeps the function from
+  begin, and the return value pointer is read before the call: the caller's
+  slot, NULL when the result is unused.
+- **Generators**: the generator function's own call only creates the
+  Generator; its frame has no `ZEND_CALL_GENERATOR` flag and is not observed.
+  Each resume is, as on 8.x.
+- **Internal functions** use the same `zend_execute_internal` wrapper as 8.1.
+- **Abort**: a fatal error or `exit()` unwinds with a longjmp, past the
+  wrappers' ends. The error callback (a `zend_error_cb` wrapper) and a user
+  opcode handler on `ZEND_EXIT` end every open call as `abort` first
+  (`pp_abort_all`), the job `zend_observer_fcall_end_all` does on 8.x.
+- **Runtime counters**: errors through the `zend_error_cb` wrapper, which only
+  sees errors that a user error handler didn't take; autoloading by wrapping
+  the handler of `spl_autoload_call`, the function `spl_autoload_register`
+  makes the engine's autoloader; garbage collection through the same
+  `gc_collect_cycles` pointer as 8.x.
+
+Cost, measured: about 106 ns per observed call at the defaults (115 ns on
+8.3 on the same machine), and 4 to 6 ns for a call that isn't observed.
 
 ## 4. Shared memory layout
 
