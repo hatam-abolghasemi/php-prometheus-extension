@@ -1,0 +1,719 @@
+# php-prometheus-extension: design
+
+Status: describes 0.0.1. Target: PHP 8.1 to 8.6, NTS and ZTS, Linux x86_64 and aarch64.
+
+This document describes how the extension works, why it is built that way, and
+what it does and does not promise. Every engine interaction named here was
+checked against the php-src branches PHP-8.1 to PHP-8.4, and the test suite
+passes on 8.1, 8.3, 8.4 ZTS, 8.5 and 8.6 ZTS; where a claim is not verified,
+it says so.
+
+## 1. Goal and the one rule
+
+Load one `.so` from php.ini and get function-level and runtime metrics in
+Prometheus text format at `GET /metrics`. No application, framework or server
+change.
+
+**The rule: no code path knows which framework, SAPI or process manager is
+running.** The extension uses only things every PHP process has: module
+startup and shutdown, the engine's Observer API, fork and threads as the OS
+provides them. php-fpm, Apache prefork and worker, CLI, Swoole, RoadRunner and
+FrankenPHP must all work because of how the pieces are built, not because of
+special cases. Where a runtime behaves differently (for example, a worker that
+never ends its "request"), the design is chosen so the metric stays true
+anyway, or the metric is left out.
+
+Consequence for scope: the request-lifecycle metrics from the original catalogue
+(`php_requests_total`, `php_request_duration_seconds`,
+`php_memory_peak_bytes` per request) are **left out**. In worker-mode runtimes a
+"request" in the engine's sense lasts as long as the worker, so these metrics
+would lie there. Request handling time is still visible generically: the
+framework's handler is a function (for example `HttpKernel::handle`) and shows
+up like any other function in `inclusive` mode.
+
+## 2. Architecture
+
+```
+                    php.ini: extension=php_prometheus.so
+                                   |
+              MINIT (once, in the first PHP process)
+              |  1. mmap(MAP_SHARED|MAP_ANONYMOUS)  -> shared block
+              |  2. pipe(O_CLOEXEC on write end)    -> liveness pipe
+              |  3. fork()                          -> listener process
+              |  4. register observer, error, gc, autoload hooks
+              v
+   +---------------------------- process group ---------------------------+
+   |                                                                      |
+   |  PHP process / thread (any SAPI)        listener process             |
+   |  +---------------------------+          +--------------------------+ |
+   |  | observer begin/end hooks  |          | poll() loop, raw syscalls| |
+   |  | per-thread shadow stack   |          | GET /metrics, /healthz   | |
+   |  | process-local name cache  |          | reads shared block only  | |
+   |  +-------------+-------------+          +-------------+------------+ |
+   |                | atomic adds                          | plain loads  |
+   |                v                                      v              |
+   |        +-----------------------------------------------------+      |
+   |        | shared block: header | categories | pids | slots    |      |
+   |        +-----------------------------------------------------+      |
+   |  forked workers inherit the mapping and the pipe write end           |
+   +----------------------------------------------------------------------+
+                                   ^
+                                   | HTTP (127.0.0.1 by default)
+                               Prometheus
+```
+
+Why this shape works everywhere:
+
+| Runtime | Where MINIT runs | How workers see the shared block |
+|---|---|---|
+| php-fpm | master, before forking pools | inherited by fork |
+| Apache prefork | parent, before forking children | inherited by fork |
+| Apache worker / event (ZTS) | parent | fork + threads in each child |
+| Swoole | the CLI process that starts the server | manager and workers are forked descendants |
+| RoadRunner | each PHP worker is its own CLI process | each worker has its own group (see 7.4) |
+| FrankenPHP (ZTS) | inside the Go process | threads of the same process |
+| CLI script / queue consumer | the script's process | itself, plus any `pcntl_fork` children |
+
+A thread shares the mapping by being in the same process; a forked child
+shares it because `MAP_SHARED` mappings survive fork. No code checks which case
+applies.
+
+## 3. Hooks into the engine
+
+### 3.1 Function calls
+
+| PHP | User functions | Internal functions |
+|---|---|---|
+| 8.1 | Observer API (`zend_observer_fcall_register`) | `zend_execute_internal` wrapper |
+| 8.2+ | Observer API | Observer API |
+
+Verified in php-src: in 8.1 the observer asserts `function->type !=
+ZEND_INTERNAL_FUNCTION` and never installs on internal functions; from 8.2 the
+VM's `ZEND_DO_ICALL` and `zend_call_function()` call `ZEND_OBSERVER_FCALL_BEGIN/END`
+for internal functions too. So on 8.1 the extension chains `zend_execute_internal`
+(saves the previous pointer and calls it, so it stacks with any other
+extension); on 8.2+ it never touches that pointer. The choice is made at compile
+time from `PHP_VERSION_ID`, so one function is never seen by two hooks and
+nothing is counted twice.
+
+The extension does **not** override `zend_execute_ex`. That keeps the JIT
+working and removes every load-order requirement with Xdebug, Tideways, New
+Relic, Datadog and others: observers from several extensions run side by side
+by design. The pointers it does chain (`zend_execute_internal` on 8.1,
+`gc_collect_cycles`, `zend_autoload`) are saved at MINIT and called through, so
+load order only changes which wrapper runs first, never correctness. At
+MSHUTDOWN a pointer is restored only if it still points to our wrapper.
+
+Observer facts the design depends on (all verified):
+
+- Handlers are installed per function lazily, and the install state lives in
+  the run-time cache, which the engine clears at every request start
+  (`zend_activate` zeroes the map_ptr area and re-inits the internal run-time
+  cache). So the observer's init callback runs **once per function per
+  request**. Name resolution must therefore not happen there; see 3.3.
+- Returning no handlers from the init callback makes a function unobserved
+  for that request at zero further cost. Excluded functions use this.
+- Calls through `__call`/`__callStatic` trampolines are not observable
+  (`ZEND_OBSERVABLE_FN` excludes `ZEND_ACC_CALL_VIA_TRAMPOLINE`). The magic
+  method itself is observed when it runs as a real method.
+- Generators: each resume fires begin (`zend_observer_generator_resume`) and
+  each yield fires end. A generator shows one "call" per resume segment, with
+  that segment's duration. Documented as such.
+- After a bailout (fatal error, timeout), `php_request_shutdown` calls
+  `zend_observer_fcall_end_all()`, which runs end handlers for every frame
+  still open, with no return value. On 8.1 this skips internal frames; those
+  are cleaned by the shadow-stack reset in 3.2.
+
+### 3.2 The shadow stack, and why it is coroutine-safe without knowing about coroutines
+
+Each thread keeps a fixed array (allocated at thread startup, never on the hot
+path) of entries:
+
+```
+struct pp_frame { const zend_execute_data *ex; uint64_t start_ns, child_ns, cpu0, child_cpu;
+                 size_t mem0, mem_max; uint64_t in_bytes; int32_t parent; uint32_t flags; }  // 64 bytes
+```
+
+- **begin**: push `{ex, now}`. To find the caller, walk `ex->prev_execute_data`
+  to the nearest frame that has an entry; in practice it is the entry right
+  below.
+- **end**: find the entry whose `ex` matches, searching down from the top
+  (almost always the top itself). Compute the duration, add it to the parent
+  entry's `child_ns`, set the parent's `had_child` flag, remove the entry. An
+  entry removed from the middle is marked dead and dropped when it reaches the
+  top.
+
+Why matching on the frame pointer matters: Fibers, Swoole coroutines, AMPHP and
+ReactPHP all interleave frames from different call chains on one thread. A
+plain push/pop stack corrupts there. Matching by `execute_data` pointer, and
+finding the parent through the frame's own `prev_execute_data` chain (which
+always belongs to the same coroutine), keeps each call chain correct no matter
+how the runtime switches between them. No Fiber hook and no Swoole-specific code
+is needed.
+
+Verified under Swoole 6.3.0 (`tests/integration/swoole.sh`), with one
+condition that is the engine's, not this extension's: the Observer API keeps
+its own chain of open observed frames (`current_observed_frame`), and swaps it
+only when a runtime reports a stack switch through
+`zend_observer_fiber_switch_notify()`. Fibers always do. Swoole does only with
+`swoole.enable_fiber_mock = On` (default Off; Swoole's own tracer turns it
+on). Without it, the engine skips end handlers whose frame isn't the head of
+its chain, so calls go uncounted, and at request end
+`zend_observer_fcall_end_all()` walks frames of finished coroutines and
+crashes. Every Observer-API extension hits this (OpenTelemetry, Datadog,
+this one). With the setting on, all three modes are exact under interleaved
+coroutines.
+
+Bounds: 512 entries per thread by default (64 bytes each, 32 KiB). The whole
+stack is searched for a frame's caller, because with interleaved coroutines the
+caller can sit below other coroutines' frames; normally it is the top entry, so
+the common case is one comparison. Deeper calls are counted but
+not timed (`php_prometheus_untimed_calls_total`). Entries of a coroutine that is
+abandoned without unwinding stay until request shutdown, where the stack is
+reset. In worker runtimes that is rare; the untimed counter makes it visible if
+it happens.
+
+Wall time: a frame suspended in a coroutine keeps its clock running. Durations
+are wall time, which is what "how long did this call take" means.
+
+A fiber's frames belong to the fiber's own chain, whose root's caller is
+`Fiber::start`. So in `self` mode, time a fiber runs inside a later
+`Fiber::resume()` stays in `Fiber::resume`'s self time; the fiber's own
+functions still get their own times right (tested in `tests/019-fibers.phpt`).
+
+### 3.3 Names, resolved once and cached
+
+The metric label is the function's display name, built from engine data only:
+
+| Kind | Label | Source |
+|---|---|---|
+| function | `json_decode`, `App\foo` | `func->common.function_name` |
+| method | `Class::method` | `func->common.scope->name` + `::` + name |
+| closure | `{closure}@<file>:<line>` | `op_array.filename`, `op_array.line_start` |
+| anonymous class method | `class@anonymous@<file>:<line>::method` | text after the NUL in the class name, with the `$<hex>` suffix removed |
+
+Notes:
+- Closures use the same format on every version. PHP 8.4 changed the engine's
+  own closure names to `{closure:Class::method():12}` (verified in
+  `zend_compile.c`); 8.1 to 8.3 use plain `{closure}`. Building our own format
+  keeps one name per concept across PHP upgrades.
+- Long file paths are cut from the left (`...rc/Controller/Foo.php:42`), so the
+  most specific part stays. Names are at most 191 bytes.
+- Methods are named by `scope`, the class that declares the method. An
+  inherited method keeps its parent's name (bounded). A trait method is
+  copied into each class that uses it, with that class as its scope, so a
+  trait used by 50 classes gives 50 names. That is honest about where the code
+  runs; if it turns out to cost too many series, a `trait` naming option can
+  come later without a layout change.
+
+Caching: a process-local open-addressing table maps a function identity to its
+slot (or to "excluded"). The identity is built from hashes the engine already
+keeps: `ZSTR_H` of the function name and the scope's name (interned strings
+under opcache, hash already computed), plus `filename` and `line_start` for
+closures. A hit compares the zend_string pointers first and the contents only
+if the pointers differ. The cache lives in the process, not in a function or
+op_array, because opcache op_arrays sit in read-only shared memory and the
+run-time cache is wiped every request. The glob filters, category rules and the
+shared-memory slot lookup run only on a cache miss, normally once per function
+per process lifetime.
+
+### 3.4 Outcome: ok, exception, abort
+
+The spec asked for `status=ok|exception`. That cannot be true for `exit()`,
+fatal errors and timeouts, so this design adds a third, bounded value, which
+is a change from the spec:
+
+| Case | How it is detected (verified) | status |
+|---|---|---|
+| normal return | end handler, `EG(exception) == NULL` | `ok` |
+| thrown exception | `EG(exception) != NULL` and not an unwind exit | `exception` |
+| `exit()` / `die()` | PHP 8 unwinds `exit` as an internal exception: `zend_is_unwind_exit(EG(exception))` | `abort` |
+| fatal error, timeout | the error observer sees `E_ERROR`-class errors before the bailout and sets a per-thread flag; `zend_observer_fcall_end_all()` then ends the open frames | `abort` |
+| `SIGKILL`, OOM kill, segfault | nothing runs | not recorded |
+
+Exception unwinding runs every end handler with the exception set, so nested
+frames are all recorded as `exception` up to the frame that catches it.
+
+### 3.5 Runtime hooks
+
+| Metric | Hook | Versions |
+|---|---|---|
+| `php_errors_total{level}` | `zend_observer_error_register` | 8.0+, verified |
+| `php_gc_runs_total`, `php_gc_collected_total` | wrap the `gc_collect_cycles` function pointer; automatic collection calls it too (`gc_adjust_threshold(gc_collect_cycles())`) | 8.1+, verified |
+| `php_autoload_calls_total`, `php_autoload_seconds_total` | wrap the `zend_autoload` pointer that SPL sets in its MINIT; the module declares `ZEND_MOD_REQUIRED("spl")` so our MINIT runs after SPL's | 8.1+, verified |
+
+Error counting: the error observer is notified before `error_reporting`, `@`
+and user error handlers are applied (verified in `zend_error_impl`). So
+`php_errors_total` counts errors **raised**, including suppressed ones and ones
+a framework turns into exceptions. The help text says exactly that. `level`
+takes one of the 15 `E_*` names in lowercase (`warning`, `deprecated`,
+`user_notice`...).
+
+## 4. Shared memory layout
+
+One `MAP_SHARED|MAP_ANONYMOUS` mapping created at MINIT. Sizes at default
+settings (`max_functions = 1024`):
+
+| Region | Contents | Size |
+|---|---|---|
+| header | magic, layout version, slot size, max_functions, bucket bounds (ns), mode, collectors, category names, runtime counters (errors, gc, autoload, untimed calls), 1024 pid entries | 8 KiB |
+| hidden slots | one per category (16): calls of functions without their own series | 8 KiB |
+| named slots | `max_functions` × 512 B | 512 KiB |
+| **total** | | **528 KiB** (540,672 bytes, measured) |
+
+At `max_functions = 4096` the total is ~2.02 MiB, and at the maximum 16384 it is ~8 MiB.
+
+**Categories cost nothing on the hot path.** Every slot, named or hidden,
+records its function's category. The listener sums all slots by category at
+scrape time, so a call makes the same four atomic operations whether or not
+categories are looked at. `name="other"` is the sum of the hidden slots. The
+same goes for `php_prometheus_sampled_calls_total` (the bucket totals) and
+`php_prometheus_functions_tracked`: they are computed at scrape time, with no
+shared counter that every call would have to touch.
+
+**Slots are claimed at a function's first recorded call**, not when it is
+first seen. In `leaf` mode a function that never runs as a leaf never takes a
+slot, so the table holds only the functions that actually report.
+
+Slot, 512 bytes = 8 cache lines, laid out so one call touches the fewest lines:
+
+```
+line 0  hot   calls[ok, exception, abort], sum_ns, last_ns, cpu_ns, mem_peak, mem_retained
+line 1-2 hot  buckets[16]  (up to 15 finite bounds + +Inf)
+line 3  opt   input_bytes, output_bytes, v2: inflight, max_ns, self_ns, slow_calls, exc_ref, pad
+line 4  cold  hash, state, name_len, category, kind, claimer_pid, v2: exemplar trace id + value
+line 5-7 cold name[192]
+```
+
+The v2 fields are reserved now, so v2 needs no layout change. The header
+carries a layout version anyway; the writers and the listener always come from
+the same `.so`, so they cannot disagree.
+
+### 4.1 Claiming a slot without a lock
+
+The spec asked for a lock on first slot creation. A lock held by a process that
+dies (fpm kills workers) is a problem in shared memory, so this design is
+lock-free instead (a change from the spec):
+
+1. Hash the display name and probe slots linearly from `hash % max_functions`.
+2. `READY` with the same hash and name: use it.
+3. `EMPTY`: CAS to `CLAIMING`, write the name, hash, category and claimer pid,
+   then store `READY` with release ordering.
+4. `CLAIMING` by someone else: spin up to 10 ms, then re-check. If the claimer
+   died mid-claim the slot stays `CLAIMING` and is skipped.
+5. All slots taken: the function goes to its category's hidden slot, exported
+   as `name="other"` and counted by `php_prometheus_overflow_calls_total`.
+
+A claimer that is very slow (descheduled for over 10 ms) can, rarely, cause
+the same name to get two slots. A slot claimed after such a skip is marked;
+the listener merges it into the slot with the same name while writing a
+scrape, so Prometheus never sees a duplicate series.
+
+### 4.2 Memory ordering
+
+| Access | Ordering | Why |
+|---|---|---|
+| counter and bucket adds | relaxed | each number is independent; nothing is published through it |
+| `last_ns` store | relaxed | last-write-wins by definition |
+| slot `state` publish (`READY`) | release | name and hash must be visible before the slot is used |
+| slot `state` read | acquire | pairs with the release above |
+| CAS `EMPTY -> CLAIMING` | acq_rel | exactly one claimer |
+
+Histogram consistency: the listener reads one slot's buckets into locals and
+derives `_count` from the bucket total, so `_count` and the buckets always
+agree. `_sum` can lag by an in-flight call. That is normal for Prometheus client
+libraries.
+
+## 5. The hot path
+
+Per observed call, in the default configuration:
+
+```
+begin: read TSRM globals (ZTS only) -> sample? -> clock_gettime(MONOTONIC) -> push entry
+end:   clock_gettime -> find entry -> parent.child_ns += d -> cache lookup (slot)
+       -> 1 atomic add (calls) + 1 (sum) + 1 (bucket) + 1 store (last) -> pop
+```
+
+- No heap allocation, no lock, no syscall: `CLOCK_MONOTONIC` is served by the
+  vDSO on Linux x86_64 and aarch64.
+- Bucket search: a branch-light scan over at most 15 bounds.
+- Estimate: 60 to 90 ns per observed call, excluding the observer machinery's
+  own cost. This is an estimate from the operation count (two vDSO clock reads
+  at ~20 ns each, four uncontended atomics at ~5 to 10 ns each, the rest in L1).
+  The benchmark in `bench/` will measure the real number with `perf stat`,
+  comparing no extension, the extension disabled, and each mode.
+- **Contention, the honest cost:** every worker adds to the same slot of a hot
+  function, so its cache line moves between CPU cores. Under many busy workers
+  an atomic add on a contended line costs about 50 to 200 ns instead of 5. The
+  mitigations, in order: default excludes for tiny functions, `sample_rate`, and
+  `include` lists. Per-worker striping would remove the problem at N times the
+  memory; it stays a v2 option if the benchmark shows a need.
+
+Registering an observer at all switches the VM to its observer-aware handlers,
+which costs a little even for unobserved calls. So `enable=0` means the
+observer is not registered at all: zero cost, not "cheap".
+
+Optional collectors, all off by default and taken only on sampled calls
+(measured costs are in `bench/README.md`):
+
+| Collector | What it records per call | Why it costs what it does |
+|---|---|---|
+| `collect_cpu` | thread CPU time during the call | `CLOCK_THREAD_CPUTIME_ID` is **not** in the vDSO: a real syscall, twice per call |
+| `collect_memory` | **peak**: highest PHP heap usage seen at function boundaries during the call, minus usage at its start; **retained**: usage at the end minus at the start, 0 when negative | reads the Zend heap's size field (`zend_memory_usage(0)`), no syscall, at the begin and end of every observed call while it is on |
+| `collect_sizes` | first 16 arguments' and the return value's shallow size | reads arg count, then type plus `ZSTR_LEN` or `zend_hash_num_elements`; never calls `__toString` or touches object internals |
+
+Memory, honestly: an exact per-call peak would mean resetting PHP's one
+process-wide peak value at every call, which would break the application's own
+`memory_get_peak_usage()`, or wrapping every allocation, which costs far more
+than the budget. So peak is sampled at function boundaries: a call's highest
+usage is the highest seen at any of its observed children's begins and ends and
+at its own. Memory allocated and freed inside one built-in function with no
+observed call inside it is not seen; anything alive at a boundary is. Only
+memory managed by PHP counts, not memory a C library inside an extension
+allocates itself.
+
+## 6. Attribution modes
+
+`php_prometheus.mode` = `leaf` (default) | `self` | `inclusive`. One mode at a
+time, so series never double.
+
+| Mode | What is recorded | Answers |
+|---|---|---|
+| `leaf` | only calls during which no observed function was called | where time is actually spent (`PDOStatement::execute`, `curl_exec`, `json_decode`) |
+| `self` | every call, duration = inclusive time minus observed children | which of my own functions to blame |
+| `inclusive` | every call, full duration | how long a whole operation takes; full error rates |
+
+Details:
+- An excluded child is unobserved, so it does not disqualify its parent from
+  being a leaf. `strlen` inside a function does not hide that function.
+- Internal functions that call user code (`array_map`, `usort`,
+  `call_user_func`) reach that code through `zend_call_function()`, which (8.2+,
+  verified) notifies the observer with the internal frame as the caller. So
+  `array_map` is not a leaf when its callback is observed, and its callback is
+  attributed correctly. Direct C-to-C calls inside an extension are invisible
+  and therefore never counted twice.
+- In `leaf` mode a function that is sometimes a leaf and sometimes not (cache
+  hit vs miss) is counted only when it was a leaf. Error rates in `leaf` mode
+  cover leaf calls only. Documented on each metric.
+- Sampling and `self`: a parent's self time needs its children's times. In
+  `self` mode the sampling decision is made per subtree: once a frame is
+  sampled, all its descendants are timed. `leaf` and `inclusive` sample each
+  call independently. Every call is still counted in `php_function_calls_total`.
+- Categories in `inclusive` mode can nest (a `db` call inside an `http` call is
+  counted in both); in `leaf` mode they partition time cleanly. The README says
+  which question each mode's category view answers.
+
+## 7. The listener
+
+### 7.1 What it is
+
+A process forked at MINIT. It holds the shared mapping (inherited), the read
+end of the liveness pipe, and its own listening socket. It runs a
+single-threaded `poll()` loop (poll over epoll: at most 17 descriptors, and the
+same code builds on macOS). It never calls into the Zend engine, never calls
+malloc after startup, and never uses stdio.
+
+Why raw syscalls only: the fork may happen in a multi-threaded process
+(FrankenPHP's Go runtime, ZTS Apache). After such a fork, only async-signal-safe
+calls are safe in the child. `socket`, `bind`, `listen`, `poll`, `accept`, `read`,
+`write`, `close`, `mmap`, `clock_gettime` and `_exit` are all safe. Number
+formatting is our own integer code: durations are stored as integer
+nanoseconds and printed as `seconds.nanoseconds` with integer math, so no
+`printf` and no float formatting are needed.
+
+First things the child does: reset every signal disposition to default
+(inherited handlers may point into a Go runtime that does not exist in the
+child), close every inherited descriptor except the pipe, and, if it is root,
+drop privileges (see 8).
+
+### 7.2 Lifetime, without knowing the process manager
+
+The write end of the liveness pipe stays open in every PHP process of the group
+(inherited by fork, closed by `exec` thanks to `O_CLOEXEC`). The listener exits
+when its `read()` on the pipe returns EOF, which happens exactly when the last
+PHP process of the group is gone. This gives the right lifetime everywhere:
+
+- php-fpm with `daemonize=yes`: the starting process exits, but the daemonized
+  master still holds the write end, so the listener stays.
+- php-fpm stop: master and workers exit, so the listener exits.
+- A child started with `proc_open`/`exec` drops the write end at exec, so it
+  cannot keep the listener alive.
+- CLI script: the listener lives exactly as long as the script.
+
+### 7.3 Reload and port conflicts
+
+A php-fpm reload (`SIGUSR2`) re-executes the master. The new image runs MINIT
+again, so it gets a new shared block and a new listener. The old listener keeps
+the port until the old workers are gone. The new listener retries `bind()`
+every second until the port is free: nothing announces a port becoming free,
+so time is the event here. Between the two, the old one keeps serving. No
+`SO_REUSEPORT`, because two listeners answering at random would mix two
+process groups in one time series.
+
+Prometheus sees the counters drop to 0 after a reload or restart. That is a
+counter reset, and `rate()` and `increase()` handle it by design.
+
+The same retry covers a real conflict (two PHP installations sharing a port).
+While it waits, the listener logs one warning to stderr, which reaches the
+SAPI's error log in most setups, and keeps retrying.
+
+### 7.4 One port per process group
+
+Each process group (one MINIT) has one shared block and needs its own port. For
+fpm, Apache and Swoole the group is the whole server. RoadRunner starts each
+PHP worker as a separate CLI process, so each worker is its own group and
+needs its own port. The extension supports this without special code:
+`listen` accepts a port range (`127.0.0.1:9970-9999`) and takes the first free
+port. Pairing it with Prometheus service discovery is documented in the README.
+Short-lived CLI scripts (composer, crons) also start a listener; that is
+harmless but wasteful, so the README recommends `php_prometheus.enable=0` in the
+CLI ini, or `-d php_prometheus.enable=0`, where the CLI is not a long-running worker.
+
+### 7.5 HTTP
+
+- Serves `GET /metrics` (Prometheus text format 0.0.4) and `GET /healthz`
+  (`ok`). Anything else gets 404, and non-GET methods get 405.
+- HTTP/1.0 semantics, `Connection: close`.
+- Fixed limits: request head 4 KiB, read timeout 5 s, write timeout 10 s,
+  16 concurrent connections (more are accepted and closed at once). They are
+  compile-time constants in `pp_http.c`; no deployment so far needs them as
+  settings.
+- Streaming: the response is written from the shared block through a 24 KiB
+  buffer per connection, one function's block at a time, using a cursor
+  (metric family, slot index). A scrape never builds the full body in memory.
+  The buffers live in the listener only: about 450 KiB with all 16
+  connections busy, and untouched (so not resident) in PHP processes. With
+  1024 functions the body is about 2 MB.
+- Optional bearer token, compared in constant time.
+
+## 8. Failure and threat analysis
+
+| What can go wrong | What happens | Why it is acceptable or how it is prevented |
+|---|---|---|
+| listener crashes | scrapes fail; PHP is unaffected | separate process, PHP never waits on it |
+| listener is slow or stuck | scrapes time out; PHP is unaffected | PHP only writes memory, never talks to the listener |
+| worker killed mid-call | that call is lost; counters stay | atomics have no half-written state that matters |
+| worker killed mid-claim | one slot stays `CLAIMING`, skipped | 4.1 |
+| fatal error, exit, timeout | open frames recorded as `abort` | 3.4 |
+| shared block full | new functions go to `other`, counted | bounded by design |
+| shadow stack full | calls counted, not timed, counted as untimed | 3.2 |
+| invalid ini value | startup warning naming the setting; default used | never fails PHP startup |
+| port taken | listener retries every second, one warning | 7.3 |
+| fpm master runs as root | listener drops to `php_prometheus.user` (default `nobody`) right after fork, and sets `PR_SET_NO_NEW_PRIVS` | a network-facing process never runs as root |
+| metrics endpoint exposed | default bind 127.0.0.1; optional token | 7.5 |
+| token leaks via `phpinfo()` or `ini_get()` | token is read from a file (`auth_token_file`) by the listener, not from an ini value | a change from the spec's `.auth_token`, flagged here |
+| argument values in labels | impossible: the only label is the function name | cardinality and privacy |
+| slowloris / huge requests | read timeout, 4 KiB head limit, connection cap | 7.5 |
+| reading arguments for sizes | type and length only, no `__toString`, no object reads | 5 |
+
+## 9. Cardinality
+
+Per function, at default settings:
+
+| Series | Count |
+|---|---|
+| `php_function_calls_total{status}` | 3 |
+| `php_function_duration_seconds` buckets (14 bounds + `+Inf`) | 15 |
+| `_sum`, `_count` | 2 |
+| `php_function_last_duration_seconds` | 1 |
+| **default total** | **21** |
+| + cpu, memory peak, memory retained, input, output | 26 |
+
+Worst case = series per function × `max_functions`:
+
+| max_functions | default | everything on |
+|---|---|---|
+| 1024 (default) | 21,504 | 26,624 |
+| 4096 (spec's default) | 86,016 | 106,496 |
+
+The spec proposed 4096. This design proposes **1024**: 86k series from one
+service is more than most Prometheus setups should take, and a real
+application's set of leaf functions usually fits well inside 1024. If it
+doesn't, `php_prometheus_overflow_calls_total` shows it and the user raises the
+cap or narrows `include`. Categories add about 180 series and runtime plus meta
+metrics about 40.
+
+Recommendation, in the README: start in `leaf` mode with defaults, look at
+`php_prometheus_functions_tracked`, then write an `include` list for the
+namespaces you own.
+
+## 10. Categories
+
+Each function gets one category when its cache entry is created, so a call pays
+nothing extra for its category: the category counters are updated next to the
+slot counters. Category rollups keep working when function-level metrics are
+limited by `include`.
+
+Built-in rules match **PHP extension APIs only**, never framework classes, per
+the rule in section 1:
+
+| Category | Patterns (case-insensitive globs) |
+|---|---|
+| db | `PDO::*`, `PDOStatement::*`, `mysqli*`, `pg_*`, `SQLite3*`, `MongoDB\Driver\*`, `oci_*` |
+| cache | `Redis::*`, `RedisCluster::*`, `Memcached::*`, `apcu_*` |
+| http | `curl_*` |
+| net | `stream_socket_*`, `fsockopen`, `socket_*`, `stream_select`, `gethostbyname*`, `dns_*` |
+| fs | `fopen`, `fread`, `fwrite`, `fgets`, `file`, `file_get_contents`, `file_put_contents`, `file_exists`, `is_file`, `is_dir`, `stat`, `mkdir`, `unlink`, `rename`, `scandir`, `glob`, `realpath` |
+| regex | `preg_*` |
+| json | `json_*` |
+| serialize | `serialize`, `unserialize`, `igbinary_*`, `msgpack_*`, `var_export` |
+| crypto | `hash*`, `openssl_*`, `sodium_*`, `password_*`, `random_bytes`, `md5`, `sha1`, `crc32` |
+| compress | `gz*`, `zlib_*` |
+| sleep | `sleep`, `usleep`, `time_nanosleep` |
+| other | everything else |
+
+`file_get_contents` on a URL counts as `fs`. The extension does not inspect
+arguments to tell the two apart. Documented.
+
+Users extend the map without recompiling:
+
+```ini
+php_prometheus.categories = "queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\*"
+```
+
+User rules are checked before built-in ones; the first match wins. A category
+name is `[a-z0-9_]{1,16}`, and there are at most 16 categories in total. Rules
+beyond that are rejected with a startup warning.
+
+## 11. Configuration
+
+All settings are `PHP_INI_SYSTEM` (they shape shared memory and the hooks, so
+they cannot change at runtime). An invalid value logs a startup warning naming
+the setting and uses the default.
+
+| Setting | Default | Valid values |
+|---|---|---|
+| `php_prometheus.enable` | `1` | bool; `0` registers no hook at all |
+| `php_prometheus.listen` | `127.0.0.1:9970` | `host:port`, `host:port-port`; empty disables the listener |
+| `php_prometheus.mode` | `leaf` | `leaf`, `self`, `inclusive` |
+| `php_prometheus.include` | empty (all) | comma-separated globs on display names |
+| `php_prometheus.exclude` | `strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists` | same |
+| `php_prometheus.sample_rate` | `1` | integer 1 to 1000000; 1 = time every call |
+| `php_prometheus.max_functions` | `1024` | 64 to 16384 |
+| `php_prometheus.buckets` | `0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1` | 1 to 15 increasing seconds |
+| `php_prometheus.auth_token_file` | empty (no auth) | path readable at startup |
+| `php_prometheus.user` | `nobody` | user the listener switches to if started as root |
+| `php_prometheus.collect_cpu` | `0` | bool |
+| `php_prometheus.collect_memory` | `0` | bool |
+| `php_prometheus.collect_sizes` | `0` | bool |
+| `php_prometheus.categories` | empty | see section 10 |
+| `php_prometheus.max_stack` | `512` | 64 to 8192, shadow-stack entries per thread (64 bytes each) |
+
+Port 9970 is not yet registered on Prometheus's default-port-allocations
+wiki page; registering it is a follow-up after 0.0.1.
+
+## 12. Metrics in 0.0.1
+
+Function level (label `name`):
+- `php_function_calls_total{name,status}`, `status` = `ok|exception|abort`
+- `php_function_duration_seconds{name}` histogram
+- `php_function_last_duration_seconds{name}`: the duration of the most recent
+  sampled call in any worker (last write wins). This answers the open question:
+  per-worker would multiply cardinality, and max-over-window is already a v2
+  metric (`max_duration`). The help text says "most recent, any worker".
+- off by default: `php_function_cpu_seconds_total`,
+  `php_function_memory_peak_bytes_total` and
+  `php_function_memory_retained_bytes_total` (section 5),
+  `php_function_input_bytes_total`, `php_function_output_bytes_total` (shallow:
+  string length, array element count, other types 0). Averages per call come
+  from PromQL: `rate(x[5m]) / rate(php_function_calls_total[5m])`.
+- `name="other"` has calls, duration and the collectors, but no last-duration
+  gauge: its hidden slots can't tell which of them was most recent.
+
+Category: `php_category_calls_total{category}`,
+`php_category_duration_seconds{category}` histogram.
+
+Runtime: `php_errors_total{level}`, `php_gc_runs_total`,
+`php_gc_collected_total`, `php_autoload_calls_total`,
+`php_autoload_seconds_total`.
+
+About the extension itself: `php_prometheus_functions_tracked`,
+`php_prometheus_max_functions`, `php_prometheus_overflow_calls_total`,
+`php_prometheus_sampled_calls_total`, `php_prometheus_untimed_calls_total`,
+`php_prometheus_workers` (processes that ran code and are still alive, so an
+fpm master that never serves a request is not counted),
+`php_prometheus_scrape_duration_seconds` (the previous scrape's),
+`php_prometheus_shm_bytes`, `php_prometheus_info{version,php_version,mode}`.
+
+Naming: the original idea used `php_function_call_count` and
+`php_function_process_duration`. These follow Prometheus conventions instead:
+`_total` for counters, `_seconds` and `_bytes` for units.
+
+`php_function_calls_total` counts every observed call; the histogram counts
+sampled calls only. With `sample_rate=1` the two agree.
+
+## 13. Open questions from the spec, answered
+
+1. **Where does the listener live under php-fpm?** In a process forked from the
+   master at MINIT, not per worker. Port conflicts and reloads: 7.3.
+2. **Double counting between backends or internal-calls-internal?** One hook
+   per function type, chosen at compile time (3.1). Internal-to-internal C
+   calls are invisible; internal-to-user calls go through
+   `zend_call_function()` and are attributed with the internal frame as the
+   caller (6).
+3. **Reset or aging when workers die?** None. The shared block belongs to the
+   process group, so counters stay monotonic while any process lives. When the
+   group restarts, Prometheus sees a counter reset, which `rate()` handles. Dead
+   pids are dropped from `php_prometheus_workers` at scrape time
+   (`kill(pid, 0)`, in the listener).
+4. **Last-write-wins for last duration?** Yes, documented (12).
+5. **Names for traits, anonymous classes, generators?** 3.3. Generators keep
+   their function's name; each resume segment is one observation (3.1).
+6. **Self mode across generators and exceptions?** The frame-keyed shadow stack
+   (3.2): a yield ends the segment like a return, an exception runs every end
+   handler, and a bailout ends open frames through `end_all`, with a full reset
+   at request shutdown as the safety net.
+7. **Negative net allocation?** Replaced by two measures (5): retained memory,
+   clamped at 0, and peak memory during the call, which is never negative.
+8. **Acquire/release vs relaxed?** 4.2.
+9. **Extending categories without recompiling?** The
+   `php_prometheus.categories` ini setting (10).
+
+## 14. Changes from the original spec, for approval
+
+| Spec | This design | Reason |
+|---|---|---|
+| PHP 7.1+ with an `execute_ex` backend | PHP 8.1+, Observer API plus 8.1's `execute_internal` | agreed; less code, JIT-friendly, no load-order issues |
+| `status=ok\|exception` | `ok\|exception\|abort` | exit, fatal and timeout would otherwise be recorded wrongly |
+| request metrics, per-request memory peak | left out | not true in worker-mode runtimes (rule in 1) |
+| lock on first slot creation | lock-free CAS claim | a dead lock holder in shared memory blocks everyone |
+| `max_functions` default 4096 | 1024 | 86k worst-case series is too many |
+| `.auth_token` | `.auth_token_file` | an ini value leaks through `phpinfo()` |
+| dedicated thread or forked helper | always a forked helper | one design for every SAPI; isolation from PHP |
+| epoll | poll | at most 17 descriptors; builds on macOS |
+| added | `.user`, `.max_stack`, port ranges, `untimed_calls_total` | root safety, bounded memory, RoadRunner |
+| PHP 8.1 to 8.4 | 8.1 to 8.6 | 8.5 and 8.6 were released meanwhile; the suite passes on both |
+| `php_function_alloc_bytes_total` (net growth) | `memory_peak_bytes_total` and `memory_retained_bytes_total` | what a call needs while working, and what it leaves behind (5) |
+| configurable listener limits | fixed: 4 KiB head, 5 s read, 10 s write, 16 connections | no deployment needs them as settings yet; easy to expose later |
+
+## 15. Platforms
+
+Linux first (x86_64, aarch64). macOS builds for development: `MAP_ANON` works,
+`poll` works, `CLOCK_THREAD_CPUTIME_ID` exists, and `PR_SET_NO_NEW_PRIVS` is
+skipped. The `CLOCK_MONOTONIC` read there is not verified to be as cheap as on
+Linux's vDSO. Windows is out of scope.
+
+## 16. Repository layout
+
+```
+config.m4                  phpize entry point (must sit at the root)
+package.xml                PECL package description
+src/
+  php_prometheus.c/.h      module entry, settings, MINIT/MSHUTDOWN, globals
+  pp.h                     the one internal header: shared layout, config, per-thread state
+  pp_hooks.c               observer + 8.1 execute_internal, shadow stack, recording
+  pp_shm.c                 shared block, lock-free slot claim, pid table
+  pp_names.c               display names, cache, globs, categories
+  pp_runtime.c             errors, gc, autoload
+  pp_http.c                listener process and exposition
+tests/                     .phpt; integration/ runs real php-fpm
+bench/                     reproducible overhead benchmark
+docs/                      this file and decisions/
+.github/workflows/         ci.yml (matrix), release.yml (tag-driven)
+CHANGELOG.md  LICENSE (Apache-2.0)  README.md  Dockerfile.example
+```
+
+CI matrix: PHP 8.1 to 8.6 × NTS/ZTS × opcache off / on / JIT tracing, plus
+jobs that run the test app under php-fpm, FrankenPHP and Swoole. Release: a tag
+`vX.Y.Z` builds the `.so` for every PHP minor × NTS/ZTS × amd64/arm64 and
+attaches them to the GitHub release.
