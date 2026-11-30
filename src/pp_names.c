@@ -222,8 +222,32 @@ static void builtin_rules_append(void)
 	}
 }
 
+/* "db,cache,..." -> a bit per category; names must be categories that exist */
+static int parse_app_categories(const char *list)
+{
+	pp_cfg.app_cats = 0;
+	const char *p = list;
+	while (p && *p) {
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t) (end - p) : strlen(p);
+		char name[PP_GLOB_LEN];
+		if (len && copy_item(name, p, len)) {
+			int cat = find_cat(name);
+			if (cat <= 0) {
+				php_error_docref(NULL, E_WARNING,
+					"php_prometheus.app_categories: \"%s\" is not a category; using \"%s\"",
+					name, "db,cache,http,net,fs,proc,sleep");
+				return FAILURE;
+			}
+			pp_cfg.app_cats |= UINT32_C(1) << cat;
+		}
+		p = end ? end + 1 : NULL;
+	}
+	return SUCCESS;
+}
+
 int pp_names_config(const char *include, const char *exclude, const char *exclude_paths,
-	const char *categories)
+	const char *categories, const char *app_categories)
 {
 	static const char *default_exclude =
 		"strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,"
@@ -244,6 +268,9 @@ int pp_names_config(const char *include, const char *exclude, const char *exclud
 	}
 	pp_cfg.nuser_rules = pp_cfg.nrules;
 	builtin_rules_append();
+	if (parse_app_categories(app_categories) == FAILURE) {
+		parse_app_categories("db,cache,http,net,fs,proc,sleep");
+	}
 	return SUCCESS;
 }
 
@@ -398,15 +425,21 @@ static uint8_t category_of(const char *name, size_t len, bool *user)
 }
 
 /*
- * functions=app: is this function outside the application's own code?
- * A built-in is outside unless it has a category (db, cache, http, ...): those
- * are where application code spends its time. A user function is outside when
- * the file it is defined in matches exclude_paths (libraries, frameworks).
+ * functions=app: is this function outside what is observed by default?
+ * A built-in is observed when its category is in app_categories (db, cache,
+ * http, ...: where application code waits). A user function is outside when
+ * the file it is defined in matches exclude_paths (libraries, frameworks), or
+ * when it is a constructor and app_constructors is off: usually a few
+ * assignments, called once per object, and its time stays in the caller.
  */
 static bool outside_app(const zend_function *f, uint8_t cat)
 {
 	if (f->type != ZEND_USER_FUNCTION) {
-		return cat == 0;
+		return cat == 0 || !(pp_cfg.app_cats & (UINT32_C(1) << cat));
+	}
+	if (!pp_cfg.app_constructors && f->common.scope && f->common.function_name
+			&& zend_string_equals_literal_ci(f->common.function_name, "__construct")) {
+		return true;
 	}
 	zend_string *file = f->op_array.filename;
 	return file && glob_any(&pp_cfg.exclude_paths, ZSTR_VAL(file), ZSTR_LEN(file));

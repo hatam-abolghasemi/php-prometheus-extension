@@ -33,6 +33,7 @@ static bool started;
 #define DEFAULT_LISTEN  "127.0.0.1:9970"
 #define DEFAULT_BUCKETS "0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1"
 #define DEFAULT_EXCLUDE_PATHS "*/vendor/*"
+#define DEFAULT_APP_CATEGORIES "db,cache,http,net,fs,proc,sleep"
 #define DEFAULT_EXCLUDE "strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class," \
 	"spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists"
 
@@ -42,6 +43,8 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.mode",            "self",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.functions",       "app",           PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.exclude_paths",   DEFAULT_EXCLUDE_PATHS, PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.app_categories",  DEFAULT_APP_CATEGORIES, PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.app_constructors", "0",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.include",         "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.exclude",         DEFAULT_EXCLUDE, PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.sample_rate",     "1",             PHP_INI_SYSTEM, NULL)
@@ -351,6 +354,7 @@ static void parse_config(void)
 	pp_cfg.enable = ini_bool("php_prometheus.enable", true);
 	parse_mode();
 	parse_functions();
+	pp_cfg.app_constructors = ini_bool("php_prometheus.app_constructors", false);
 	pp_cfg.sample_rate = ini_uint("php_prometheus.sample_rate", 1, 1000000, 1);
 	pp_cfg.max_functions = ini_uint("php_prometheus.max_functions", 64, 16384, 1024);
 	pp_cfg.max_stack = ini_uint("php_prometheus.max_stack", 64, 8192, 512);
@@ -367,7 +371,8 @@ static void parse_config(void)
 	parse_buckets();
 	parse_listen();
 	pp_names_config(ini("php_prometheus.include"), ini("php_prometheus.exclude"),
-		ini("php_prometheus.exclude_paths"), ini("php_prometheus.categories"));
+		ini("php_prometheus.exclude_paths"), ini("php_prometheus.categories"),
+		ini("php_prometheus.app_categories"));
 	if (pp_cfg.listen && !(read_token() && resolve_user())) {
 		pp_cfg.listen = false;
 	}

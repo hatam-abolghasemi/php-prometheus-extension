@@ -150,6 +150,8 @@ typedef struct {
 	bool     enable;
 	uint32_t mode;
 	bool     app_only;       /* functions=app: user code outside exclude_paths + categorized built-ins */
+	bool     app_constructors; /* functions=app: observe constructors defined in the app's code too */
+	uint32_t app_cats;       /* functions=app: bit per category whose built-ins are observed */
 	uint32_t sample_rate;
 	uint32_t max_functions;
 	uint32_t max_stack;
@@ -236,7 +238,7 @@ ZEND_TSRMLS_CACHE_EXTERN()
 /* ---- names, filters, categories (pp_names.c) ---- */
 
 int        pp_names_config(const char *include, const char *exclude, const char *exclude_paths,
-                           const char *categories);
+                           const char *categories, const char *app_categories);
 pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key);
 uint32_t   pp_claim_for(const zend_function *f, uint8_t cat);
 uint64_t   pp_function_key(const zend_function *f);
