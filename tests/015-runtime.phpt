@@ -1,0 +1,26 @@
+--TEST--
+Errors, garbage collection and autoloading are counted
+--INI--
+php_prometheus.listen=127.0.0.1:19815
+--FILE--
+<?php
+require __DIR__ . '/pp.inc';
+@trigger_error('quiet', E_USER_WARNING);
+set_error_handler(fn() => true);
+trigger_error('handled', E_USER_DEPRECATED);
+restore_error_handler();
+for ($i = 0; $i < 100; $i++) { $a = new stdClass; $a->self = $a; unset($a); }
+gc_collect_cycles();
+spl_autoload_register(function ($c) { if ($c === 'Lazy') { eval('class Lazy {}'); } });
+new Lazy; class_exists('Missing');
+$m = pp_scrape(19815);
+var_dump(pp_value($m, 'php_errors_total{level="user_warning"}'), pp_value($m, 'php_errors_total{level="user_deprecated"}'));
+var_dump((int) pp_value($m, 'php_gc_runs_total') >= 1, (int) pp_value($m, 'php_gc_collected_total') >= 100);
+var_dump((int) pp_value($m, 'php_autoload_calls_total') >= 2);
+?>
+--EXPECT--
+string(1) "1"
+string(1) "1"
+bool(true)
+bool(true)
+bool(true)
