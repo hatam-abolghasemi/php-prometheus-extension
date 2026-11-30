@@ -1,0 +1,37 @@
+#!/bin/bash
+# FrankenPHP integration test: threads of one process add into one view, in
+# classic and worker mode, and the listener exits with FrankenPHP.
+# usage: frankenphp.sh <frankenphp binary> <php_prometheus.so built for its PHP> [port]
+set -euo pipefail
+FP=$(realpath "$1"); SO=$(realpath "$2"); PORT=${3:-19980}; HTTP=$((PORT + 1))
+cd "$(dirname "$0")"; HERE=$PWD
+DIR=$(mktemp -d); PID=""
+trap '[ -n "$PID" ] && kill $PID 2>/dev/null; rm -rf $DIR' EXIT
+cp "$HERE/app.php" "$HERE/frankenphp-worker.php" "$DIR/"
+fail() { echo "FAIL: $*"; exit 1; }
+value() { curl -sf --max-time 5 "http://127.0.0.1:$PORT/metrics" | awk -v k="$1" 'index($0, k" ") == 1 { print $2; exit }'; }
+printf 'extension=%s\nphp_prometheus.listen=127.0.0.1:%s\nphp_prometheus.mode=inclusive\n' "$SO" "$PORT" > "$DIR/pp.ini"
+
+run() { # mode: classic | worker
+  local args=(php-server --root "$DIR" --listen "127.0.0.1:$HTTP")
+  [ "$1" = worker ] && args+=(--worker "$DIR/frankenphp-worker.php")
+  PHP_INI_SCAN_DIR=$DIR "$FP" "${args[@]}" >"$DIR/fp.log" 2>&1 &
+  PID=$!
+  local url="http://127.0.0.1:$HTTP/app.php"; [ "$1" = worker ] && url="http://127.0.0.1:$HTTP/frankenphp-worker.php"
+  for _ in $(seq 100); do curl -sf -o /dev/null "$url" && break; sleep 0.1; done
+  # 9 more requests, 10 at a time in parallel across FrankenPHP's threads
+  local pids=()
+  for _ in $(seq 9); do curl -sf -o /dev/null "$url" & pids+=($!); done
+  wait "${pids[@]}"
+  for _ in $(seq 90); do curl -sf -o /dev/null "$url"; done
+  local calls; calls=$(value 'php_function_calls_total{name="handle",status="ok"}')
+  [ "$calls" = 100 ] || fail "$1 mode: handle calls = ${calls:-none}, want 100 ($(tail -3 $DIR/fp.log))"
+  [ "$(value php_prometheus_workers)" = 1 ] || fail "$1 mode: workers != 1 (threads share one process)"
+  kill $PID; wait $PID 2>/dev/null || true; PID=""
+  for _ in $(seq 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/metrics" || break; sleep 0.1; done
+  curl -sf -o /dev/null "http://127.0.0.1:$PORT/metrics" && fail "$1 mode: listener still serving after FrankenPHP stopped"
+  echo "ok $1 mode"
+}
+run classic
+run worker
+echo PASS
