@@ -5,6 +5,7 @@ php_prometheus.listen=127.0.0.1:19818
 php_prometheus.mode=fastest
 php_prometheus.sample_rate=0
 php_prometheus.buckets=1,0.5
+php_prometheus.duration_histogram=1
 display_startup_errors=1
 --FILE--
 <?php

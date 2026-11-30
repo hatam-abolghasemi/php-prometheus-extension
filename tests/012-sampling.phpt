@@ -4,6 +4,7 @@ Sampling times 1 in N calls but counts every call
 php_prometheus.listen=127.0.0.1:19812
 php_prometheus.mode=inclusive
 php_prometheus.sample_rate=4
+php_prometheus.duration_histogram=1
 --FILE--
 <?php
 require __DIR__ . '/pp.inc';

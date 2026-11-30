@@ -32,12 +32,13 @@ function pp_calls(string $text, string $name, string $status = 'ok'): int
     return (int) pp_value($text, "php_function_calls_total{name=\"$name\",status=\"$status\"}");
 }
 
+/* needs php_prometheus.duration_histogram=1 */
 function pp_count(string $text, string $name): int
 {
-    return (int) pp_value($text, "php_function_duration_seconds_count{name=\"$name\"}");
+    return (int) pp_value($text, "php_function_duration_seconds_histogram_count{name=\"$name\"}");
 }
 
 function pp_sum(string $text, string $name): float
 {
-    return (float) pp_value($text, "php_function_duration_seconds_sum{name=\"$name\"}");
+    return (float) pp_value($text, "php_function_duration_seconds_total{name=\"$name\"}");
 }
