@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.0.6
+
+Less noise in what is observed by default, and filters in the dashboard.
+On a framework application under 0.0.5, the most called functions were still
+`preg_match`, `preg_replace` and `json_encode`, called thousands of times for
+about a microsecond each, and every class's constructor had its own series.
+
+### Changed
+
+- **`functions = app` observes the built-ins where code waits, not where it
+  computes**: `php_prometheus.app_categories` (new, default
+  `db,cache,http,net,fs,proc,sleep`) lists the categories whose built-ins are
+  observed. `regex`, `json`, `serialize`, `crypto` and `compress` stay
+  categories, observed with `functions = all` or once added to
+  `app_categories`. On the request-shaped benchmark the extension's added
+  time is about a seventh of 0.0.4's, down from a third in 0.0.5.
+- **Constructors defined in your code are not observed** with
+  `functions = app`; their time counts in the function that created the
+  object. `php_prometheus.app_constructors = 1` (new, default `0`) observes
+  them. Built-in constructors are not affected: `PDO::__construct`, the
+  database connect, is still observed. Not an `exclude` pattern, since
+  `*::__construct` would match `PDO::__construct` too.
+- **Every `php_function_*` series has a `category` label**:
+  `php_function_calls_total{name="PDO::query",category="db",status="ok"}`.
+  A function has one category, so this adds no series, and queries that sum
+  by `name` are unchanged. `name="other"` is now one series per category.
+  The label set changes, so each function starts new series after the
+  upgrade, as it does at any restart.
+
+### Added
+
+- Grafana dashboard: **Category** and **Top N** (5, 10, 20, 50) variables;
+  Category narrows Function and every function and category panel. Top-N
+  panels say so in their titles ("Function Time, Top 10"). A panel with no
+  data shows 0, except those whose message names the setting that turns them
+  on, and series are coloured by name, so a function keeps its colour across
+  panels and refreshes. With 0.0.5's metrics, which have no `category` label
+  on function series, Category's "All" still works.
+
+### Upgrading from 0.0.5
+
+- To keep observing `preg_*`, `json_*` and the other computing built-ins,
+  set `php_prometheus.app_categories = db,cache,http,net,fs,proc,sleep,regex,json,serialize,crypto,compress`.
+- Queries that match a function series by its exact label set
+  (`{name="f",status="ok"}` written out in a recording rule or an alert)
+  still match: Prometheus matchers select on the labels they name. Scripts
+  that compare the exposition text itself need the new label in the string.
+
 ## 0.0.5
 
 Metrics about your own code. Up to 0.0.4 every function was observed: in a
