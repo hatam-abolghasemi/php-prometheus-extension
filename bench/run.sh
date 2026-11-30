@@ -21,10 +21,11 @@ declare -a NAMES=(
   "self"
   "inclusive"
   "leaf, sample_rate=10"
+  "leaf + duration_histogram"
   "leaf + collect_cpu"
   "leaf + collect_memory"
   "leaf + collect_sizes"
-  "inclusive + all collectors"
+  "inclusive + histograms + all collectors"
 )
 declare -a FLAGS=(
   ""
@@ -33,10 +34,11 @@ declare -a FLAGS=(
   "$EXT -d php_prometheus.mode=self"
   "$EXT -d php_prometheus.mode=inclusive"
   "$EXT -d php_prometheus.sample_rate=10"
+  "$EXT -d php_prometheus.duration_histogram=1"
   "$EXT -d php_prometheus.collect_cpu=1"
   "$EXT -d php_prometheus.collect_memory=1"
   "$EXT -d php_prometheus.collect_sizes=1"
-  "$EXT -d php_prometheus.mode=inclusive -d php_prometheus.collect_cpu=1 -d php_prometheus.collect_memory=1 -d php_prometheus.collect_sizes=1"
+  "$EXT -d php_prometheus.mode=inclusive -d php_prometheus.duration_histogram=1 -d php_prometheus.category_histogram=1 -d php_prometheus.collect_cpu=1 -d php_prometheus.collect_memory=1 -d php_prometheus.collect_sizes=1"
 )
 
 echo "PHP: $("$PHP" -n -r 'echo PHP_VERSION, PHP_ZTS ? " ZTS" : " NTS";'), $(nproc) CPUs, $N iterations x 4 calls, median of $RUNS runs${PHP_ARGS:+, $PHP_ARGS}"
