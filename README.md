@@ -252,6 +252,19 @@ sum by (name) (rate(php_function_memory_peak_bytes_total[5m]))
   / sum by (name) (rate(php_function_calls_total[5m]))
 ```
 
+## Grafana dashboard
+
+[`grafana/php-dashboard.json`](grafana/php-dashboard.json) is a Grafana 13
+dashboard (schema v2) with five tabs: Overview, Functions, Categories,
+Resources and Runtime. Import it under Dashboards → New → Import.
+
+It filters by `k8s_source_cluster`, `namespace` and `pod`, the labels a
+Kubernetes scrape usually adds. Where your scrapes carry no cluster label, the
+Cluster filter stays empty and every panel still works. Panels for opt-in
+settings (`duration_histogram`, `category_histogram`, `collect_cpu`,
+`collect_memory`, `collect_sizes`) say which setting they need when it is off.
+Per-call averages assume `sample_rate = 1`.
+
 ## Limits worth knowing
 
 - Calls through `__call` and `__callStatic` are seen only as the magic
