@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.0
+
+PHP 7.4 support, for applications that can't move to PHP 8 yet. PHP 7.4 has
+no Observer API, so this release adds a second way to hook calls, chosen when
+the extension is built: 8.x builds are unchanged.
+
+### Added
+
+- **PHP 7.4**, NTS and ZTS, glibc and musl, with prebuilt `.so` files in the
+  release. User functions are hooked by wrapping `zend_execute_ex`, as Xdebug
+  and Tideways do; built-ins through the same `zend_execute_internal` wrapper
+  as on 8.1. Same metrics, settings and dashboards. A fatal error or `exit()`
+  ends the open calls as `abort`, as on 8.x. Measured: about 106 ns per
+  observed call at the defaults, and 4 to 6 ns for a call that isn't
+  observed. Differences from PHP 8, in the README under "PHP 7.4":
+  `php_errors_total` counts only errors that reach PHP's own error handler
+  (not those a user error handler takes); return sizes count only results the
+  caller uses; each call runs one C function deeper, so very deep recursion
+  reaches the C stack limit sooner. PHP 8.0 stays unsupported.
+- CI and the release build and test PHP 7.4 in the official images, including
+  php-fpm; the build script falls back to archive.debian.org once the 7.4
+  images' Debian mirrors are archived.
+
+### Fixed
+
+- The Grafana dashboard failed to import with "DashboardSpec.variables:
+  Invalid value": the data source variable's `current` had no text and value,
+  which the v2 schema requires. Fixed on main after the 0.0.6 tag; released
+  here.
+
 ## 0.0.6
 
 Less noise in what is observed by default, and filters in the dashboard.
