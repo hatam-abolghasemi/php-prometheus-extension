@@ -1,0 +1,451 @@
+/*
+ * php-prometheus-extension: module entry, settings, startup and shutdown.
+ *
+ * Every setting is PHP_INI_SYSTEM: they shape the shared block and the hooks,
+ * which are fixed once MINIT returns. An invalid value logs one startup
+ * warning naming the setting and the default is used; PHP startup never fails
+ * because of this extension.
+ */
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include "pp.h"
+#include "php_prometheus.h"
+
+#include <arpa/inet.h>
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pwd.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "ext/standard/info.h"
+
+ZEND_DECLARE_MODULE_GLOBALS(php_prometheus)
+
+pp_config pp_cfg;
+static bool started;
+
+#define DEFAULT_LISTEN  "127.0.0.1:9970"
+#define DEFAULT_BUCKETS "0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1"
+#define DEFAULT_EXCLUDE "strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class," \
+	"spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists"
+
+PHP_INI_BEGIN()
+	PHP_INI_ENTRY("php_prometheus.enable",          "1",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.listen",          DEFAULT_LISTEN,  PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.mode",            "leaf",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.include",         "",              PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.exclude",         DEFAULT_EXCLUDE, PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.sample_rate",     "1",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.max_functions",   "1024",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.max_stack",       "512",           PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.buckets",         DEFAULT_BUCKETS, PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.auth_token_file", "",              PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.user",            "nobody",        PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.collect_cpu",     "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.collect_memory",  "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.collect_sizes",   "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.categories",      "",              PHP_INI_SYSTEM, NULL)
+PHP_INI_END()
+
+static const char *ini(const char *name)
+{
+	const char *v = zend_ini_string_ex((char *) name, strlen(name), 0, NULL);
+	return v ? v : "";
+}
+
+static void bad(const char *name, const char *value, const char *expected, const char *dflt)
+{
+	php_error_docref(NULL, E_WARNING, "%s: invalid value \"%s\", expected %s; using %s",
+		name, value, expected, dflt);
+}
+
+static bool ini_bool(const char *name, bool dflt)
+{
+	const char *v = ini(name);
+	if (!strcasecmp(v, "1") || !strcasecmp(v, "on") || !strcasecmp(v, "yes") || !strcasecmp(v, "true")) {
+		return true;
+	}
+	if (!*v || !strcasecmp(v, "0") || !strcasecmp(v, "off") || !strcasecmp(v, "no") || !strcasecmp(v, "false")) {
+		return false;
+	}
+	bad(name, v, "a boolean", dflt ? "1" : "0");
+	return dflt;
+}
+
+static uint32_t ini_uint(const char *name, uint32_t lo, uint32_t hi, uint32_t dflt)
+{
+	const char *v = ini(name);
+	char *end;
+	errno = 0;
+	unsigned long n = strtoul(v, &end, 10);
+	if (!*v || *end || errno || n < lo || n > hi || *v == '-') {
+		char want[64], d[16];
+		snprintf(want, sizeof(want), "an integer from %u to %u", lo, hi);
+		snprintf(d, sizeof(d), "%u", dflt);
+		bad(name, v, want, d);
+		return dflt;
+	}
+	return (uint32_t) n;
+}
+
+static void parse_mode(void)
+{
+	const char *v = ini("php_prometheus.mode");
+	if (!strcmp(v, "leaf")) {
+		pp_cfg.mode = PP_MODE_LEAF;
+	} else if (!strcmp(v, "self")) {
+		pp_cfg.mode = PP_MODE_SELF;
+	} else if (!strcmp(v, "inclusive")) {
+		pp_cfg.mode = PP_MODE_INCLUSIVE;
+	} else {
+		bad("php_prometheus.mode", v, "leaf, self or inclusive", "leaf");
+		pp_cfg.mode = PP_MODE_LEAF;
+	}
+}
+
+/* seconds as a decimal string -> nanoseconds, without floating point */
+static bool parse_seconds(const char *s, size_t len, uint64_t *ns)
+{
+	uint64_t whole = 0, frac = 0, scale = 1000000000u;
+	size_t i = 0;
+	if (!len) {
+		return false;
+	}
+	for (; i < len && isdigit((unsigned char) s[i]); i++) {
+		whole = whole * 10 + (uint64_t) (s[i] - '0');
+		if (whole > 3600) {
+			return false;
+		}
+	}
+	if (i < len && s[i] == '.') {
+		for (i++; i < len && isdigit((unsigned char) s[i]); i++) {
+			if (scale > 1) {
+				scale /= 10;
+				frac += (uint64_t) (s[i] - '0') * scale;
+			}
+		}
+	}
+	if (i != len) {
+		return false;
+	}
+	*ns = whole * 1000000000u + frac;
+	return *ns > 0;
+}
+
+static bool parse_buckets_str(const char *v)
+{
+	uint32_t n = 0;
+	const char *p = v;
+	while (*p) {
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t) (end - p) : strlen(p);
+		while (len && isspace((unsigned char) *p)) {
+			p++;
+			len--;
+		}
+		while (len && isspace((unsigned char) p[len - 1])) {
+			len--;
+		}
+		uint64_t ns;
+		if (n == PP_MAX_BOUNDS || !parse_seconds(p, len, &ns) || (n && ns <= pp_cfg.bounds_ns[n - 1])) {
+			return false;
+		}
+		pp_cfg.bounds_ns[n++] = ns;
+		if (!end) {
+			break;
+		}
+		p = end + 1;
+	}
+	pp_cfg.nbounds = n;
+	return n > 0;
+}
+
+static void parse_buckets(void)
+{
+	const char *v = ini("php_prometheus.buckets");
+	if (!parse_buckets_str(v)) {
+		bad("php_prometheus.buckets", v, "1 to 15 increasing values in seconds", "the default");
+		parse_buckets_str(DEFAULT_BUCKETS);
+	}
+}
+
+static bool parse_listen_str(const char *v)
+{
+	char host[64];
+	const char *colon;
+	if (*v == '[') {
+		const char *close = strchr(v, ']');
+		if (!close || close[1] != ':' || (size_t) (close - v - 1) >= sizeof(host)) {
+			return false;
+		}
+		memcpy(host, v + 1, (size_t) (close - v - 1));
+		host[close - v - 1] = '\0';
+		colon = close + 1;
+	} else {
+		colon = strrchr(v, ':');
+		if (!colon || (size_t) (colon - v) >= sizeof(host)) {
+			return false;
+		}
+		memcpy(host, v, (size_t) (colon - v));
+		host[colon - v] = '\0';
+	}
+
+	char *end;
+	unsigned long lo = strtoul(colon + 1, &end, 10), hi = lo;
+	if (end == colon + 1) {
+		return false;
+	}
+	if (*end == '-') {
+		const char *h = end + 1;
+		hi = strtoul(h, &end, 10);
+		if (end == h) {
+			return false;
+		}
+	}
+	if (*end || lo == 0 || hi > 65535 || hi < lo || hi - lo > 1000) {
+		return false;
+	}
+
+	if (!strcmp(host, "localhost")) {
+		strcpy(host, "127.0.0.1");
+	} else if (!strcmp(host, "*") || !*host) {
+		strcpy(host, "0.0.0.0");
+	}
+	memset(pp_cfg.addr, 0, sizeof(pp_cfg.addr));
+	if (inet_pton(AF_INET, host, pp_cfg.addr) == 1) {
+		pp_cfg.family = AF_INET;
+	} else if (inet_pton(AF_INET6, host, pp_cfg.addr) == 1) {
+		pp_cfg.family = AF_INET6;
+	} else {
+		return false; /* literals only: no DNS lookup in startup or in the listener */
+	}
+	pp_cfg.port_lo = (uint16_t) lo;
+	pp_cfg.port_hi = (uint16_t) hi;
+	return true;
+}
+
+static void parse_listen(void)
+{
+	const char *v = ini("php_prometheus.listen");
+	pp_cfg.listen = *v != '\0';
+	if (pp_cfg.listen && !parse_listen_str(v)) {
+		bad("php_prometheus.listen", v, "an IP literal and a port or port range, like 127.0.0.1:9970",
+			DEFAULT_LISTEN);
+		parse_listen_str(DEFAULT_LISTEN);
+	}
+}
+
+/* The token is read here, before the fork, and wiped from PHP's memory after
+ * it: an ini value would be visible through phpinfo() and ini_get(). */
+static bool read_token(void)
+{
+	const char *path = ini("php_prometheus.auth_token_file");
+	pp_cfg.token_len = 0;
+	if (!*path) {
+		return true;
+	}
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		php_error_docref(NULL, E_WARNING,
+			"php_prometheus.auth_token_file: cannot read %s; the listener is not started", path);
+		return false;
+	}
+	ssize_t n = read(fd, pp_cfg.token, sizeof(pp_cfg.token) - 1);
+	close(fd);
+	while (n > 0 && isspace((unsigned char) pp_cfg.token[n - 1])) {
+		n--;
+	}
+	if (n <= 0) {
+		php_error_docref(NULL, E_WARNING,
+			"php_prometheus.auth_token_file: %s is empty or over %d bytes; the listener is not started",
+			path, PP_TOKEN_MAX - 1);
+		return false;
+	}
+	pp_cfg.token_len = (size_t) n;
+	return true;
+}
+
+/* Resolved here, not in the listener: user lookups aren't safe after a fork
+ * from a multi-threaded process. Accepts a name, "uid" or "uid:gid". */
+static bool resolve_user(void)
+{
+	pp_cfg.drop_privileges = geteuid() == 0;
+	if (!pp_cfg.drop_privileges) {
+		return true;
+	}
+	const char *v = ini("php_prometheus.user");
+	char *end;
+	unsigned long uid = strtoul(v, &end, 10);
+	if (*v && end != v && (*end == '\0' || *end == ':')) {
+		unsigned long gid = uid;
+		if (*end == ':') {
+			gid = strtoul(end + 1, &end, 10);
+		}
+		if (*end == '\0' && uid != 0) {
+			pp_cfg.uid = (uid_t) uid;
+			pp_cfg.gid = (gid_t) gid;
+			return true;
+		}
+	} else {
+		struct passwd *pw = getpwnam(v);
+		if (pw && pw->pw_uid != 0) {
+			pp_cfg.uid = pw->pw_uid;
+			pp_cfg.gid = pw->pw_gid;
+			return true;
+		}
+	}
+	php_error_docref(NULL, E_WARNING,
+		"php_prometheus.user: \"%s\" is not a non-root user; the listener is not started "
+		"(it never runs as root)", v);
+	return false;
+}
+
+static void parse_config(void)
+{
+	memset(&pp_cfg, 0, sizeof(pp_cfg));
+	pp_cfg.enable = ini_bool("php_prometheus.enable", true);
+	parse_mode();
+	pp_cfg.sample_rate = ini_uint("php_prometheus.sample_rate", 1, 1000000, 1);
+	pp_cfg.max_functions = ini_uint("php_prometheus.max_functions", 64, 16384, 1024);
+	pp_cfg.max_stack = ini_uint("php_prometheus.max_stack", 64, 8192, 512);
+	pp_cfg.collect_cpu = ini_bool("php_prometheus.collect_cpu", false);
+	pp_cfg.collect_memory = ini_bool("php_prometheus.collect_memory", false);
+	pp_cfg.collect_sizes = ini_bool("php_prometheus.collect_sizes", false);
+	parse_buckets();
+	parse_listen();
+	pp_names_config(ini("php_prometheus.include"), ini("php_prometheus.exclude"),
+		ini("php_prometheus.categories"));
+	if (pp_cfg.listen && !(read_token() && resolve_user())) {
+		pp_cfg.listen = false;
+	}
+}
+
+static PHP_GINIT_FUNCTION(php_prometheus)
+{
+#if defined(COMPILE_DL_PHP_PROMETHEUS) && defined(ZTS)
+	ZEND_TSRMLS_CACHE_UPDATE();
+#endif
+	memset(php_prometheus_globals, 0, sizeof(*php_prometheus_globals));
+}
+
+static PHP_GSHUTDOWN_FUNCTION(php_prometheus)
+{
+	(void) php_prometheus_globals;
+	pp_thread_free();
+}
+
+static PHP_MINIT_FUNCTION(php_prometheus)
+{
+	(void) type;
+	REGISTER_INI_ENTRIES();
+	parse_config();
+	if (!pp_cfg.enable) {
+		return SUCCESS; /* no hook registered at all: zero cost */
+	}
+	if (pp_shm_create() == FAILURE) {
+		php_error_docref(NULL, E_WARNING, "php_prometheus: cannot map %u slots of shared memory; disabled",
+			PP_MAX_CATS + pp_cfg.max_functions);
+		return SUCCESS;
+	}
+	if (pp_cfg.listen && pp_listener_start() == FAILURE) {
+		php_error_docref(NULL, E_WARNING, "php_prometheus: cannot start the listener: %s", strerror(errno));
+	}
+	pp_fork_flag_init();
+	pp_hooks_register();
+	pp_runtime_register();
+	/* the pid table lists processes that run code (registered at request
+	 * start and every 65536 calls), not the process that only started up */
+	started = true;
+	return SUCCESS;
+}
+
+static PHP_MSHUTDOWN_FUNCTION(php_prometheus)
+{
+	(void) type;
+	if (started) {
+		pp_hooks_unregister();
+		pp_runtime_unregister();
+		pp_listener_stop();
+		/* the mapping stays until exit: observers can't be removed, and late
+		 * errors or calls during engine shutdown may still reach the hooks */
+		started = false;
+	}
+	UNREGISTER_INI_ENTRIES();
+	return SUCCESS;
+}
+
+static PHP_RINIT_FUNCTION(php_prometheus)
+{
+	(void) type;
+	(void) module_number;
+#if defined(COMPILE_DL_PHP_PROMETHEUS) && defined(ZTS)
+	ZEND_TSRMLS_CACHE_UPDATE();
+#endif
+	if (!started) {
+		return SUCCESS;
+	}
+	pp_thread_alloc();
+	PPG(depth) = 0;
+	PPG(bailing) = false;
+	return SUCCESS;
+}
+
+static PHP_RSHUTDOWN_FUNCTION(php_prometheus)
+{
+	(void) type;
+	(void) module_number;
+	/* safety net: frames left open by a bailout (8.1 internal calls) or by an
+	 * abandoned coroutine are dropped here */
+	PPG(depth) = 0;
+	PPG(bailing) = false;
+	return SUCCESS;
+}
+
+static PHP_MINFO_FUNCTION(php_prometheus)
+{
+	static const char *modes[] = {"leaf", "self", "inclusive"};
+	php_info_print_table_start();
+	php_info_print_table_row(2, "php_prometheus", started ? "enabled" : "disabled");
+	php_info_print_table_row(2, "Version", PHP_PROMETHEUS_VERSION);
+	php_info_print_table_row(2, "Mode", modes[pp_cfg.mode]);
+	php_info_print_table_row(2, "Function hook", PHP_VERSION_ID < 80200
+		? "Observer API (user) + zend_execute_internal (internal)" : "Observer API");
+	php_info_print_table_end();
+	DISPLAY_INI_ENTRIES();
+}
+
+static const zend_module_dep php_prometheus_deps[] = {
+	ZEND_MOD_REQUIRED("spl") /* zend_autoload is set in SPL's MINIT */
+	ZEND_MOD_END
+};
+
+zend_module_entry php_prometheus_module_entry = {
+	STANDARD_MODULE_HEADER_EX,
+	NULL,
+	php_prometheus_deps,
+	"php_prometheus",
+	NULL,
+	PHP_MINIT(php_prometheus),
+	PHP_MSHUTDOWN(php_prometheus),
+	PHP_RINIT(php_prometheus),
+	PHP_RSHUTDOWN(php_prometheus),
+	PHP_MINFO(php_prometheus),
+	PHP_PROMETHEUS_VERSION,
+	PHP_MODULE_GLOBALS(php_prometheus),
+	PHP_GINIT(php_prometheus),
+	PHP_GSHUTDOWN(php_prometheus),
+	NULL,
+	STANDARD_MODULE_PROPERTIES_EX
+};
+
+#ifdef COMPILE_DL_PHP_PROMETHEUS
+#ifdef ZTS
+ZEND_TSRMLS_CACHE_DEFINE()
+#endif
+ZEND_GET_MODULE(php_prometheus)
+#endif
