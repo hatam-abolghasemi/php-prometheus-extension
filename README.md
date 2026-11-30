@@ -38,12 +38,13 @@ php_category_duration_seconds_total{category="db"} 1204.5
 - **Only what's happening**: no series of zeros. An `exception` series appears
   with the first exception, a category with its first call, a gauge only
   while its function is being called. About 7 series per active function.
-- **Per category**: `db`, `cache`, `http`, `fs`, `json`, `regex` and more,
-  from PHP's own extension APIs; add your own without recompiling.
+- **Per category**: `db`, `cache`, `http`, `fs` and more, from PHP's own
+  extension APIs, on every function series too; add your own without
+  recompiling.
 - **Runtime**: errors by level, garbage collection, autoloading.
 - **Small**: about 100 ns added per observed call, and far fewer calls are
   observed than before: on a request-shaped workload the added time is about
-  a third of 0.0.4's (see [bench/](bench/README.md)); no allocation, lock or
+  a seventh of 0.0.4's (see [bench/](bench/README.md)); no allocation, lock or
   syscall on the hot path; 552 KiB of shared memory at default settings.
 - **Never in the way**: metrics are served by a separate process that reads
   shared memory, so a scrape can't slow a request, and PHP never waits for it.
@@ -147,8 +148,10 @@ logs a startup warning naming the setting, and the default is used.
 | `php_prometheus.enable` | `1` | `0`: the extension is off: no hook is registered at all, zero cost |
 | `php_prometheus.listen` | `127.0.0.1:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |
-| `php_prometheus.functions` | `app` | `app`: your own functions and categorized built-ins; `all`: every function ([below](#what-is-tracked)) |
+| `php_prometheus.functions` | `app` | `app`: your own functions and the built-ins of `app_categories`; `all`: every function ([below](#what-is-tracked)) |
 | `php_prometheus.exclude_paths` | `*/vendor/*` | comma-separated globs on the file a function is defined in; with `functions = app`, functions from matching files are not observed |
+| `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | with `functions = app`, the categories whose built-ins are observed: where code waits, not where it computes |
+| `php_prometheus.app_constructors` | `0` | with `functions = app`, `1` also observes constructors defined in your code |
 | `php_prometheus.include` | empty | comma-separated globs; only matching functions get their own series, the rest go to `name="other"`; a match is observed even outside the app's code |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,...` | comma-separated globs; matching functions are not observed at all |
 | `php_prometheus.sample_rate` | `1` | time 1 call in N; every call is still counted |
@@ -183,17 +186,22 @@ With the default `functions = app`, a function is observed when it is:
 
 - **yours**: a PHP function, method or closure defined in a file that doesn't
   match `exclude_paths` (default `*/vendor/*`, where Composer installs
-  libraries and frameworks);
-- **a built-in with a category**: `db` (PDO, mysqli, pgsql, MongoDB, …),
-  `cache` (Redis, Memcached, APCu), `http` (curl), `net`, `fs`, `regex`,
-  `json`, `serialize`, `crypto`, `compress`, `sleep` and `proc` (`exec`,
-  `proc_open`, …), Swoole's coroutine clients included;
+  libraries and frameworks), except constructors (`app_constructors = 1`
+  observes them too);
+- **a built-in where code waits**, in a category listed in `app_categories`:
+  `db` (PDO, mysqli, pgsql, MongoDB, …), `cache` (Redis, Memcached, APCu),
+  `http` (curl), `net`, `fs`, `proc` (`exec`, `proc_open`, …) and `sleep`,
+  Swoole's coroutine clients included. `PDO::__construct`, the database
+  connect, is one of them;
 - or named by `include` or a `categories` rule, wherever it is defined.
 
-Everything else, library code and small built-ins like `str_replace`,
-`array_map` or `dirname`, is not observed at all: no handler runs for it, it
-gets no series, and its time counts in the time of your function that called
-it. `functions = all` observes every function, as 0.0.4 did.
+Everything else is not observed at all: library code, small built-ins like
+`str_replace`, `array_map` or `dirname`, and built-ins whose categories only
+compute (`regex`, `json`, `serialize`, `crypto`, `compress`: `preg_match` is
+called thousands of times per request for about a microsecond each). No
+handler runs for them, they get no series, and their time counts in the time
+of your function that called them. Add a category to `app_categories` to see
+its built-ins again; `functions = all` observes every function, as 0.0.4 did.
 
 Frameworks keep generated code outside `vendor/`. Add it to `exclude_paths`:
 
@@ -254,15 +262,15 @@ port, and Prometheus scrapes the range.
 
 | Metric | Type | Labels | Default |
 |---|---|---|---|
-| `php_function_calls_total` | counter | `name`, `status` | on |
-| `php_function_duration_seconds_total` | counter | `name` | on |
-| `php_function_duration_seconds` | gauge, last value | `name` | `last_duration`; expires after `gauge_expiry` |
-| `php_function_duration_seconds_histogram` | histogram | `name` | `duration_histogram` |
-| `php_function_cpu_seconds_total` | counter | `name` | `collect_cpu` |
-| `php_function_memory_peak_bytes_total` | counter | `name` | on (`collect_memory`) |
-| `php_function_memory_retained_bytes_total` | counter | `name` | on (`collect_memory`) |
-| `php_function_input_bytes_total` | counter | `name` | on (`collect_sizes`) |
-| `php_function_output_bytes_total` | counter | `name` | on (`collect_sizes`) |
+| `php_function_calls_total` | counter | `name`, `category`, `status` | on |
+| `php_function_duration_seconds_total` | counter | `name`, `category` | on |
+| `php_function_duration_seconds` | gauge, last value | `name`, `category` | `last_duration`; expires after `gauge_expiry` |
+| `php_function_duration_seconds_histogram` | histogram | `name`, `category` | `duration_histogram` |
+| `php_function_cpu_seconds_total` | counter | `name`, `category` | `collect_cpu` |
+| `php_function_memory_peak_bytes_total` | counter | `name`, `category` | on (`collect_memory`) |
+| `php_function_memory_retained_bytes_total` | counter | `name`, `category` | on (`collect_memory`) |
+| `php_function_input_bytes_total` | counter | `name`, `category` | on (`collect_sizes`) |
+| `php_function_output_bytes_total` | counter | `name`, `category` | on (`collect_sizes`) |
 | `php_category_calls_total` | counter | `category` | on |
 | `php_category_duration_seconds_total` | counter | `category` | on |
 | `php_category_duration_seconds_histogram` | histogram | `category` | `category_histogram` |
@@ -281,8 +289,10 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   for `gauge_expiry` seconds. Counters stay, since a counter that comes and
   goes loses increments in `rate()`, but a counter series is written only once
   it is above 0.
-- The only per-function label is the function's name. Argument values never
-  become labels.
+- Per-function labels are the function's name and its category (`other`:
+  your own code and anything uncategorized); a function has one category, so
+  the category adds no series. `name="other"` is one series per category.
+  Argument values never become labels.
 - Memory peak is the highest PHP heap usage seen at observed function
   boundaries during the call, minus usage at its start: a lower bound, closer
   the more calls are observed. Retained is usage at the end minus at
@@ -365,7 +375,8 @@ dashboard (schema v2) with five tabs: Overview, Functions, Categories,
 Resources and Runtime. Import it under Dashboards → New → Import.
 
 It filters by `k8s_source_cluster`, `namespace` and `pod`, the labels a
-Kubernetes scrape usually adds. Where your scrapes carry no cluster label, the
+Kubernetes scrape usually adds, and by category and function; Top N sets how
+many functions the top-N panels show. Where your scrapes carry no cluster label, the
 Cluster filter stays empty and every panel still works. Panels for settings
 that are off (`duration_histogram`, `category_histogram`, `collect_cpu`, and
 `collect_memory` or `collect_sizes` if you turn them off) say which setting
