@@ -10,7 +10,7 @@ if (!function_exists('str_contains')) {
 }
 /* Waits until the port is listening, without connecting: a refused connection
  * raises a warning, which php_errors_total would count even under @. */
-function pp_wait_listen(int $port): void
+function pp_wait_listen(int $port)
 {
     $hex = sprintf(':%04X ', $port);
     for ($i = 0; $i < 150; $i++) {
@@ -30,7 +30,7 @@ function pp_wait_listen(int $port): void
     }
 }
 
-function pp_scrape(int $port, string $path = '/metrics', array $headers = [], ?int &$status = null): string
+function pp_scrape(int $port, string $path = '/metrics', array $headers = [], &$status = null): string
 {
     pp_wait_listen($port);
     $ctx = stream_context_create(['http' => ['ignore_errors' => true, 'header' => $headers, 'timeout' => 5]]);
@@ -66,15 +66,16 @@ function pp_parse(string $series): array
 /* The value of the first series of that metric carrying at least those labels:
  * pp_value($m, 'php_function_calls_total{name="f",status="ok"}') also finds
  * php_function_calls_total{name="f",category="other",status="ok"}. */
-function pp_value(string $text, string $series): ?string
+/* the series value as written, or null */
+function pp_value(string $text, string $series)
 {
-    [$metric, $want] = pp_parse($series);
+    list($metric, $want) = pp_parse($series);
     foreach (explode("\n", $text) as $line) {
         $sp = strrpos($line, ' ');
         if ($sp === false || $line[0] === '#') {
             continue;
         }
-        [$lm, $have] = pp_parse(substr($line, 0, $sp));
+        list($lm, $have) = pp_parse(substr($line, 0, $sp));
         if ($lm === $metric && array_intersect_assoc($want, $have) == $want && (count($want) || !count($have))) {
             return substr($line, $sp + 1);
         }

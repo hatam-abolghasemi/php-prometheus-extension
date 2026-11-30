@@ -18,7 +18,7 @@ function echoes(string $s, array $a) { return $s; }
 /* the result is used: on PHP 7.4 an unused result reaches no hook */
 burn(); usleep(50000); temp(); keep($keep); $r = echoes(str_repeat('z', 100), [1, 2, 3]);
 $m = pp_scrape(19816);
-$v = fn($f, $n) => (float) pp_value($m, "php_function_{$f}{name=\"$n\"}");
+$v = function ($f, $n) use ($m) { return (float) pp_value($m, "php_function_{$f}{name=\"$n\"}"); };
 /* working: CPU close to wall time; waiting: CPU near zero */
 var_dump($v('cpu_seconds_total', 'burn') > 0.5 * pp_sum($m, 'burn'), $v('cpu_seconds_total', 'usleep') < 0.01);
 var_dump($v('memory_peak_bytes_total', 'temp') >= 4 << 20, $v('memory_retained_bytes_total', 'temp') < 4096);

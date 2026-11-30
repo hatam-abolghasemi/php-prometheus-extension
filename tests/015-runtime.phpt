@@ -6,7 +6,7 @@ php_prometheus.listen=127.0.0.1:19815
 <?php
 require __DIR__ . '/pp.inc';
 @trigger_error('quiet', E_USER_WARNING);
-set_error_handler(fn() => true);
+set_error_handler(function () { return true; });
 trigger_error('handled', E_USER_DEPRECATED);
 restore_error_handler();
 for ($i = 0; $i < 100; $i++) { $a = new stdClass; $a->self = $a; unset($a); }

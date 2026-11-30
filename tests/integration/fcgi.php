@@ -1,13 +1,13 @@
 <?php
 /* Minimal FastCGI client: php fcgi.php <socket> <script> [count]. Prints the last body. */
-[, $sock, $script] = $argv;
+list(, $sock, $script) = $argv;
 $count = (int) ($argv[3] ?? 1);
 function rec(int $type, string $body): string {
     $pad = (8 - strlen($body) % 8) % 8;
     return pack('CCnnCC', 1, $type, 1, strlen($body), $pad, 0) . $body . str_repeat("\0", $pad);
 }
 function nv(string $k, string $v): string {
-    $l = fn($s) => strlen($s) < 128 ? chr(strlen($s)) : pack('N', strlen($s) | 0x80000000);
+    $l = function ($s) { return strlen($s) < 128 ? chr(strlen($s)) : pack('N', strlen($s) | 0x80000000); };
     return $l($k) . $l($v) . $k . $v;
 }
 $params = '';

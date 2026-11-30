@@ -12,8 +12,8 @@ for ($i = 0; $i < 70; $i++) {
     eval("function rc_$i() { static \$n = 0; return ++\$n; }");
 }
 function call_all() { for ($i = 0; $i < 70; $i++) { ("rc_$i")(); } }
-$cat = fn($m) => (int) pp_value($m, 'php_category_calls_total{category="rc"}');
-$recycled = fn($m) => (int) pp_value($m, 'php_prometheus_recycled_slots_total');
+$cat = function ($m) { return (int) pp_value($m, 'php_category_calls_total{category="rc"}'); };
+$recycled = function ($m) { return (int) pp_value($m, 'php_prometheus_recycled_slots_total'); };
 
 call_all();
 $m1 = pp_scrape(19828);            /* the table is full: some rc_* are counted as "other" */

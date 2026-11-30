@@ -1,7 +1,7 @@
 <?php
 /* Interleaved Swoole coroutines: each call chain must stay intact. */
 require __DIR__ . '/../pp.inc';
-[, $port, $mode] = $argv;
+list(, $port, $mode) = $argv;
 function step() { Swoole\Coroutine::sleep(0.05); }
 function task() { step(); step(); $x = 0; for ($i = 0; $i < 100000; $i++) { $x += $i; } return $x; }
 Swoole\Coroutine\run(function () {

@@ -10,7 +10,7 @@ php_prometheus.mode=inclusive
 require __DIR__ . '/pp.inc';
 class Repo
 {
-    private PDO $db;
+    private $db;
     public function __construct() { $this->db = new PDO('sqlite::memory:'); }
     public function one(): int { return (int) $this->db->query('select 1')->fetchColumn(); }
 }
