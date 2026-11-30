@@ -46,8 +46,9 @@ How it works, and why: [docs/design.md](docs/design.md). Why C:
 
 ## Requirements
 
-PHP 8.1 to 8.6, NTS or ZTS, on Linux (x86_64 or aarch64). macOS builds for
-development.
+PHP 8.1 to 8.6, NTS or ZTS, on Linux (x86_64 or aarch64) with glibc 2.17 or
+newer (any current distribution, back to CentOS 7) or musl (Alpine). macOS
+builds for development.
 
 ## Install
 
