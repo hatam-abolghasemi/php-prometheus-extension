@@ -125,11 +125,14 @@ int      pp_shm_create(void);
 void     pp_shm_destroy(void);
 uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category);
 void     pp_shm_register_pid(void);
+void     pp_shm_note_process(void);
 int      pp_fork_flag_init(void);
 
 /* Zeroed by the kernel in every forked child (MADV_WIPEONFORK), so the first
  * call in a new process sees 0 and registers it. Without WIPEONFORK (old
- * kernels, macOS) it stays 1 and a check every 65536 calls is used instead. */
+ * kernels, macOS) it stays 1: each request start checks the pid instead
+ * (pp_shm_note_process), and a check every 65536 calls catches processes
+ * that fork without starting requests. */
 extern volatile uint32_t *pp_fork_flag;
 extern bool               pp_fork_flag_wipes;
 uint64_t pp_fnv1a(const char *s, size_t len);

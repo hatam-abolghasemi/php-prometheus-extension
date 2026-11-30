@@ -15,11 +15,19 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Linux 4.14 has it, but glibc headers before 2.27 (Debian stretch, the
+ * php:7.0 images) do not define it. madvise fails on older kernels and the
+ * per-request pid check below is used instead. */
+#if defined(__linux__) && !defined(MADV_WIPEONFORK)
+# define MADV_WIPEONFORK 18
+#endif
+
 _Static_assert(sizeof(pp_slot) == 512, "pp_slot must stay 512 bytes");
 
 volatile uint32_t *pp_fork_flag;
 bool               pp_fork_flag_wipes;
 static uint32_t    fork_flag_fallback = 1;
+static int32_t     noted_pid;
 
 pp_header *pp_hdr;
 pp_slot   *pp_slots;
@@ -221,6 +229,20 @@ int pp_fork_flag_init(void)
 	}
 #endif
 	return FAILURE;
+}
+
+/*
+ * Without WIPEONFORK: called at every request start, registers this process
+ * the first time it sees a new pid (a forked worker), so the worker count
+ * is right from the first request instead of after 65536 calls.
+ */
+void pp_shm_note_process(void)
+{
+	int32_t pid = (int32_t) getpid();
+	if (__atomic_load_n(&noted_pid, __ATOMIC_RELAXED) != pid
+			&& __atomic_exchange_n(&noted_pid, pid, __ATOMIC_RELAXED) != pid) {
+		pp_shm_register_pid();
+	}
 }
 
 /*

@@ -411,8 +411,8 @@ static PHP_MINIT_FUNCTION(php_prometheus)
 	pp_fork_flag_init();
 	pp_hooks_register();
 	pp_runtime_register();
-	/* the pid table lists processes that run code (registered at request
-	 * start and every 65536 calls), not the process that only started up */
+	/* the pid table lists processes that run code (registered at their first
+	 * call, see pp_fork_flag), not the process that only started up */
 	started = true;
 	return SUCCESS;
 }
@@ -443,6 +443,9 @@ static PHP_RINIT_FUNCTION(php_prometheus)
 		return SUCCESS;
 	}
 	pp_thread_alloc();
+	if (!pp_fork_flag_wipes) {
+		pp_shm_note_process();
+	}
 	PPG(depth) = 0;
 	PPG(bailing) = false;
 	return SUCCESS;
