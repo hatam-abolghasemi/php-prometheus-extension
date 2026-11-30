@@ -141,6 +141,7 @@ typedef struct {
 typedef struct {
 	bool     enable;
 	uint32_t mode;
+	bool     app_only;       /* functions=app: user code outside exclude_paths + categorized built-ins */
 	uint32_t sample_rate;
 	uint32_t max_functions;
 	uint32_t max_stack;
@@ -150,8 +151,9 @@ typedef struct {
 	uint32_t gauge_expiry_s;
 	uint32_t nbounds;
 	uint64_t bounds_ns[PP_MAX_BOUNDS];
-	pp_globs include, exclude;
+	pp_globs include, exclude, exclude_paths;
 	uint32_t nrules;
+	uint32_t nuser_rules;    /* rules[0..nuser_rules) come from php_prometheus.categories */
 	pp_rule  rules[PP_MAX_RULES];
 	uint32_t ncats;
 	char     cat_names[PP_MAX_CATS][PP_CAT_LEN + 1];
@@ -224,7 +226,8 @@ ZEND_TSRMLS_CACHE_EXTERN()
 
 /* ---- names, filters, categories (pp_names.c) ---- */
 
-int        pp_names_config(const char *include, const char *exclude, const char *categories);
+int        pp_names_config(const char *include, const char *exclude, const char *exclude_paths,
+                           const char *categories);
 pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key);
 uint32_t   pp_claim_for(const zend_function *f, uint8_t cat);
 uint64_t   pp_function_key(const zend_function *f);

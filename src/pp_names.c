@@ -12,16 +12,19 @@
 
 static const char *builtin_cats[] = {
 	"other", "db", "cache", "http", "net", "fs", "regex", "json",
-	"serialize", "crypto", "compress", "sleep",
+	"serialize", "crypto", "compress", "sleep", "proc",
 };
 
 static const struct { uint8_t cat; const char *p; } builtin_rules[] = {
 	{1, "pdo::*"}, {1, "pdostatement::*"}, {1, "mysqli*"}, {1, "pg_*"}, {1, "sqlite3*"},
 	{1, "mongodb\\driver\\*"}, {1, "oci_*"},
+	{1, "swoole\\coroutine\\mysql::*"}, {1, "swoole\\coroutine\\postgresql::*"},
 	{2, "redis::*"}, {2, "rediscluster::*"}, {2, "memcached::*"}, {2, "apcu_*"},
-	{3, "curl_*"},
+	{2, "swoole\\coroutine\\redis::*"},
+	{3, "curl_*"}, {3, "swoole\\coroutine\\http\\client::*"}, {3, "swoole\\coroutine\\http2\\client::*"},
 	{4, "stream_socket_*"}, {4, "fsockopen"}, {4, "socket_*"}, {4, "stream_select"},
 	{4, "gethostbyname*"}, {4, "dns_*"},
+	{4, "swoole\\coroutine\\client::*"}, {4, "swoole\\coroutine\\socket::*"},
 	{5, "fopen"}, {5, "fread"}, {5, "fwrite"}, {5, "fgets"}, {5, "file"},
 	{5, "file_get_contents"}, {5, "file_put_contents"}, {5, "file_exists"}, {5, "is_file"},
 	{5, "is_dir"}, {5, "stat"}, {5, "mkdir"}, {5, "unlink"}, {5, "rename"}, {5, "scandir"},
@@ -33,6 +36,9 @@ static const struct { uint8_t cat; const char *p; } builtin_rules[] = {
 	{9, "md5"}, {9, "sha1"}, {9, "crc32"},
 	{10, "gz*"}, {10, "zlib_*"},
 	{11, "sleep"}, {11, "usleep"}, {11, "time_nanosleep"},
+	{11, "swoole\\coroutine::sleep"}, {11, "swoole\\coroutine\\system::sleep"},
+	{12, "exec"}, {12, "shell_exec"}, {12, "system"}, {12, "passthru"}, {12, "proc_open"},
+	{12, "proc_close"}, {12, "popen"}, {12, "pclose"},
 };
 
 /* ---- globs: '*' and '?', case-insensitive (PHP names are) ---- */
@@ -216,7 +222,8 @@ static void builtin_rules_append(void)
 	}
 }
 
-int pp_names_config(const char *include, const char *exclude, const char *categories)
+int pp_names_config(const char *include, const char *exclude, const char *exclude_paths,
+	const char *categories)
 {
 	static const char *default_exclude =
 		"strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,"
@@ -228,10 +235,14 @@ int pp_names_config(const char *include, const char *exclude, const char *catego
 	if (parse_globs(&pp_cfg.exclude, exclude, "php_prometheus.exclude") == FAILURE) {
 		parse_globs(&pp_cfg.exclude, default_exclude, "php_prometheus.exclude");
 	}
+	if (parse_globs(&pp_cfg.exclude_paths, exclude_paths, "php_prometheus.exclude_paths") == FAILURE) {
+		parse_globs(&pp_cfg.exclude_paths, "*/vendor/*", "php_prometheus.exclude_paths");
+	}
 	builtin_categories();
 	if (parse_categories(categories) == FAILURE) {
 		builtin_categories();
 	}
+	pp_cfg.nuser_rules = pp_cfg.nrules;
 	builtin_rules_append();
 	return SUCCESS;
 }
@@ -373,14 +384,32 @@ static size_t display_name(const zend_function *f, char *out)
 	return PP_NAME_MAX;
 }
 
-static uint8_t category_of(const char *name, size_t len)
+/* the function's category; *user is set when a php_prometheus.categories rule matched */
+static uint8_t category_of(const char *name, size_t len, bool *user)
 {
 	for (uint32_t i = 0; i < pp_cfg.nrules; i++) {
 		if (pp_glob(pp_cfg.rules[i].p, name, len)) {
+			*user = i < pp_cfg.nuser_rules;
 			return pp_cfg.rules[i].cat;
 		}
 	}
+	*user = false;
 	return 0;
+}
+
+/*
+ * functions=app: is this function outside the application's own code?
+ * A built-in is outside unless it has a category (db, cache, http, ...): those
+ * are where application code spends its time. A user function is outside when
+ * the file it is defined in matches exclude_paths (libraries, frameworks).
+ */
+static bool outside_app(const zend_function *f, uint8_t cat)
+{
+	if (f->type != ZEND_USER_FUNCTION) {
+		return cat == 0;
+	}
+	zend_string *file = f->op_array.filename;
+	return file && glob_any(&pp_cfg.exclude_paths, ZSTR_VAL(file), ZSTR_LEN(file));
 }
 
 uint32_t pp_claim_for(const zend_function *f, uint8_t cat)
@@ -393,7 +422,9 @@ uint32_t pp_claim_for(const zend_function *f, uint8_t cat)
 /*
  * Cache miss: build the name, apply the filters, pick the category, find the
  * shared slot, remember the answer for this process.
- *  - excluded: not observed at all (no handlers, no time, not a "child")
+ *  - excluded (exclude, or functions=app and outside the app's code, unless
+ *    include or a user category names it): not observed at all (no handlers,
+ *    no time, not a "child")
  *  - outside include: observed, counted in its category's hidden slot ("other")
  *  - otherwise: its own named slot, or the hidden slot when the table is full
  */
@@ -402,13 +433,16 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	char name[PP_NAME_MAX + 1];
 	size_t len = display_name(f, name);
 	pp_centry r = {0};
+	bool user_rule;
 
 	r.key = key;
-	r.cat = category_of(name, len);
-	if (glob_any(&pp_cfg.exclude, name, len)) {
+	r.cat = category_of(name, len, &user_rule);
+	bool included = pp_cfg.include.n && glob_any(&pp_cfg.include, name, len);
+	if (glob_any(&pp_cfg.exclude, name, len)
+			|| (pp_cfg.app_only && !included && !user_rule && outside_app(f, r.cat))) {
 		r.flags = PP_CE_EXCLUDED;
 		r.slot = r.cat;
-	} else if (pp_cfg.include.n && !glob_any(&pp_cfg.include, name, len)) {
+	} else if (pp_cfg.include.n && !included) {
 		r.slot = r.cat;
 	} else {
 		r.slot = PP_SLOT_PENDING; /* leaf mode must not spend slots on non-leaves */

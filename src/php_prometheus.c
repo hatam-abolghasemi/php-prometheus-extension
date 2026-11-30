@@ -32,13 +32,16 @@ static bool started;
 
 #define DEFAULT_LISTEN  "127.0.0.1:9970"
 #define DEFAULT_BUCKETS "0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1"
+#define DEFAULT_EXCLUDE_PATHS "*/vendor/*"
 #define DEFAULT_EXCLUDE "strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class," \
 	"spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists"
 
 PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.enable",          "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.listen",          DEFAULT_LISTEN,  PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.mode",            "leaf",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.mode",            "self",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.functions",       "app",           PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.exclude_paths",   DEFAULT_EXCLUDE_PATHS, PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.include",         "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.exclude",         DEFAULT_EXCLUDE, PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.sample_rate",     "1",             PHP_INI_SYSTEM, NULL)
@@ -48,8 +51,8 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.auth_token_file", "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.user",            "nobody",        PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.collect_cpu",     "0",             PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.collect_memory",  "0",             PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.collect_sizes",   "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.collect_memory",  "1",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.collect_sizes",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.categories",      "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.duration_histogram", "0",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.category_histogram", "0",          PHP_INI_SYSTEM, NULL)
@@ -126,8 +129,21 @@ static void parse_mode(void)
 	} else if (!strcmp(v, "inclusive")) {
 		pp_cfg.mode = PP_MODE_INCLUSIVE;
 	} else {
-		bad("php_prometheus.mode", v, "leaf, self or inclusive", "leaf");
-		pp_cfg.mode = PP_MODE_LEAF;
+		bad("php_prometheus.mode", v, "leaf, self or inclusive", "self");
+		pp_cfg.mode = PP_MODE_SELF;
+	}
+}
+
+static void parse_functions(void)
+{
+	const char *v = ini("php_prometheus.functions");
+	if (!strcmp(v, "app")) {
+		pp_cfg.app_only = true;
+	} else if (!strcmp(v, "all")) {
+		pp_cfg.app_only = false;
+	} else {
+		bad("php_prometheus.functions", v, "app or all", "app");
+		pp_cfg.app_only = true;
 	}
 }
 
@@ -333,12 +349,13 @@ static void parse_config(void)
 	memset(&pp_cfg, 0, sizeof(pp_cfg));
 	pp_cfg.enable = ini_bool("php_prometheus.enable", true);
 	parse_mode();
+	parse_functions();
 	pp_cfg.sample_rate = ini_uint("php_prometheus.sample_rate", 1, 1000000, 1);
 	pp_cfg.max_functions = ini_uint("php_prometheus.max_functions", 64, 16384, 1024);
 	pp_cfg.max_stack = ini_uint("php_prometheus.max_stack", 64, 8192, 512);
 	pp_cfg.collect_cpu = ini_bool("php_prometheus.collect_cpu", false);
-	pp_cfg.collect_memory = ini_bool("php_prometheus.collect_memory", false);
-	pp_cfg.collect_sizes = ini_bool("php_prometheus.collect_sizes", false);
+	pp_cfg.collect_memory = ini_bool("php_prometheus.collect_memory", true);
+	pp_cfg.collect_sizes = ini_bool("php_prometheus.collect_sizes", true);
 	pp_cfg.duration_histogram = ini_bool("php_prometheus.duration_histogram", false);
 	pp_cfg.category_histogram = ini_bool("php_prometheus.category_histogram", false);
 	pp_cfg.buckets = pp_cfg.duration_histogram || pp_cfg.category_histogram;
@@ -348,7 +365,7 @@ static void parse_config(void)
 	parse_buckets();
 	parse_listen();
 	pp_names_config(ini("php_prometheus.include"), ini("php_prometheus.exclude"),
-		ini("php_prometheus.categories"));
+		ini("php_prometheus.exclude_paths"), ini("php_prometheus.categories"));
 	if (pp_cfg.listen && !(read_token() && resolve_user())) {
 		pp_cfg.listen = false;
 	}
@@ -442,6 +459,7 @@ static PHP_MINFO_FUNCTION(php_prometheus)
 	php_info_print_table_row(2, "php_prometheus", started ? "enabled" : "disabled");
 	php_info_print_table_row(2, "Version", PHP_PROMETHEUS_VERSION);
 	php_info_print_table_row(2, "Mode", modes[pp_cfg.mode]);
+	php_info_print_table_row(2, "Functions", pp_cfg.app_only ? "app" : "all");
 	php_info_print_table_row(2, "Function hook", PHP_VERSION_ID < 80200
 		? "Observer API (user) + zend_execute_internal (internal)" : "Observer API");
 	php_info_print_table_end();
