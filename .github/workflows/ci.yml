@@ -31,10 +31,13 @@ jobs:
           - {php: "8.4", ts: zts, libc: musl}
     steps:
       - uses: actions/checkout@v7
+      - name: Debian archive keys for PHP 7.0's retired Debian (stretch)
+        if: matrix.php == '7.0' && matrix.libc != 'musl'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq debian-archive-keyring
       - name: Build (-Werror) and run the tests without opcache, with opcache, with the tracing JIT
         env:
           IMAGE: php:${{ matrix.php }}-${{ matrix.ts == 'zts' && 'zts' || 'cli' }}${{ matrix.libc == 'musl' && '-alpine' || '' }}
-        run: docker run --rm -v "$PWD:/src" "$IMAGE" /src/.github/scripts/build.sh
+        run: docker run --rm -v "$PWD:/src" -v /usr/share/keyrings:/host-keyrings:ro "$IMAGE" /src/.github/scripts/build.sh
 
   sanitizers:
     name: AddressSanitizer and UndefinedBehaviorSanitizer
@@ -66,11 +69,14 @@ jobs:
         php: ["7.0", "7.4", "8.1", "8.4", "8.6"]
     steps:
       - uses: actions/checkout@v7
+      - name: Debian archive keys for PHP 7.0's retired Debian (stretch)
+        if: matrix.php == '7.0'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq debian-archive-keyring
       - name: Workers, reload, daemonize and stop under php-fpm
         run: |
-          docker run --rm -v "$PWD:/src" php:${{ matrix.php }}-fpm sh -euc '
-            apt-get update -qq >/dev/null && apt-get install -y -qq procps >/dev/null
-            /src/.github/scripts/build.sh --no-test
+          docker run --rm -v "$PWD:/src" -v /usr/share/keyrings:/host-keyrings:ro php:${{ matrix.php }}-fpm sh -euc '
+            /src/.github/scripts/build.sh --no-test   # repairs the package sources of retired Debian releases first
+            apt-get install -y -qq procps >/dev/null
             /src/tests/integration/fpm.sh /usr/local/sbin/php-fpm /src/modules/php_prometheus.so'
 
   swoole:

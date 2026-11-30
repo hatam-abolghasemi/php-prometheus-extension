@@ -70,12 +70,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.tag }}
+      - name: Debian archive keys for PHP 7.0's retired Debian (stretch)
+        if: matrix.php == '7.0' && matrix.libc != 'musl'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq debian-archive-keyring
       - name: Build and test in the official image
         env:
           IMAGE: php:${{ matrix.php }}-${{ matrix.ts == 'zts' && 'zts' || 'cli' }}${{ matrix.libc == 'musl' && '-alpine' || '' }}
           NAME: php_prometheus-${{ needs.prepare.outputs.version }}-php${{ matrix.php }}-${{ matrix.ts }}-${{ matrix.libc }}-${{ matrix.arch }}.so
         run: |
-          docker run --rm -v "$PWD:/src" "$IMAGE" /src/.github/scripts/build.sh
+          docker run --rm -v "$PWD:/src" -v /usr/share/keyrings:/host-keyrings:ro "$IMAGE" /src/.github/scripts/build.sh
           mkdir -p dist && cp modules/php_prometheus.so "dist/$NAME"
       - uses: actions/upload-artifact@v4
         with:

@@ -20,6 +20,13 @@ else
     for f in $(apt_lists); do sed -i '/security/d; /-updates/d' "$f"; done
     if ! apt_install; then
       echo "apt: retrying with archive.debian.org"
+      # stretch's own keys have expired; the archive is also signed with
+      # newer Debian keys, which CI mounts read-only at /host-keyrings from
+      # the runner's debian-archive-keyring package (Ubuntu, verified by apt)
+      for k in /host-keyrings/debian-archive-*.gpg; do
+        case "$k" in *removed-keys*|*'*'*) continue ;; esac
+        cp "$k" "/etc/apt/trusted.gpg.d/host-$(basename "$k")"
+      done
       for f in $(apt_lists); do
         sed -i 's|https\{0,1\}://deb\.debian\.org/|http://archive.debian.org/|g; s|https\{0,1\}://httpredir\.debian\.org/|http://archive.debian.org/|g' "$f"
       done
