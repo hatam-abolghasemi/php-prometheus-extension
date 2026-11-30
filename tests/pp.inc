@@ -40,11 +40,35 @@ function pp_scrape(int $port, string $path = '/metrics', array $headers = [], ?i
     return '';
 }
 
+/* metric{a="x",b="y"} -> [metric, [a => x, b => y]], labels as written (escaped) */
+function pp_parse(string $series): array
+{
+    $brace = strpos($series, '{');
+    if ($brace === false) {
+        return [$series, []];
+    }
+    preg_match_all('/(\w+)="((?:[^"\\\\]|\\\\.)*)"/', substr($series, $brace), $m, PREG_SET_ORDER);
+    $labels = [];
+    foreach ($m as $l) {
+        $labels[$l[1]] = $l[2];
+    }
+    return [substr($series, 0, $brace), $labels];
+}
+
+/* The value of the first series of that metric carrying at least those labels:
+ * pp_value($m, 'php_function_calls_total{name="f",status="ok"}') also finds
+ * php_function_calls_total{name="f",category="other",status="ok"}. */
 function pp_value(string $text, string $series): ?string
 {
+    [$metric, $want] = pp_parse($series);
     foreach (explode("\n", $text) as $line) {
-        if (strncmp($line, $series . ' ', strlen($series) + 1) === 0) {
-            return substr($line, strlen($series) + 1);
+        $sp = strrpos($line, ' ');
+        if ($sp === false || $line[0] === '#') {
+            continue;
+        }
+        [$lm, $have] = pp_parse(substr($line, 0, $sp));
+        if ($lm === $metric && array_intersect_assoc($want, $have) == $want && (count($want) || !count($have))) {
+            return substr($line, $sp + 1);
         }
     }
     return null;
