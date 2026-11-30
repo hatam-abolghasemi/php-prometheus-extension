@@ -111,8 +111,10 @@ static void pp_begin(zend_execute_data *ex)
 	/* a call starting means execution goes on: no bailout in progress */
 	PPG(bailing) = false;
 
-	if (UNEXPECTED(*pp_fork_flag == 0)) {
-		*pp_fork_flag = 1; /* first call in this process */
+	if (UNEXPECTED(*pp_fork_flag == 0)
+			&& __atomic_exchange_n(pp_fork_flag, 1, __ATOMIC_RELAXED) == 0) {
+		/* first call in this process; the exchange lets only one of the
+		 * threads that start at once (FrankenPHP worker mode) register it */
 		pp_shm_register_pid();
 	} else if (!pp_fork_flag_wipes && UNEXPECTED(++PPG(calls_since_pid_check) == 0x10000)) {
 		PPG(calls_since_pid_check) = 0;
