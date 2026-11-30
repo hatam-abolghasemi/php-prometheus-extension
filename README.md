@@ -1,4 +1,16 @@
+<div align="center">
+
 # php-prometheus-extension
+
+**Every function your PHP app calls, as Prometheus metrics. One `.so`, no code change.**
+
+[![CI](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hatam-abolghasemi/php-prometheus-extension)](https://github.com/hatam-abolghasemi/php-prometheus-extension/releases/latest)
+![PHP](https://img.shields.io/badge/php-8.1%20to%208.6-777BB4?logo=php&logoColor=white)
+![NTS and ZTS](https://img.shields.io/badge/NTS%20%26%20ZTS-supported-success)
+![License](https://img.shields.io/badge/license-Apache%202.0-blue)
+
+</div>
 
 A PHP extension that exposes metrics about every function your application
 calls, in Prometheus format, at `GET /metrics`. Load one `.so`; change nothing
@@ -263,6 +275,11 @@ NO_INTERACTION=1 make test
 tests/integration/fpm.sh /usr/sbin/php-fpm8.3 modules/php_prometheus.so
 bench/run.sh php modules/php_prometheus.so
 ```
+
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
