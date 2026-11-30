@@ -17,6 +17,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +58,24 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.zero_series",     "0",             PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
+/*
+ * Decimal digits only, saturating at ULONG_MAX. Not strtoul(): built against
+ * glibc 2.38 or newer, strtoul() links to __isoc23_strtoul@GLIBC_2.38, and the
+ * extension would no longer load on older systems (Ubuntu 22.04, Debian 12).
+ */
+static unsigned long parse_ulong(const char *s, char **end)
+{
+	unsigned long v = 0;
+	const char *p = s;
+	while (*p >= '0' && *p <= '9') {
+		unsigned long d = (unsigned long) (*p - '0');
+		v = v > (ULONG_MAX - d) / 10 ? ULONG_MAX : v * 10 + d;
+		p++;
+	}
+	*end = (char *) p;
+	return v;
+}
+
 static const char *ini(const char *name)
 {
 	const char *v = zend_ini_string_ex((char *) name, strlen(name), 0, NULL);
@@ -86,9 +105,8 @@ static uint32_t ini_uint(const char *name, uint32_t lo, uint32_t hi, uint32_t df
 {
 	const char *v = ini(name);
 	char *end;
-	errno = 0;
-	unsigned long n = strtoul(v, &end, 10);
-	if (!*v || *end || errno || n < lo || n > hi || *v == '-') {
+	unsigned long n = parse_ulong(v, &end);
+	if (!*v || *end || n < lo || n > hi) {
 		char want[64], d[16];
 		snprintf(want, sizeof(want), "an integer from %u to %u", lo, hi);
 		snprintf(d, sizeof(d), "%u", dflt);
@@ -201,13 +219,13 @@ static bool parse_listen_str(const char *v)
 	}
 
 	char *end;
-	unsigned long lo = strtoul(colon + 1, &end, 10), hi = lo;
+	unsigned long lo = parse_ulong(colon + 1, &end), hi = lo;
 	if (end == colon + 1) {
 		return false;
 	}
 	if (*end == '-') {
 		const char *h = end + 1;
-		hi = strtoul(h, &end, 10);
+		hi = parse_ulong(h, &end);
 		if (end == h) {
 			return false;
 		}
@@ -285,11 +303,11 @@ static bool resolve_user(void)
 	}
 	const char *v = ini("php_prometheus.user");
 	char *end;
-	unsigned long uid = strtoul(v, &end, 10);
+	unsigned long uid = parse_ulong(v, &end);
 	if (*v && end != v && (*end == '\0' || *end == ':')) {
 		unsigned long gid = uid;
 		if (*end == ':') {
-			gid = strtoul(end + 1, &end, 10);
+			gid = parse_ulong(end + 1, &end);
 		}
 		if (*end == '\0' && uid != 0) {
 			pp_cfg.uid = (uid_t) uid;
