@@ -2,7 +2,7 @@
 
 # php-prometheus-extension
 
-**Every function your PHP app calls, as Prometheus metrics. One `.so`, no code change.**
+**Your PHP code's functions, and the database, cache and HTTP calls they make, as Prometheus metrics. One `.so`, no code change.**
 
 [![CI](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hatam-abolghasemi/php-prometheus-extension)](https://github.com/hatam-abolghasemi/php-prometheus-extension/releases/latest)
@@ -12,30 +12,38 @@
 
 </div>
 
-A PHP extension that exposes metrics about every function your application
-calls, in Prometheus format, at `GET /metrics`. Load one `.so`; change nothing
-else. It works the same under php-fpm, Apache, CLI workers, Swoole,
-RoadRunner and FrankenPHP, whatever the framework.
+A PHP extension that exposes metrics about the functions your team wrote, and
+the PDO, Redis, curl and other calls they make, in Prometheus format, at
+`GET /metrics`. Metrics, not traces: every call adds into counters, nothing is
+kept per request. Load one `.so`; change nothing else. It works the same under
+php-fpm, Apache, CLI workers, Swoole, RoadRunner and FrankenPHP, whatever the
+framework.
 
 ```
-php_function_calls_total{name="PDOStatement::execute",status="ok"} 18234
-php_function_duration_seconds_total{name="curl_exec"} 412.83
+php_function_calls_total{name="App\\Service\\OrderService::place",status="ok"} 18234
+php_function_duration_seconds_total{name="App\\Service\\OrderService::place"} 412.83
 php_function_duration_seconds{name="PDOStatement::execute"} 0.0031
 php_category_duration_seconds_total{category="db"} 1204.5
 ```
 
+- **Your code, not the framework's**: by default only functions defined
+  outside `vendor/`, plus PHP's database, cache, HTTP, network, file and other
+  I/O calls. Library code and small built-ins (`str_*`, `array_*`, …) are not
+  observed at all; their time counts in your function that called them.
+  `php_prometheus.functions = all` observes everything.
 - **Per function**: calls by outcome (`ok`, `exception`, `abort`), total time,
-  and the last call's duration as a gauge that disappears once the function
-  goes quiet; optionally a histogram, CPU time, memory peak and retained
-  memory, and argument and return sizes.
+  the last call's duration as a gauge that disappears once the function goes
+  quiet, memory peak and retained memory, and argument and return sizes;
+  optionally a histogram and CPU time.
 - **Only what's happening**: no series of zeros. An `exception` series appears
   with the first exception, a category with its first call, a gauge only
-  while its function is being called. About 3 series per active function.
+  while its function is being called. About 7 series per active function.
 - **Per category**: `db`, `cache`, `http`, `fs`, `json`, `regex` and more,
   from PHP's own extension APIs; add your own without recompiling.
 - **Runtime**: errors by level, garbage collection, autoloading.
-- **Small**: about 75 ns added per observed call, or 24 ns with
-  `sample_rate=10` (see [bench/](bench/README.md)); no allocation, lock or
+- **Small**: about 100 ns added per observed call, and far fewer calls are
+  observed than before: on a request-shaped workload the added time is about
+  a third of 0.0.4's (see [bench/](bench/README.md)); no allocation, lock or
   syscall on the hot path; 528 KiB of shared memory at default settings.
 - **Never in the way**: metrics are served by a separate process that only
   reads shared memory, so a scrape can't slow a request, and PHP never waits
@@ -44,17 +52,68 @@ php_category_duration_seconds_total{category="db"} 1204.5
 How it works, and why: [docs/design.md](docs/design.md). Why C:
 [docs/decisions/0001-language.md](docs/decisions/0001-language.md).
 
-## Requirements
+## Quick start
 
-PHP 8.1 to 8.6, NTS or ZTS, on Linux (x86_64 or aarch64) with glibc 2.17 or
-newer (any current distribution, back to CentOS 7) or musl (Alpine). macOS
-builds for development.
+On a server or VM, install the build that matches your PHP (version, NTS/ZTS,
+glibc/musl, CPU) from the latest release and enable it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hatam-abolghasemi/php-prometheus-extension/main/install.sh | sudo sh
+```
+
+Restart PHP so it loads the extension (the service name depends on your
+distribution and PHP version):
+
+```bash
+sudo systemctl restart php8.3-fpm
+```
+
+Look at the metrics:
+
+```bash
+curl -s 127.0.0.1:9970/metrics | grep -E '^php_(function|category)_calls_total' | head
+```
+
+In a container image built on an official `php` image, add to the Dockerfile:
+
+```dockerfile
+RUN curl -fsSL https://raw.githubusercontent.com/hatam-abolghasemi/php-prometheus-extension/main/install.sh | sh \
+ && printf 'php_prometheus.listen = 0.0.0.0:9970\n' > "$PHP_INI_DIR/conf.d/zz-php_prometheus.ini"
+EXPOSE 9970
+```
+
+Then point Prometheus at port `9970` and import the
+[Grafana dashboard](#grafana-dashboard). On Symfony or Laravel, add the
+framework's generated code to `exclude_paths` ([below](#what-is-tracked)).
+The defaults are meant to be kept; [Settings](#settings) has the rest.
+
+`install.sh` takes `VERSION=0.0.5` for a given release, `PHP=/usr/bin/php8.2`
+for another PHP on the same machine, and `ENABLE=0` to copy the `.so` without
+writing an ini file.
+
+## Compatibility
+
+| | Supported | Tested in CI | Notes |
+|---|---|---|---|
+| PHP | 8.1, 8.2, 8.3, 8.4, 8.5, 8.6 | all | a function that is not observed still costs a few ns per call: about 7 ns on 8.2+ (the engine's own observer check), 11 ns for built-ins on 8.1 (observed through `zend_execute_internal`) |
+| Thread safety | NTS and ZTS | both | |
+| OS and libc | Linux with glibc 2.17 or newer (back to CentOS 7), or musl (Alpine) | both | macOS builds for development |
+| CPU | x86_64, aarch64 | both | |
+| Opcache and JIT | yes | without opcache, with opcache, with the tracing JIT | `zend_execute_ex` is never replaced |
+| php-fpm | yes | workers, reload, daemonize, stop | |
+| FrankenPHP | classic and worker mode | both | |
+| Swoole | yes | coroutines and worker processes | needs `swoole.enable_fiber_mock = On` ([below](#swoole)) |
+| RoadRunner and other one-process-per-worker runtimes | yes | no | give `listen` a port range ([below](#roadrunner-and-other-one-process-per-worker-runtimes)) |
+| Apache `mod_php`, CLI workers | yes | CLI only | |
+| Frameworks | any: nothing is framework-specific | plain PHP | recipes for Symfony and Laravel under [What is tracked](#what-is-tracked) |
+| Other Observer API extensions (Xdebug, OpenTelemetry, Tideways, New Relic, Datadog) | side by side, any load order | no | |
 
 ## Install
 
 Prebuilt `.so` files for every PHP minor × NTS/ZTS × glibc/musl × amd64/arm64
-are attached to each [release](https://github.com/hatam-abolghasemi/php-prometheus-extension/releases).
-Copy the one matching `php -v` into `php-config --extension-dir`, then:
+are attached to each [release](https://github.com/hatam-abolghasemi/php-prometheus-extension/releases),
+with `SHA256SUMS`; [`install.sh`](install.sh) picks the right one. By hand,
+copy the one matching `php -v` into `php-config --extension-dir`, then:
 
 ```ini
 ; /etc/php/8.3/mods-available/php_prometheus.ini (or conf.d/)
@@ -67,7 +126,7 @@ From source:
 phpize && ./configure --enable-php-prometheus && make && make test && sudo make install
 ```
 
-In a container, see [Dockerfile.example](Dockerfile.example).
+In a container, see also [Dockerfile.example](Dockerfile.example).
 
 Check it is on:
 
@@ -83,10 +142,12 @@ logs a startup warning naming the setting, and the default is used.
 
 | Setting | Default | |
 |---|---|---|
-| `php_prometheus.enable` | `1` | `0`: no hook is registered at all, zero cost |
+| `php_prometheus.enable` | `1` | `0`: the extension is off: no hook is registered at all, zero cost |
 | `php_prometheus.listen` | `127.0.0.1:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
-| `php_prometheus.mode` | `leaf` | `leaf`, `self` or `inclusive` (below) |
-| `php_prometheus.include` | empty | comma-separated globs; only matching functions get their own series, the rest go to `name="other"` |
+| `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |
+| `php_prometheus.functions` | `app` | `app`: your own functions and categorized built-ins; `all`: every function ([below](#what-is-tracked)) |
+| `php_prometheus.exclude_paths` | `*/vendor/*` | comma-separated globs on the file a function is defined in; with `functions = app`, functions from matching files are not observed |
+| `php_prometheus.include` | empty | comma-separated globs; only matching functions get their own series, the rest go to `name="other"`; a match is observed even outside the app's code |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,...` | comma-separated globs; matching functions are not observed at all |
 | `php_prometheus.sample_rate` | `1` | time 1 call in N; every call is still counted |
 | `php_prometheus.max_functions` | `1024` | functions with their own series (64 to 16384) |
@@ -95,28 +156,66 @@ logs a startup warning naming the setting, and the default is used.
 | `php_prometheus.auth_token_file` | empty | file holding a bearer token required on `/metrics` |
 | `php_prometheus.user` | `nobody` | user the listener switches to when PHP starts as root |
 | `php_prometheus.collect_cpu` | `0` | thread CPU time per call (a syscall twice per sampled call) |
-| `php_prometheus.collect_memory` | `0` | memory peak and retained per call |
-| `php_prometheus.collect_sizes` | `0` | argument and return value sizes per call |
-| `php_prometheus.categories` | empty | extra categories: `queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\*` |
+| `php_prometheus.collect_memory` | `1` | memory peak and retained per call |
+| `php_prometheus.collect_sizes` | `1` | argument and return value sizes per call |
+| `php_prometheus.categories` | empty | extra categories: `queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\*`; a match is observed even outside the app's code |
 | `php_prometheus.last_duration` | `1` | the last-value gauge `php_function_duration_seconds` |
 | `php_prometheus.gauge_expiry` | `15` | seconds without a call after which a function's gauge is left out of scrapes; set it to your scrape interval; `0`: never |
 | `php_prometheus.duration_histogram` | `0` | `php_function_duration_seconds_histogram`, for percentiles: 17 series per function |
 | `php_prometheus.category_histogram` | `0` | `php_category_duration_seconds_histogram` |
 | `php_prometheus.zero_series` | `0` | `1`: also write series whose value is 0 (every status, category and error level) |
 
-Globs use `*` and `?`, case-insensitive, and match the metric's `name`:
-`json_decode`, `App\Repo::find`, `{closure}@/srv/app/src/Kernel.php:42`.
+Globs use `*` and `?`, case-insensitive. `include`, `exclude` and
+`categories` match the metric's `name`: `json_decode`, `App\Repo::find`,
+`{closure}@/srv/app/src/Kernel.php:42`; `exclude_paths` matches the full path
+of the file a function is defined in.
 
 The listener binds to `127.0.0.1` by default. To let Prometheus scrape a pod
 or container, set `php_prometheus.listen = 0.0.0.0:9970`, and consider
 `auth_token_file`.
 
+### What is tracked
+
+With the default `functions = app`, a function is observed when it is:
+
+- **yours**: a PHP function, method or closure defined in a file that doesn't
+  match `exclude_paths` (default `*/vendor/*`, where Composer installs
+  libraries and frameworks);
+- **a built-in with a category**: `db` (PDO, mysqli, pgsql, MongoDB, …),
+  `cache` (Redis, Memcached, APCu), `http` (curl), `net`, `fs`, `regex`,
+  `json`, `serialize`, `crypto`, `compress`, `sleep` and `proc` (`exec`,
+  `proc_open`, …), Swoole's coroutine clients included;
+- or named by `include` or a `categories` rule, wherever it is defined.
+
+Everything else, library code and small built-ins like `str_replace`,
+`array_map` or `dirname`, is not observed at all: no handler runs for it, it
+gets no series, and its time counts in the time of your function that called
+it. `functions = all` observes every function, as 0.0.4 did.
+
+Frameworks keep generated code outside `vendor/`. Add it to `exclude_paths`:
+
+```ini
+; Symfony: the compiled container and proxies
+php_prometheus.exclude_paths = */vendor/*,*/var/cache/*
+```
+
+```ini
+; Laravel: compiled views and cached bootstrap files
+php_prometheus.exclude_paths = */vendor/*,*/storage/framework/*,*/bootstrap/cache/*
+```
+
+To see one library anyway, give it a category:
+
+```ini
+php_prometheus.categories = orm:Doctrine\ORM\*
+```
+
 ### Modes
 
 | Mode | Records | Answers |
 |---|---|---|
+| `self` (default) | every call; duration minus its observed children | which of your own functions to blame: its own code and the library code it calls, without the database, cache and HTTP calls it makes |
 | `leaf` | calls during which no other observed function was called | where time is actually spent: `PDOStatement::execute`, `curl_exec`, `json_decode` |
-| `self` | every call; duration minus its observed children | which of your own functions to blame |
 | `inclusive` | every call, full duration | how long a whole operation takes; full error rates |
 
 ### Short-lived CLI commands
@@ -157,10 +256,10 @@ port, and Prometheus scrapes the range.
 | `php_function_duration_seconds` | gauge, last value | `name` | `last_duration`; expires after `gauge_expiry` |
 | `php_function_duration_seconds_histogram` | histogram | `name` | `duration_histogram` |
 | `php_function_cpu_seconds_total` | counter | `name` | `collect_cpu` |
-| `php_function_memory_peak_bytes_total` | counter | `name` | `collect_memory` |
-| `php_function_memory_retained_bytes_total` | counter | `name` | `collect_memory` |
-| `php_function_input_bytes_total` | counter | `name` | `collect_sizes` |
-| `php_function_output_bytes_total` | counter | `name` | `collect_sizes` |
+| `php_function_memory_peak_bytes_total` | counter | `name` | on (`collect_memory`) |
+| `php_function_memory_retained_bytes_total` | counter | `name` | on (`collect_memory`) |
+| `php_function_input_bytes_total` | counter | `name` | on (`collect_sizes`) |
+| `php_function_output_bytes_total` | counter | `name` | on (`collect_sizes`) |
 | `php_category_calls_total` | counter | `category` | on |
 | `php_category_duration_seconds_total` | counter | `category` | on |
 | `php_category_duration_seconds_histogram` | histogram | `category` | `category_histogram` |
@@ -181,8 +280,9 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   it is above 0.
 - The only per-function label is the function's name. Argument values never
   become labels.
-- Memory peak is the highest PHP heap usage seen at function boundaries during
-  the call, minus usage at its start. Retained is usage at the end minus at
+- Memory peak is the highest PHP heap usage seen at observed function
+  boundaries during the call, minus usage at its start: a lower bound, closer
+  the more calls are observed. Retained is usage at the end minus at
   the start. Both count PHP-managed memory only. Divide by calls for averages.
 - Sizes are shallow: string length, array element count, other types 0.
 - `php_errors_total` counts errors raised, before `error_reporting`, `@` and
@@ -190,13 +290,16 @@ Each metric's `# HELP` line says exactly what it counts. In short:
 
 ### Cardinality
 
-At default settings an active function has about 3 series: its `ok` calls,
-its total time and its gauge (an idle one, 2). Each outcome that happened adds
-one. With 1024 functions that is about 3,000 series; with `zero_series` and
-both histograms on it is 21 per function. In a 200-function test scrape the
-defaults wrote 632 series (37 KiB) where all of that on wrote 4,803 (326 KiB). Start with the defaults, watch `php_prometheus_functions_tracked`
-and `php_prometheus_overflow_calls_total`, then set `include` to the namespaces
-you own if `other` grows.
+At default settings an active function has about 7 series: its `ok` calls,
+its total time, its gauge (gone once it is idle), and memory peak, retained
+memory, input and output sizes. Each outcome that happened adds one. Since
+only your functions and categorized built-ins are observed, there are far
+fewer functions than with `functions = all`, where most of a framework
+application's functions are the framework's and PHP's own. With `zero_series`,
+both histograms and every collector on it is 27 per function. Start with the
+defaults, watch `php_prometheus_functions_tracked` and
+`php_prometheus_overflow_calls_total`, then set `include` to the namespaces you
+own if `other` grows.
 
 ## PromQL starters
 
@@ -260,9 +363,10 @@ Resources and Runtime. Import it under Dashboards → New → Import.
 
 It filters by `k8s_source_cluster`, `namespace` and `pod`, the labels a
 Kubernetes scrape usually adds. Where your scrapes carry no cluster label, the
-Cluster filter stays empty and every panel still works. Panels for opt-in
-settings (`duration_histogram`, `category_histogram`, `collect_cpu`,
-`collect_memory`, `collect_sizes`) say which setting they need when it is off.
+Cluster filter stays empty and every panel still works. Panels for settings
+that are off (`duration_histogram`, `category_histogram`, `collect_cpu`, and
+`collect_memory` or `collect_sizes` if you turn them off) say which setting
+they need.
 Per-call averages assume `sample_rate = 1`.
 
 ## Limits worth knowing
@@ -278,6 +382,9 @@ Per-call averages assume `sample_rate = 1`.
   restart); `rate()` handles that.
 - Opcache removes calls to trivial functions at compile time; those calls
   never happen, so they are not counted.
+- With `functions = app`, a function excluded by path is not observed even
+  when it calls your code back: your callback is observed, the library
+  function around it is not.
 - With `sample_rate` above 1, the average is `duration_seconds_total` divided
   by `calls_total / sample_rate`.
 
@@ -288,6 +395,7 @@ phpize && ./configure --enable-php-prometheus && make CFLAGS="-O2 -Wall -Wextra 
 NO_INTERACTION=1 make test
 tests/integration/fpm.sh /usr/sbin/php-fpm8.3 modules/php_prometheus.so
 bench/run.sh php modules/php_prometheus.so
+bench/app.sh php modules/php_prometheus.so
 ```
 
 ## Contributing
