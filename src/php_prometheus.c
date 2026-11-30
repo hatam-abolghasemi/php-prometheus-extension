@@ -467,7 +467,9 @@ static PHP_MINFO_FUNCTION(php_prometheus)
 	php_info_print_table_row(2, "Version", PHP_PROMETHEUS_VERSION);
 	php_info_print_table_row(2, "Mode", modes[pp_cfg.mode]);
 	php_info_print_table_row(2, "Functions", pp_cfg.app_only ? "app" : "all");
-	php_info_print_table_row(2, "Function hook", PHP_VERSION_ID < 80200
+	php_info_print_table_row(2, "Function hook", PHP_VERSION_ID < 80000
+		? "zend_execute_ex (user) + zend_execute_internal (internal)"
+		: PHP_VERSION_ID < 80200
 		? "Observer API (user) + zend_execute_internal (internal)" : "Observer API");
 	php_info_print_table_end();
 	DISPLAY_INI_ENTRIES();

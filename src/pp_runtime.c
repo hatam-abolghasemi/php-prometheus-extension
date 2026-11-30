@@ -1,20 +1,30 @@
 /*
  * Runtime counters: errors, garbage collection, autoloading.
  *
- * Each hook is an engine function pointer or observer that exists in PHP 8.1
- * through 8.4. Pointers are chained: the previous value is saved and called,
- * so other extensions wrapping the same pointer keep working in any load order.
+ * Each hook is an engine function pointer or observer. Pointers are chained:
+ * the previous value is saved and called, so other extensions wrapping the
+ * same pointer keep working in any load order. PHP 7.4 has neither the error
+ * observer nor zend_autoload: errors go through zend_error_cb, autoloading
+ * through the handler of spl_autoload_call, which spl_autoload_register()
+ * makes the engine's autoloader.
  */
 #include "pp.h"
 
 #include <time.h>
 
+#if PHP_VERSION_ID >= 80000
 #include "zend_observer.h"
+#endif
 #include "zend_gc.h"
 #include "zend_execute.h"
 
 static int (*prev_gc)(void);
+#if PHP_VERSION_ID >= 80000
 static zend_class_entry *(*prev_autoload)(zend_string *name, zend_string *lc_name);
+#else
+static zif_handler prev_autoload_call;
+static void (*prev_error_cb)(int type, const char *file, const uint32_t line, const char *format, va_list args);
+#endif
 
 static uint64_t now_ns(void)
 {
@@ -28,11 +38,8 @@ static uint64_t now_ns(void)
  * handlers apply (zend_error_impl), so this counts errors raised, including
  * suppressed ones and ones a framework turns into exceptions.
  */
-static void pp_error_cb(int type, zend_string *file, uint32_t line, zend_string *msg)
+static void count_error(int type)
 {
-	(void) file;
-	(void) line;
-	(void) msg;
 	int t = type & E_ALL;
 	if (t == 0 || !pp_hdr) { /* observers can't be removed: errors after MSHUTDOWN land here */
 		return;
@@ -48,6 +55,32 @@ static void pp_error_cb(int type, zend_string *file, uint32_t line, zend_string 
 	}
 }
 
+#if PHP_VERSION_ID >= 80000
+static void pp_error_cb(int type, zend_string *file, uint32_t line, zend_string *msg)
+{
+	(void) file;
+	(void) line;
+	(void) msg;
+	count_error(type);
+}
+#else
+/*
+ * 7.4: called for errors that reach PHP's own handler: all fatal ones, and
+ * others unless a user error handler took them (it runs first and, when it
+ * returns anything but false, the engine stops there). A fatal error bails
+ * out right after this, past the call wrappers, so the open calls are ended
+ * here, as abort, before passing it on.
+ */
+static void pp_error_cb74(int type, const char *file, const uint32_t line, const char *format, va_list args)
+{
+	count_error(type);
+	if (pp_hdr && PPG(bailing) && PPG(cache)) {
+		pp_abort_all();
+	}
+	prev_error_cb(type, file, line, format, args);
+}
+#endif
+
 /* Automatic collection calls the same pointer: gc_adjust_threshold(gc_collect_cycles()) */
 static int pp_gc(void)
 {
@@ -62,6 +95,7 @@ static int pp_gc(void)
 	return collected;
 }
 
+#if PHP_VERSION_ID >= 80000
 static zend_class_entry *pp_autoload(zend_string *name, zend_string *lc_name)
 {
 	uint64_t t0 = now_ns();
@@ -70,19 +104,49 @@ static zend_class_entry *pp_autoload(zend_string *name, zend_string *lc_name)
 	pp_add(&pp_hdr->autoload_ns, now_ns() - t0);
 	return ce;
 }
+#else
+static ZEND_NAMED_FUNCTION(pp_autoload_call)
+{
+	uint64_t t0 = now_ns();
+	prev_autoload_call(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+	pp_add(&pp_hdr->autoload_calls, 1);
+	pp_add(&pp_hdr->autoload_ns, now_ns() - t0);
+}
+
+static zend_internal_function *autoload_call_fn(void)
+{
+	zend_function *f = zend_hash_str_find_ptr(CG(function_table), "spl_autoload_call",
+		sizeof("spl_autoload_call") - 1);
+	return f && f->type == ZEND_INTERNAL_FUNCTION ? &f->internal_function : NULL;
+}
+#endif
 
 void pp_runtime_register(void)
 {
+#if PHP_VERSION_ID >= 80000
 	zend_observer_error_register(pp_error_cb);
+#else
+	prev_error_cb = zend_error_cb;
+	zend_error_cb = pp_error_cb74;
+#endif
 
 	prev_gc = gc_collect_cycles;
 	gc_collect_cycles = pp_gc;
 
+#if PHP_VERSION_ID >= 80000
 	/* set by SPL's MINIT; the module depends on spl, so SPL ran first */
 	if (zend_autoload) {
 		prev_autoload = zend_autoload;
 		zend_autoload = pp_autoload;
 	}
+#else
+	/* registered by SPL's MINIT, which ran first: the module depends on spl */
+	zend_internal_function *f = autoload_call_fn();
+	if (f) {
+		prev_autoload_call = f->handler;
+		f->handler = pp_autoload_call;
+	}
+#endif
 }
 
 void pp_runtime_unregister(void)
@@ -90,7 +154,17 @@ void pp_runtime_unregister(void)
 	if (gc_collect_cycles == pp_gc) {
 		gc_collect_cycles = prev_gc;
 	}
+#if PHP_VERSION_ID >= 80000
 	if (zend_autoload == pp_autoload) {
 		zend_autoload = prev_autoload;
 	}
+#else
+	if (zend_error_cb == pp_error_cb74) {
+		zend_error_cb = prev_error_cb;
+	}
+	zend_internal_function *f = autoload_call_fn();
+	if (f && f->handler == pp_autoload_call) {
+		f->handler = prev_autoload_call;
+	}
+#endif
 }

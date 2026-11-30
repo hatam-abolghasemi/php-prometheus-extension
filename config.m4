@@ -4,13 +4,15 @@ PHP_ARG_ENABLE([php_prometheus],
   [no])
 
 if test "$PHP_PHP_PROMETHEUS" != "no"; then
-  AC_MSG_CHECKING([for PHP 8.1 or newer])
+  AC_MSG_CHECKING([for PHP 7.4, or 8.1 or newer])
   pp_vernum="$PHP_VERSION_ID"
   if test -z "$pp_vernum" && test -n "$PHP_CONFIG"; then
     pp_vernum=`$PHP_CONFIG --vernum 2>/dev/null`
   fi
-  if test -z "$pp_vernum" || test "$pp_vernum" -lt 80100; then
-    AC_MSG_ERROR([php-prometheus-extension needs PHP 8.1 or newer])
+  dnl 7.4 uses zend_execute_ex (src/pp_hooks.c); 8.0 is not supported
+  if test -z "$pp_vernum" || test "$pp_vernum" -lt 70400 || \
+     { test "$pp_vernum" -ge 70500 && test "$pp_vernum" -lt 80100; }; then
+    AC_MSG_ERROR([php-prometheus-extension needs PHP 7.4, or 8.1 or newer])
   fi
   AC_MSG_RESULT([yes])
 

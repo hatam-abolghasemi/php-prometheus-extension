@@ -5,6 +5,12 @@
  * PHP 8.1:  the Observer API sees user functions only (it asserts on internal
  *           ones), so internal functions go through a zend_execute_internal
  *           wrapper. One hook per function type: nothing is counted twice.
+ * PHP 7.4:  no Observer API: user functions go through a zend_execute_ex
+ *           wrapper, internal ones through the same zend_execute_internal
+ *           wrapper as 8.1. A fatal error or exit() unwinds with a longjmp
+ *           that skips the wrappers' ends, so calls still open are ended as
+ *           "abort" just before (pp_abort_all, from the error callback and a
+ *           ZEND_EXIT opcode handler).
  *
  * Per call: no allocation, no lock, no syscall besides vDSO clock reads.
  */
@@ -12,7 +18,9 @@
 
 #include <time.h>
 
+#if PHP_VERSION_ID >= 80000
 #include "zend_observer.h"
+#endif
 #include "zend_exceptions.h"
 
 static zend_always_inline uint64_t now_ns(void)
@@ -98,8 +106,12 @@ static zend_always_inline uint8_t outcome(void)
 {
 	zend_object *exc = EG(exception);
 	if (exc) {
+#if PHP_VERSION_ID >= 80000
 		/* exit() unwinds as an internal exception since PHP 8.0 */
 		return zend_is_unwind_exit(exc) ? PP_ABORT : PP_EXCEPTION;
+#else
+		return PPG(bailing) ? PP_ABORT : PP_EXCEPTION;
+#endif
 	}
 	/* set by the error observer on fatal errors and timeouts; the bailout then
 	 * ends open frames through zend_observer_fcall_end_all() */
@@ -131,6 +143,7 @@ static void pp_begin(zend_execute_data *ex)
 	bool timed;
 
 	f->ex = ex;
+	f->func = ex->func;
 	f->parent = parent;
 	f->flags = 0;
 	f->child_ns = 0;
@@ -198,7 +211,8 @@ static zend_always_inline pp_slot *slot_of(pp_centry *e, const zend_function *f)
 	return &pp_slots[e->slot];
 }
 
-static void pp_end(zend_execute_data *ex, zval *retval)
+/* matched by the frame pointer only: on 7.4 the frame is gone, func is from begin */
+static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zval *retval)
 {
 	uint64_t end = 0;
 	pp_frame *fr = PPG(frames);
@@ -216,13 +230,13 @@ static void pp_end(zend_execute_data *ex, zval *retval)
 	}
 
 	uint8_t status = outcome();
-	pp_centry *e = pp_resolve(ex->func);
+	pp_centry *e = pp_resolve(func);
 	pp_slot *s;
 
 	if (UNEXPECTED(i < 0)) {
 		/* the stack was full at begin: count it, but no time and no leaf test */
 		if (pp_cfg.mode != PP_MODE_LEAF) {
-			pp_add(&slot_of(e, ex->func)->calls[status], 1);
+			pp_add(&slot_of(e, func)->calls[status], 1);
 		}
 		pp_add(&pp_hdr->untimed_calls, 1);
 		return;
@@ -255,7 +269,7 @@ static void pp_end(zend_execute_data *ex, zval *retval)
 	}
 
 	if (!(pp_cfg.mode == PP_MODE_LEAF && (f->flags & PP_FR_HAD_CHILD))) {
-		s = slot_of(e, ex->func);
+		s = slot_of(e, func);
 		pp_add(&s->calls[status], 1);
 		if (f->flags & PP_FR_TIMED) {
 			if (pp_cfg.mode == PP_MODE_SELF) {
@@ -290,6 +304,25 @@ static void pp_end(zend_execute_data *ex, zval *retval)
 	}
 }
 
+static void pp_end(zend_execute_data *ex, zval *retval)
+{
+	pp_end_fn(ex, ex->func, retval);
+}
+
+void pp_abort_all(void)
+{
+	PPG(bailing) = true; /* outcome(): abort */
+	while (PPG(frames) && PPG(depth) > 0) {
+		pp_frame *top = &PPG(frames)[PPG(depth) - 1];
+		if (top->flags & PP_FR_DEAD) {
+			PPG(depth)--;
+			continue;
+		}
+		pp_end_fn(top->ex, top->func, NULL); /* pops it */
+	}
+}
+
+#if PHP_VERSION_ID >= 80000
 /* Called once per function per request (the engine clears the install state
  * at every request start); the answer itself comes from the process cache. */
 static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
@@ -305,6 +338,45 @@ static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
 	}
 	return (zend_observer_fcall_handlers){pp_begin, pp_end};
 }
+#else
+static void (*prev_execute_ex)(zend_execute_data *ex);
+static user_opcode_handler_t prev_exit_handler;
+
+/*
+ * Every user function call (and each generator resume) when zend_execute_ex is
+ * replaced: the compiler then emits ZEND_DO_FCALL, which calls through it,
+ * instead of ZEND_DO_UCALL, which would enter the function in the same VM
+ * loop. A file's top-level code comes here too, without a function name.
+ */
+static void pp_execute_ex(zend_execute_data *ex)
+{
+	const zend_function *f = ex->func;
+	/* a generator function's own call only creates the Generator: its body
+	 * runs in the resumes, whose frames carry ZEND_CALL_GENERATOR (as on 8.x,
+	 * each resume is one observation) */
+	if (!f->common.function_name || !PPG(cache)
+			|| ((f->common.fn_flags & ZEND_ACC_GENERATOR) && !(ZEND_CALL_INFO(ex) & ZEND_CALL_GENERATOR))
+			|| (pp_resolve(f)->flags & PP_CE_EXCLUDED)) {
+		prev_execute_ex(ex);
+		return;
+	}
+	/* the caller's slot, still valid after the return; NULL when the caller
+	 * doesn't use the result, so output sizes count used results only */
+	zval *rv = ex->return_value;
+	pp_begin(ex);
+	prev_execute_ex(ex);         /* frees ex on return */
+	pp_end_fn(ex, f, rv);
+}
+
+/* exit() bails out without an exception on 7.4: end the open calls first */
+static int pp_exit_handler(zend_execute_data *ex)
+{
+	if (PPG(cache)) {
+		pp_abort_all();
+	}
+	return prev_exit_handler ? prev_exit_handler(ex) : ZEND_USER_OPCODE_DISPATCH;
+}
+#endif
 
 #if PHP_VERSION_ID < 80200
 static void (*prev_execute_internal)(zend_execute_data *ex, zval *rv);
@@ -335,8 +407,15 @@ passthrough:
 
 void pp_hooks_register(void)
 {
+#if PHP_VERSION_ID >= 80000
 	/* must run in MINIT: observers are fixed at zend_observer_post_startup */
 	zend_observer_fcall_register(pp_observer_init);
+#else
+	prev_execute_ex = zend_execute_ex;
+	zend_execute_ex = pp_execute_ex;
+	prev_exit_handler = zend_get_user_opcode_handler(ZEND_EXIT);
+	zend_set_user_opcode_handler(ZEND_EXIT, pp_exit_handler);
+#endif
 #if PHP_VERSION_ID < 80200
 	prev_execute_internal = zend_execute_internal;
 	zend_execute_internal = pp_execute_internal;
@@ -345,6 +424,14 @@ void pp_hooks_register(void)
 
 void pp_hooks_unregister(void)
 {
+#if PHP_VERSION_ID < 80000
+	if (zend_execute_ex == pp_execute_ex) {
+		zend_execute_ex = prev_execute_ex;
+	}
+	if (zend_get_user_opcode_handler(ZEND_EXIT) == pp_exit_handler) {
+		zend_set_user_opcode_handler(ZEND_EXIT, prev_exit_handler);
+	}
+#endif
 #if PHP_VERSION_ID < 80200
 	if (zend_execute_internal == pp_execute_internal) {
 		zend_execute_internal = prev_execute_internal;

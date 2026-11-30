@@ -189,6 +189,7 @@ extern pp_config pp_cfg;
  * coroutines (Fibers, Swoole, ...) never mix their calls up. */
 typedef struct {
 	const zend_execute_data *ex;
+	const zend_function *func; /* ex->func at begin: on 7.4 ex is freed by the time the call returns */
 	uint64_t start_ns;
 	uint64_t child_ns;
 	uint64_t cpu0;
@@ -265,6 +266,7 @@ static zend_always_inline pp_centry *pp_resolve(const zend_function *f)
 
 void pp_hooks_register(void);
 void pp_hooks_unregister(void);
+void pp_abort_all(void);  /* end every open call as abort: before a fatal error or exit() unwinds (7.4) */
 int  pp_thread_alloc(void);
 void pp_thread_free(void);
 
