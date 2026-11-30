@@ -7,7 +7,13 @@ cd /src
 if command -v apk >/dev/null; then
   apk add --no-cache $PHPIZE_DEPS linux-headers >/dev/null
 else
-  apt-get update -qq >/dev/null && apt-get install -y -qq $PHPIZE_DEPS >/dev/null
+  # PHP 7.4 images are Debian bullseye: once its mirrors move to the archive,
+  # apt-get update fails there; fall back to archive.debian.org
+  if ! apt-get update -qq >/dev/null 2>&1; then
+    sed -i 's|deb.debian.org|archive.debian.org|g; /security.debian.org/d; /-updates/d' /etc/apt/sources.list
+    apt-get -o Acquire::Check-Valid-Until=false update -qq >/dev/null
+  fi
+  apt-get install -y -qq $PHPIZE_DEPS >/dev/null
 fi
 docker-php-ext-install -j"$(nproc)" pcntl >/dev/null 2>&1   # for the multi-process test
 phpize >/dev/null
@@ -22,10 +28,16 @@ if [ -n "$newest" ] && [ "$newest" -gt 17 ]; then
   exit 1
 fi
 [ "${1:-}" = "--no-test" ] && exit 0
-# opcache is a shared zend_extension up to PHP 8.4, always built in from 8.5
+# opcache is a shared zend_extension up to PHP 8.4, always built in from 8.5;
+# where the image doesn't ship it built (PHP 7.4), build it first
 OPC=""
-php -n -r 'exit(extension_loaded("Zend OPcache") ? 0 : 1);' \
-  || OPC="-d zend_extension=$(php -r 'echo ini_get("extension_dir");')/opcache.so"
+if ! php -n -r 'exit(extension_loaded("Zend OPcache") ? 0 : 1);'; then
+  so="$(php -r 'echo ini_get("extension_dir");')/opcache.so"
+  # built, but not enabled for every run: the runs below load it themselves
+  [ -f "$so" ] || { docker-php-ext-install opcache >/dev/null 2>&1 \
+    && rm -f "$PHP_INI_DIR/conf.d/docker-php-ext-opcache.ini"; } || true
+  OPC="-d zend_extension=$so"
+fi
 for args in "" "$OPC -d opcache.enable_cli=1" \
             "$OPC -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M"; do
   echo "== make test ${args:-without opcache}"
