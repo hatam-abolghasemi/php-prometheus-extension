@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 0.0.1. Target: PHP 8.1 to 8.6, NTS and ZTS, Linux x86_64 and aarch64.
+Status: describes 0.0.2. Target: PHP 8.1 to 8.6, NTS and ZTS, Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
 what it does and does not promise. Every engine interaction named here was
@@ -279,8 +279,8 @@ Slot, 512 bytes = 8 cache lines, laid out so one call touches the fewest lines:
 
 ```
 line 0  hot   calls[ok, exception, abort], sum_ns, last_ns, cpu_ns, mem_peak, mem_retained
-line 1-2 hot  buckets[16]  (up to 15 finite bounds + +Inf)
-line 3  opt   input_bytes, output_bytes, v2: inflight, max_ns, self_ns, slow_calls, exc_ref, pad
+line 1-2 hot  buckets[16]  (up to 15 finite bounds + +Inf; written only with a histogram on)
+line 3  opt   input_bytes, output_bytes, timed (calls measured), v2: inflight, max_ns, self_ns, slow_calls, pad
 line 4  cold  hash, state, name_len, category, kind, claimer_pid, v2: exemplar trace id + value
 line 5-7 cold name[192]
 ```
@@ -331,7 +331,7 @@ Per observed call, in the default configuration:
 ```
 begin: read TSRM globals (ZTS only) -> sample? -> clock_gettime(MONOTONIC) -> push entry
 end:   clock_gettime -> find entry -> parent.child_ns += d -> cache lookup (slot)
-       -> 1 atomic add (calls) + 1 (sum) + 1 (bucket) + 1 store (last) -> pop
+       -> 1 atomic add (calls) + 1 (timed) + 1 (sum) + 1 store (last) [+ 1 (bucket) with a histogram on] -> pop
 ```
 
 - No heap allocation, no lock, no syscall: `CLOCK_MONOTONIC` is served by the
@@ -508,34 +508,52 @@ CLI ini, or `-d php_prometheus.enable=0`, where the CLI is not a long-running wo
 
 ## 9. Cardinality
 
+Since 0.0.2 the defaults follow nginx-prometheus-module: gauges instead of
+histograms, gauges that expire, and no series of zeros.
+
 Per function, at default settings:
 
 | Series | Count |
 |---|---|
-| `php_function_calls_total{status}` | 3 |
-| `php_function_duration_seconds` buckets (14 bounds + `+Inf`) | 15 |
-| `_sum`, `_count` | 2 |
-| `php_function_last_duration_seconds` | 1 |
-| **default total** | **21** |
-| + cpu, memory peak, memory retained, input, output | 26 |
+| `php_function_calls_total{status="ok"}` | 1 |
+| `php_function_calls_total{status="exception"}`, `{status="abort"}` | 0 each, until the first one happens |
+| `php_function_duration_seconds_total` | 1 |
+| `php_function_duration_seconds` (last value) | 1 while the function had a call within `gauge_expiry`, else 0 |
+| **default, active function** | **3** (2 when idle) |
+| + cpu, memory peak, memory retained, input, output | 5 more, written once the function was timed |
+| + `duration_histogram` (14 bounds + `+Inf`, `_sum`, `_count`) | 17 more |
+
+**Why gauges and expiry:** a histogram multiplies every function by its
+bucket count. The last-value gauge is one series, answers "how long does this
+take right now", and is left out of a scrape once its function has had no call
+for `gauge_expiry` seconds (default 15, the usual scrape interval), so a quiet
+function doesn't keep a stale value alive. Activity is tracked by the
+listener: at each scrape it compares every slot's call count with the
+previous scrape's, so the hot path pays nothing for expiry.
+
+**Why counters don't expire:** a counter that disappears and comes back loses
+increments in `rate()` and `increase()`: a function called once every ten
+minutes would show up for one scrape, and a 5-minute window would hold a
+single sample. So counters stay, but a counter series is written only once its
+value is above 0, which removes the thousands of zero series (unused
+outcomes, empty categories and error levels, an empty `other`) without losing
+anything. `zero_series = 1` brings them back for those who want every label
+value present from the start.
 
 Worst case = series per function × `max_functions`:
 
-| max_functions | default | everything on |
+| max_functions | default (active) | zero_series, both histograms and every collector on |
 |---|---|---|
-| 1024 (default) | 21,504 | 26,624 |
-| 4096 (spec's default) | 86,016 | 106,496 |
+| 1024 (default) | about 3,000 | 27,648 |
+| 4096 | about 12,000 | 110,592 |
 
-The spec proposed 4096. This design proposes **1024**: 86k series from one
-service is more than most Prometheus setups should take, and a real
-application's set of leaf functions usually fits well inside 1024. If it
-doesn't, `php_prometheus_overflow_calls_total` shows it and the user raises the
-cap or narrows `include`. Categories add about 180 series and runtime plus meta
-metrics about 40.
+Measured: a scrape of 200 active functions wrote 632 series (37 KiB) at the
+defaults, and 4,803 (326 KiB) with zero series and both histograms on.
 
-Recommendation, in the README: start in `leaf` mode with defaults, look at
-`php_prometheus_functions_tracked`, then write an `include` list for the
-namespaces you own.
+`php_prometheus_overflow_calls_total` shows when `max_functions` is too small;
+then raise it or narrow `include`. Recommendation, in the README: start in
+`leaf` mode with defaults, look at `php_prometheus_functions_tracked`, then
+write an `include` list for the namespaces you own.
 
 ## 10. Categories
 
@@ -598,30 +616,46 @@ the setting and uses the default.
 | `php_prometheus.collect_sizes` | `0` | bool |
 | `php_prometheus.categories` | empty | see section 10 |
 | `php_prometheus.max_stack` | `512` | 64 to 8192, shadow-stack entries per thread (64 bytes each) |
+| `php_prometheus.last_duration` | `1` | bool: the last-value gauge |
+| `php_prometheus.gauge_expiry` | `15` | 0 to 86400 seconds; 0: gauges never expire |
+| `php_prometheus.duration_histogram` | `0` | bool |
+| `php_prometheus.category_histogram` | `0` | bool |
+| `php_prometheus.zero_series` | `0` | bool: write series whose value is 0 too |
 
 Port 9970 is not yet registered on Prometheus's default-port-allocations
 wiki page; registering it is a follow-up after 0.0.1.
 
-## 12. Metrics in 0.0.1
+## 12. Metrics
 
 Function level (label `name`):
 - `php_function_calls_total{name,status}`, `status` = `ok|exception|abort`
-- `php_function_duration_seconds{name}` histogram
-- `php_function_last_duration_seconds{name}`: the duration of the most recent
-  sampled call in any worker (last write wins). This answers the open question:
-  per-worker would multiply cardinality, and max-over-window is already a v2
-  metric (`max_duration`). The help text says "most recent, any worker".
+- `php_function_duration_seconds_total{name}`: total time of sampled calls,
+  as the mode measures it. Average per call: divide by calls (by
+  `calls / sample_rate` when sampling).
+- `php_function_duration_seconds{name}`, gauge (`last_duration`, on): the
+  duration of the most recent sampled call in any worker (last write wins),
+  left out after `gauge_expiry` seconds without a call. This answers the open
+  question: per-worker would multiply cardinality, and max-over-window is
+  already a v2 metric (`max_duration`).
+- `php_function_duration_seconds_histogram{name}` (`duration_histogram`, off):
+  for percentiles.
 - off by default: `php_function_cpu_seconds_total`,
   `php_function_memory_peak_bytes_total` and
   `php_function_memory_retained_bytes_total` (section 5),
   `php_function_input_bytes_total`, `php_function_output_bytes_total` (shallow:
   string length, array element count, other types 0). Averages per call come
   from PromQL: `rate(x[5m]) / rate(php_function_calls_total[5m])`.
-- `name="other"` has calls, duration and the collectors, but no last-duration
-  gauge: its hidden slots can't tell which of them was most recent.
+- `name="other"` has calls, total time and the collectors, but no gauge: its
+  hidden slots can't tell which of them was most recent.
+
+The names follow nginx-prometheus-module: the plain `_seconds` name is the
+last-value gauge and the histogram carries a `_histogram` suffix. That also
+keeps the counter `…_duration_seconds_total` and the histogram in different
+metric families, which strict OpenMetrics parsers require.
 
 Category: `php_category_calls_total{category}`,
-`php_category_duration_seconds{category}` histogram.
+`php_category_duration_seconds_total{category}`, and
+`php_category_duration_seconds_histogram{category}` (`category_histogram`, off).
 
 Runtime: `php_errors_total{level}`, `php_gc_runs_total`,
 `php_gc_collected_total`, `php_autoload_calls_total`,
@@ -639,8 +673,8 @@ Naming: the original idea used `php_function_call_count` and
 `php_function_process_duration`. These follow Prometheus conventions instead:
 `_total` for counters, `_seconds` and `_bytes` for units.
 
-`php_function_calls_total` counts every observed call; the histogram counts
-sampled calls only. With `sample_rate=1` the two agree.
+`php_function_calls_total` counts every observed call; the duration metrics
+count sampled calls only. With `sample_rate=1` the two agree.
 
 ## 13. Open questions from the spec, answered
 
@@ -685,6 +719,7 @@ sampled calls only. With `sample_rate=1` the two agree.
 | PHP 8.1 to 8.4 | 8.1 to 8.6 | 8.5 and 8.6 were released meanwhile; the suite passes on both |
 | `php_function_alloc_bytes_total` (net growth) | `memory_peak_bytes_total` and `memory_retained_bytes_total` | what a call needs while working, and what it leaves behind (5) |
 | configurable listener limits | fixed: 4 KiB head, 5 s read, 10 s write, 16 connections | no deployment needs them as settings yet; easy to expose later |
+| histogram on by default (0.0.1) | last-value gauge with expiry and a total-time counter; histograms opt-in; no zero series (0.0.2) | scrape size: about 3 series per active function instead of 21, like nginx-prometheus-module |
 
 ## 15. Platforms
 
