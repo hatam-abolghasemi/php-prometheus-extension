@@ -1,0 +1,25 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Settings and output
+      description: Your `php_prometheus.*` settings, any startup warnings, and the relevant lines of `/metrics`.
+      render: text
+  - type: input
+    attributes:
+      label: Versions
+      placeholder: php-prometheus-extension X.Y.Z, PHP 8.x NTS/ZTS, php-fpm/Apache/Swoole/FrankenPHP/CLI, OS
+    validations:
+      required: true
