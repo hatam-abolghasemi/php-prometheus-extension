@@ -50,6 +50,11 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.collect_memory",  "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.collect_sizes",   "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.categories",      "",              PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.duration_histogram", "0",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.category_histogram", "0",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.last_duration",   "1",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.zero_series",     "0",             PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
 static const char *ini(const char *name)
@@ -316,6 +321,12 @@ static void parse_config(void)
 	pp_cfg.collect_cpu = ini_bool("php_prometheus.collect_cpu", false);
 	pp_cfg.collect_memory = ini_bool("php_prometheus.collect_memory", false);
 	pp_cfg.collect_sizes = ini_bool("php_prometheus.collect_sizes", false);
+	pp_cfg.duration_histogram = ini_bool("php_prometheus.duration_histogram", false);
+	pp_cfg.category_histogram = ini_bool("php_prometheus.category_histogram", false);
+	pp_cfg.buckets = pp_cfg.duration_histogram || pp_cfg.category_histogram;
+	pp_cfg.last_duration = ini_bool("php_prometheus.last_duration", true);
+	pp_cfg.gauge_expiry_s = ini_uint("php_prometheus.gauge_expiry", 0, 86400, 15);
+	pp_cfg.zero_series = ini_bool("php_prometheus.zero_series", false);
 	parse_buckets();
 	parse_listen();
 	pp_names_config(ini("php_prometheus.include"), ini("php_prometheus.exclude"),
