@@ -42,7 +42,8 @@ of one run, not across runs or versions.
 
 `app.sh`, a request-shaped workload (`app/app.php`): per iteration, one
 application function calling eight small built-ins, a regex and a library
-function under `vendor/`:
+function under `vendor/` (0.0.6, where the regex isn't observed by default;
+0.0.5 added 353 ns):
 
 ```bash
 bench/app.sh php modules/php_prometheus.so
@@ -50,17 +51,18 @@ bench/app.sh php modules/php_prometheus.so
 
 | configuration | ns per iteration | added ns |
 |---|---:|---:|
-| baseline (no extension) | 417 | +0 |
-| default: self, functions=app, memory + sizes | 771 | +353 |
-| functions=all, leaf, no collectors (0.0.4 default) | 1,388 | +971 |
+| baseline (no extension) | 556 | +0 |
+| default: self, functions=app, memory + sizes | 686 | +130 |
+| functions=all, leaf, no collectors (0.0.4 default) | 1,505 | +949 |
 
 ## Reading the numbers
 
 - **Per observed call, the 0.0.5 default costs a little more than 0.0.4's**
   (`self` mode, and the memory and size collectors at about 10 ns each), but
   **far fewer calls are observed**: only your own functions and categorized
-  built-ins. On the request-shaped workload the added time is about a third of
-  0.0.4's. A request's added time is its number of observed calls times about
+  built-ins where code waits. On the request-shaped workload the added time
+  is about a seventh of 0.0.4's (a third in 0.0.5, which still observed the
+  regex). A request's added time is its number of observed calls times about
   100 ns; `sample_rate=10` brings that down to about a third (every call is
   still counted; 1 in 10 is timed).
 - **A call that isn't observed still costs a few ns**: once any observer is
