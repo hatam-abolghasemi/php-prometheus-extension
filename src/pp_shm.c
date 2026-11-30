@@ -1,0 +1,197 @@
+/*
+ * Shared block: one MAP_SHARED|MAP_ANONYMOUS mapping made at MINIT.
+ *
+ * Forked workers inherit it, threads share it by being in the same process,
+ * so every worker of a process group adds into the same counters. Writers use
+ * relaxed atomic adds; a slot is published with a release store of its state
+ * and read with an acquire load (docs/design.md, section 4.2).
+ */
+#include "pp.h"
+
+#include <errno.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+_Static_assert(sizeof(pp_slot) == 512, "pp_slot must stay 512 bytes");
+
+volatile uint32_t *pp_fork_flag;
+bool               pp_fork_flag_wipes;
+static uint32_t    fork_flag_fallback = 1;
+
+pp_header *pp_hdr;
+pp_slot   *pp_slots;
+size_t     pp_shm_size;
+
+uint64_t pp_fnv1a(const char *s, size_t len)
+{
+	uint64_t h = UINT64_C(0xcbf29ce484222325);
+	for (size_t i = 0; i < len; i++) {
+		h ^= (unsigned char) s[i];
+		h *= UINT64_C(0x100000001b3);
+	}
+	return h | 1; /* never 0, so 0 can mean "unset" */
+}
+
+static size_t round_up(size_t v, size_t a)
+{
+	return (v + a - 1) / a * a;
+}
+
+int pp_shm_create(void)
+{
+	uint32_t nslots = PP_MAX_CATS + pp_cfg.max_functions;
+	size_t head = round_up(sizeof(pp_header), 4096);
+	size_t size = round_up(head + (size_t) nslots * sizeof(pp_slot), 4096);
+
+	void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	if (p == MAP_FAILED) {
+		return FAILURE;
+	}
+	/* anonymous mappings are zero-filled: every slot starts EMPTY */
+	pp_hdr = p;
+	pp_slots = (pp_slot *) ((char *) p + head);
+	pp_shm_size = size;
+
+	pp_hdr->magic = PP_SHM_MAGIC;
+	pp_hdr->version = PP_SHM_VERSION;
+	pp_hdr->slot_size = sizeof(pp_slot);
+	pp_hdr->max_functions = pp_cfg.max_functions;
+	pp_hdr->nslots = nslots;
+	pp_hdr->nbounds = pp_cfg.nbounds;
+	pp_hdr->mode = pp_cfg.mode;
+	pp_hdr->flags = (pp_cfg.collect_cpu ? PP_F_CPU : 0)
+		| (pp_cfg.collect_memory ? PP_F_MEMORY : 0)
+		| (pp_cfg.collect_sizes ? PP_F_SIZES : 0);
+	pp_hdr->ncats = pp_cfg.ncats;
+	pp_hdr->total_bytes = size;
+	memcpy(pp_hdr->bounds_ns, pp_cfg.bounds_ns, sizeof(pp_hdr->bounds_ns));
+	memcpy(pp_hdr->cat_names, pp_cfg.cat_names, sizeof(pp_hdr->cat_names));
+
+	/* hidden per-category slots: everything not tracked by name lands here */
+	for (uint32_t c = 0; c < PP_MAX_CATS; c++) {
+		pp_slots[c].category = (uint8_t) c;
+		pp_slots[c].state = PP_SLOT_READY;
+	}
+	return SUCCESS;
+}
+
+void pp_shm_destroy(void)
+{
+	if (pp_hdr) {
+		munmap(pp_hdr, pp_shm_size);
+		pp_hdr = NULL;
+		pp_slots = NULL;
+	}
+}
+
+static uint64_t mono_ns(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
+}
+
+/*
+ * Find or create the named slot for a display name. Runs on a name-cache miss
+ * only: normally once per function per process. Lock-free, so a worker killed
+ * mid-claim cannot block anyone: its slot just stays CLAIMING and is skipped.
+ * Returns the hidden slot of the category when every named slot is taken.
+ */
+uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category)
+{
+	uint64_t h = pp_fnv1a(name, len);
+	uint32_t n = pp_hdr->max_functions;
+	uint8_t kind = 0;
+
+	for (uint32_t k = 0; k < n; k++) {
+		uint32_t idx = PP_MAX_CATS + (uint32_t) ((h + k) % n);
+		pp_slot *s = &pp_slots[idx];
+		uint32_t st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE);
+
+		if (st == PP_SLOT_EMPTY) {
+			uint32_t expected = PP_SLOT_EMPTY;
+			if (__atomic_compare_exchange_n(&s->state, &expected, PP_SLOT_CLAIMING, false,
+					__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+				s->hash = h;
+				s->name_len = (uint16_t) len;
+				memcpy(s->name, name, len);
+				s->name[len] = '\0';
+				s->category = category;
+				s->kind = kind;
+				s->claimer = (uint32_t) getpid();
+				__atomic_store_n(&s->state, PP_SLOT_READY, __ATOMIC_RELEASE);
+				return idx;
+			}
+			st = expected;
+		}
+		if (st == PP_SLOT_CLAIMING) {
+			/* another worker is writing this slot's name: wait up to 10 ms */
+			uint64_t until = mono_ns() + 10000000u;
+			while ((st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) == PP_SLOT_CLAIMING
+					&& mono_ns() < until) {
+#if defined(__x86_64__) || defined(__i386__)
+				__builtin_ia32_pause();
+#elif defined(__aarch64__)
+				__asm__ __volatile__("yield");
+#endif
+			}
+			if (st == PP_SLOT_CLAIMING) {
+				/* the claimer is gone or very slow; a later slot may end up with
+				 * the same name, which the listener merges at scrape time */
+				kind = PP_KIND_AFTER_SKIP;
+				continue;
+			}
+		}
+		if (st == PP_SLOT_READY && s->hash == h && s->name_len == len
+				&& memcmp(s->name, name, len) == 0) {
+			return idx;
+		}
+	}
+	return category; /* full: hidden slot of this category, exported as "other" */
+}
+
+int pp_fork_flag_init(void)
+{
+	pp_fork_flag = &fork_flag_fallback;
+#ifdef MADV_WIPEONFORK
+	void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (p != MAP_FAILED) {
+		if (madvise(p, 4096, MADV_WIPEONFORK) == 0) {
+			pp_fork_flag = p; /* 0: the process that started PHP registers at its first call */
+			pp_fork_flag_wipes = true;
+			return SUCCESS;
+		}
+		munmap(p, 4096);
+	}
+#endif
+	return FAILURE;
+}
+
+/*
+ * Note this process in the pid table so the listener can report how many
+ * processes run code. Called at a process's first observed call (see
+ * pp_fork_flag), so forked workers that never start a request are seen too.
+ */
+void pp_shm_register_pid(void)
+{
+	int32_t pid = (int32_t) getpid();
+	for (int pass = 0; pass < 2; pass++) {
+		for (uint32_t i = 0; i < PP_MAX_PIDS; i++) {
+			int32_t cur = __atomic_load_n(&pp_hdr->pids[i], __ATOMIC_RELAXED);
+			if (cur == pid) {
+				return;
+			}
+		}
+		for (uint32_t i = 0; i < PP_MAX_PIDS; i++) {
+			int32_t cur = __atomic_load_n(&pp_hdr->pids[i], __ATOMIC_RELAXED);
+			bool free_slot = cur == 0 || (pass == 1 && kill(cur, 0) == -1 && errno == ESRCH);
+			if (free_slot && __atomic_compare_exchange_n(&pp_hdr->pids[i], &cur, pid, false,
+					__ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+				return;
+			}
+		}
+	}
+}
