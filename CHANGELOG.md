@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Release workflow
+
+- **Older tags can be released again.** Running the release for an existing
+  tag (Actions -> Release -> Run workflow, from `main`) now builds the tag's
+  source with `main`'s build script, so the fixes for the retired Debian
+  images reach tags made before them, and builds only the PHP versions that
+  tag's own `release.yml` lists (0.1.0 has no 7.0 to 7.3 builds). This is
+  how 0.1.0, 0.2.0 and 0.2.1, whose builds failed, were published.
+- **Only the newest tag is marked Latest.** The release passed `--latest`
+  for every tag, so republishing an older one took the badge from the
+  newest; it is now set only when the tag is the highest `vX.Y.Z`.
+
 ## 0.2.3
 
 ### Fixed

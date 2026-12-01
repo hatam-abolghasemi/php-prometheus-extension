@@ -2,7 +2,9 @@ name: Release
 
 # Push an annotated tag vX.Y.Z; its message is the title after the dash:
 #   git tag -a v0.0.1 -m "short description" && git push origin v0.0.1
-# Or rerun for an existing tag: Actions -> Release -> Run workflow.
+# Or rerun for an existing tag: Actions -> Release -> Run workflow (from main:
+# the tag's source is built with main's build script, for the PHP versions
+# the tag's own release.yml lists; only the highest tag is marked Latest).
 on:
   push:
     tags: ["v*.*.*"]
@@ -29,6 +31,7 @@ jobs:
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       version: ${{ steps.v.outputs.version }}
+      php: ${{ steps.m.outputs.php }}
     steps:
       - id: v
         env:
@@ -50,6 +53,13 @@ jobs:
           [ "$src" = "$V" ] || { echo "::error::src/php_prometheus.h has $src, tag is $V"; exit 1; }
           [ "$pkg" = "$V" ] || { echo "::error::package.xml has $pkg, tag is $V"; exit 1; }
           grep -q "^## ${V}\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## ${V}' section"; exit 1; }
+      - name: PHP versions this tag supports
+        id: m
+        # from the tag's own release.yml, so an older tag builds only what it supported
+        run: |
+          php=$(sed -n 's/^ *php: \(\[.*\]\) *$/\1/p' .github/workflows/release.yml | head -1)
+          [ -n "$php" ] || { echo "::error::no php matrix in the tag's release.yml"; exit 1; }
+          echo "php=$php" >> "$GITHUB_OUTPUT"
 
   ci:
     needs: prepare
@@ -62,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ["7.0", "7.1", "7.2", "7.3", "7.4", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
+        php: ${{ fromJSON(needs.prepare.outputs.php) }}
         ts: [nts, zts]
         libc: [glibc, musl]
         arch: [amd64, arm64]
@@ -70,6 +80,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.tag }}
+      # the build script from this workflow's commit, not the tag's: rerunning an
+      # older tag then gets the current fixes for the retired Debian images
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .ci
+          sparse-checkout: .github/scripts
       - name: Debian archive keys for PHP 7.0's retired Debian (stretch)
         if: matrix.php == '7.0' && matrix.libc != 'musl'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq debian-archive-keyring
@@ -78,7 +95,7 @@ jobs:
           IMAGE: php:${{ matrix.php }}-${{ matrix.ts == 'zts' && 'zts' || 'cli' }}${{ matrix.libc == 'musl' && '-alpine' || '' }}
           NAME: php_prometheus-${{ needs.prepare.outputs.version }}-php${{ matrix.php }}-${{ matrix.ts }}-${{ matrix.libc }}-${{ matrix.arch }}.so
         run: |
-          docker run --rm -v "$PWD:/src" -v /usr/share/keyrings:/host-keyrings:ro "$IMAGE" /src/.github/scripts/build.sh
+          docker run --rm -v "$PWD:/src" -v "$PWD/.ci/.github/scripts:/ci:ro" -v /usr/share/keyrings:/host-keyrings:ro "$IMAGE" /ci/build.sh
           mkdir -p dist && cp modules/php_prometheus.so "dist/$NAME"
       - uses: actions/upload-artifact@v4
         with:
@@ -148,9 +165,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
+          # only the highest vX.Y.Z tag is Latest; rerunning an older tag leaves the badge alone
+          newest=$(git tag -l 'v*.*.*' --sort=-v:refname | head -1)
+          if [ "$TAG" = "$newest" ]; then LATEST=--latest; else LATEST=--latest=false; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TITLE" --notes-file notes.md --latest
+            gh release edit "$TAG" --title "$TITLE" --notes-file notes.md "$LATEST"
             gh release upload "$TAG" dist/*.so dist/SHA256SUMS --clobber
           else
-            gh release create "$TAG" --title "$TITLE" --notes-file notes.md --latest --verify-tag dist/*.so dist/SHA256SUMS
+            gh release create "$TAG" --title "$TITLE" --notes-file notes.md "$LATEST" --verify-tag dist/*.so dist/SHA256SUMS
           fi
