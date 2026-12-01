@@ -1,12 +1,13 @@
 # php-prometheus-extension: design
 
-Status: describes 0.0.6. Target: PHP 8.1 to 8.6, NTS and ZTS, Linux x86_64 and aarch64.
+Status: describes 0.2.3. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
 what it does and does not promise. Every engine interaction named here was
-checked against the php-src branches PHP-8.1 to PHP-8.4, and the test suite
-passes on 8.1, 8.3, 8.4 ZTS, 8.5 and 8.6 ZTS; where a claim is not verified,
-it says so.
+checked against the php-src branches PHP-8.1 to PHP-8.4 (PHP 7's backend: 3.6),
+and CI runs the test suite on every supported minor, 7.0 to 7.4 and 8.1 to
+8.6, NTS and ZTS; where a claim is not verified, it says so.
 
 ## 1. Goal and the one rule
 
@@ -478,11 +479,12 @@ end:   clock_gettime -> find entry -> parent.child_ns += d -> cache lookup (slot
 - No heap allocation, no lock, no syscall: `CLOCK_MONOTONIC` is served by the
   vDSO on Linux x86_64 and aarch64.
 - Bucket search: a branch-light scan over at most 15 bounds.
-- Estimate: 60 to 90 ns per observed call, excluding the observer machinery's
-  own cost. This is an estimate from the operation count (two vDSO clock reads
-  at ~20 ns each, four uncontended atomics at ~5 to 10 ns each, the rest in L1).
-  The benchmark in `bench/` will measure the real number with `perf stat`,
-  comparing no extension, the extension disabled, and each mode.
+- Measured (`bench/README.md`, 0.0.5, a slow 2-CPU VM): about 115 ns added
+  per observed call at the defaults, about 105 ns on PHP 7.4, and a few ns for
+  a call that isn't observed. Nearly half of it is the two
+  `clock_gettime(CLOCK_MONOTONIC)` reads (21 ns each through the vDSO on that
+  VM). The design estimate was 60 to 90 ns; a faster machine lands closer to
+  it.
 - **Contention, the honest cost:** every worker adds to the same slot of a hot
   function, so its cache line moves between CPU cores. Under many busy workers
   an atomic add on a contended line costs about 50 to 200 ns instead of 5. The
@@ -883,7 +885,7 @@ count sampled calls only. With `sample_rate=1` the two agree.
 
 | Spec | This design | Reason |
 |---|---|---|
-| PHP 7.1+ with an `execute_ex` backend | PHP 8.1+, Observer API plus 8.1's `execute_internal` | agreed; less code, JIT-friendly, no load-order issues |
+| PHP 7.1+ with an `execute_ex` backend | PHP 8.1+, Observer API plus 8.1's `execute_internal`; PHP 7.0 to 7.4 added back later (0.1.0, 0.2.0) through a separate `zend_execute_ex` backend chosen at compile time (3.6) | agreed; less code, JIT-friendly, no load-order issues on 8.x; PHP 7 came back because applications still on 7.4 asked for it |
 | `status=ok\|exception` | `ok\|exception\|abort` | exit, fatal and timeout would otherwise be recorded wrongly |
 | request metrics, per-request memory peak | left out | not true in worker-mode runtimes (rule in 1) |
 | lock on first slot creation | lock-free CAS claim | a dead lock holder in shared memory blocks everyone |
@@ -925,7 +927,9 @@ docs/                      this file and decisions/
 CHANGELOG.md  LICENSE (Apache-2.0)  README.md  Dockerfile.example
 ```
 
-CI matrix: PHP 8.1 to 8.6 × NTS/ZTS × opcache off / on / JIT tracing, plus
-jobs that run the test app under php-fpm, FrankenPHP and Swoole. Release: a tag
+CI matrix: PHP 7.0 to 7.4 and 8.1 to 8.6 × NTS/ZTS (glibc, plus musl for
+7.0, 7.4 and 8.4), each without opcache, with opcache and with the tracing JIT
+(where PHP has one), plus sanitizer jobs and jobs that run the test app under
+php-fpm (7.0, 7.4, 8.1, 8.4, 8.6), FrankenPHP and Swoole. Release: a tag
 `vX.Y.Z` builds the `.so` for every PHP minor × NTS/ZTS × amd64/arm64 and
 attaches them to the GitHub release.

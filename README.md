@@ -90,7 +90,7 @@ Then point Prometheus at port `9970` and import the
 framework's generated code to `exclude_paths` ([below](#what-is-tracked)).
 The defaults are meant to be kept; [Settings](#settings) has the rest.
 
-`install.sh` takes `VERSION=0.0.5` for a given release, `PHP=/usr/bin/php8.2`
+`install.sh` takes `VERSION=0.2.3` for a given release, `PHP=/usr/bin/php8.2`
 for another PHP on the same machine, and `ENABLE=0` to copy the `.so` without
 writing an ini file.
 

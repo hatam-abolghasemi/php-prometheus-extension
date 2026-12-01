@@ -14,6 +14,18 @@
   for every tag, so republishing an older one took the badge from the
   newest; it is now set only when the tag is the highest `vX.Y.Z`.
 
+### Documentation
+
+- **The design document caught up with PHP 7 support.** Its status line and
+  target still said 0.0.6 and PHP 8.1 to 8.6, the CI matrix in its repository
+  section listed 8.x only, and the change table said the `execute_ex` backend
+  was dropped without saying it came back for 7.0 to 7.4.
+- **The hot-path cost in the design is the measured one**, about 115 ns per
+  observed call at the defaults from `bench/`, instead of the 60 to 90 ns
+  estimate written before the benchmark existed.
+- **The `install.sh` example pins 0.2.3** instead of 0.0.5, which has no
+  PHP 7 builds.
+
 ## 0.2.3
 
 ### Fixed
