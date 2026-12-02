@@ -922,7 +922,7 @@ src/
   pp_http.c                listener process and exposition
 tests/                     .phpt; integration/ runs real php-fpm
 bench/                     reproducible overhead benchmark
-docs/                      this file and decisions/
+docs/                      this file, cost.md (cost and trade-offs) and decisions/
 .github/workflows/         ci.yml (matrix), release.yml (tag-driven)
 CHANGELOG.md  LICENSE (Apache-2.0)  README.md  Dockerfile.example
 ```

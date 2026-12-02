@@ -1,0 +1,118 @@
+# What it costs, and how it differs from a profiler
+
+This page puts the extension's cost in one place: what it is (and isn't), what
+each part costs per call, what that means for a request, and which settings
+change it.
+
+Two kinds of numbers are used, and each is marked:
+
+- **measured**: from `bench/` (0.0.5, PHP 8.3.6 NTS without opcache, a slow,
+  noisy 2-CPU x86_64 VM; one process). See [bench/README.md](../bench/README.md).
+  A faster machine is cheaper.
+- **estimate**: worked out from what the code does, not measured yet. Treat
+  these as an order of magnitude.
+
+## Not a profiler
+
+A profiler and this extension hook the same place, PHP's function calls, and
+both time them. What they do with the timing is different:
+
+| | Profiler (Xdebug, SPX, Blackfire, Excimer) | This extension |
+|---|---|---|
+| Output | one execution's call tree or flame graph | counters and gauges per function name, scraped by Prometheus |
+| Call graph (who called whom) | yes | no: one series per function, whatever called it |
+| What it sees | everything, built-ins and libraries included | your own functions and the I/O calls (`db`, `cache`, `http`, …) by default |
+| When it runs | on demand, for a request or a session | always, in production |
+| Overhead | too high to leave on | about 100 ns per observed call (below) |
+| Answers | why was **this** request slow? | is `X` slower this week, how often is it called, how often does it fail? |
+
+A profiler is the microscope for one execution; this is the dashboard for all
+of them. They complement each other: the metrics tell you which function got
+slower, a profiler tells you why.
+
+## Per call
+
+| Part | Cost per observed call | Kind | Why |
+|---|---:|---|---|
+| Base: hooks, two clock reads, three atomic adds, one store | ~115 ns (8.3), ~106 ns (7.4) | measured | nearly half is the two `clock_gettime(CLOCK_MONOTONIC)` reads, 21 ns each through the vDSO on that VM |
+| `collect_memory` | ~10 ns | measured | reads a field of the Zend heap, no syscall |
+| `collect_sizes` | ~10 ns | measured | type and length of up to 16 arguments and the return value |
+| `duration_histogram` | ~16 ns | measured | one more atomic add and a bucket search |
+| `collect_cpu` | ~350 ns or more | measured | the thread CPU clock is **not** in the vDSO: two real syscalls; more on VMs and kernels with Spectre/Meltdown mitigations |
+| A call that isn't observed | ~7 ns (8.3), ~11 ns built-ins (8.1), 4–6 ns (7.x) | measured | the engine's observer check, or the 7.x wrapper |
+| `enable = 0` | 0 | measured | no hook is registered |
+| Contention: many workers calling one hot function | ~50–200 ns per atomic add instead of ~5, so up to ~150–600 ns more per call | estimate | every worker adds to the same slot, so its cache line moves between CPU cores; not in `bench/` yet, which runs one process |
+
+The defaults (memory and sizes on, CPU and histograms off) were chosen from
+this table: the cheap collectors are on, the syscall and the 17 extra series
+are not.
+
+## Per request
+
+A request's added time is roughly **its number of observed calls × ~100 ns**,
+plus a few ns for each call that isn't observed.
+
+| Request | Added time | Kind |
+|---|---:|---|
+| 200 observed calls, defaults | ~0.02–0.03 ms | estimate |
+| the same with `collect_cpu = 1` | ~0.1 ms or more | estimate |
+| a loop calling one small app function 100,000 times, defaults | ~10 ms | estimate |
+| the same with `collect_cpu = 1` | ~45 ms or more | estimate |
+| `bench/app.sh` iteration (one app function, eight built-ins, a regex, a library call) | +130 ns on 556 ns | measured |
+
+Against a request of 50 to 200 ms, the defaults are noise. What makes the
+extension expensive is a hot loop over a small function of your own, and
+`collect_cpu` multiplied by it.
+
+Memory: about 300 KiB of RSS per process, plus the 552 KiB shared block,
+shared by every worker (measured).
+
+## PHP 7 and PHP 8
+
+Measured on the same machine, the two cost about the same per call: ~106 ns on
+7.4, ~115 ns on 8.3, and 4–6 ns for an unobserved call on 7.x.
+
+The differences are elsewhere:
+
+- On 7.x the extension wraps `zend_execute_ex`, as Xdebug and Tideways do.
+  Every call runs one C function deeper, so very deep recursion reaches the C
+  stack limit sooner, and the JIT doesn't exist. On 8.x the Observer API keeps
+  the engine's normal call path and the JIT.
+- On 7.x every user function call passes through the wrapper, observed or
+  not. On 8.x the engine asks once per function whether to observe it.
+- PHP 7.4 has had no security fixes since November 2022.
+
+So: the extension works on 7.x at about the same cost, but if you have the
+choice, run it on PHP 8.
+
+## Making it cheaper
+
+In order of effect:
+
+1. **Observe fewer calls.** Keep `functions = app` (the default). If a small
+   function of yours runs in a hot loop, add it to `exclude`, or use `include`
+   to give series only to the functions you care about.
+2. **`sample_rate = N`**: time 1 call in N; every call is still counted.
+   `sample_rate = 10` about halved the measured cost per call (`leaf` mode).
+3. **`collect_cpu` only with `sample_rate`**, or only while investigating.
+4. **Turn off what you don't read**: `collect_sizes`, `collect_memory`,
+   `last_duration`.
+5. **`enable = 0`** where you don't want it (one-shot CLI commands): zero
+   cost.
+
+## Trade-offs, chosen on purpose
+
+- **Metrics, not traces.** Nothing is kept per request, so memory stays fixed
+  and nothing grows with traffic, but "this slow call happened inside that
+  request" is not answered. A tracer or a profiler is for that.
+- **Shared counters, not per-worker ones.** Every worker adds to one slot per
+  function, so a scrape is a plain read and memory doesn't grow with the
+  worker count. The price is contention on very hot functions (estimate
+  above).
+- **Memory peak sampled at function boundaries.** An exact per-call peak would
+  break the application's own `memory_get_peak_usage()` or cost far more than
+  the budget, so the peak is a lower bound. Retained memory is exact.
+- **Wall time, not CPU time, by default.** Wall time is two vDSO reads; CPU
+  time is two syscalls. `wall - cpu` (waiting) needs `collect_cpu`.
+
+How each of these works: [design.md](design.md), sections 5, 6 and 9.

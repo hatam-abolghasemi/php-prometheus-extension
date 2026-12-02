@@ -16,6 +16,11 @@
 
 ### Documentation
 
+- **What it costs, in one place** (`docs/cost.md`, new): how the extension
+  differs from a profiler, the cost per call of the base hook and of each
+  collector, what that means per request, PHP 7 against PHP 8, and the
+  settings that make it cheaper. Measured numbers come from `bench/`; the
+  rest, contention included, is marked as an estimate until it is measured.
 - **The design document caught up with PHP 7 support.** Its status line and
   target still said 0.0.6 and PHP 8.1 to 8.6, the CI matrix in its repository
   section listed 8.x only, and the change table said the `execute_ex` backend

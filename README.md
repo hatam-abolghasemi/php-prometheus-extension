@@ -52,7 +52,8 @@ php_category_duration_seconds_total{category="db"} 1204.5
   idle for an hour is recycled once the table is nearly full, so new
   functions keep getting their own series.
 
-How it works, and why: [docs/design.md](docs/design.md). Why C:
+How it works, and why: [docs/design.md](docs/design.md). What it costs, and
+how it differs from a profiler: [docs/cost.md](docs/cost.md). Why C:
 [docs/decisions/0001-language.md](docs/decisions/0001-language.md).
 
 ## Quick start
