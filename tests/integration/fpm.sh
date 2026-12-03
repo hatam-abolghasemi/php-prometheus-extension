@@ -6,7 +6,7 @@ set -euo pipefail
 FPM=$1; SO=$(realpath "$2"); PORT=${3:-19900}
 cd "$(dirname "$0")"; HERE=$PWD
 DIR=$(mktemp -d); trap 'kill -QUIT $(cat $DIR/fpm.pid 2>/dev/null) 2>/dev/null || true; rm -rf $DIR' EXIT
-cp "$HERE/app.php" "$DIR/"; chmod 755 "$DIR"; chmod 644 "$DIR/app.php"
+cp "$HERE/app.php" "$HERE/bailout.php" "$HERE/bailout-attribute.php" "$DIR/"; chmod 755 "$DIR"; chmod 644 "$DIR"/*.php
 fail() { echo "FAIL: $*"; exit 1; }
 scrape() { curl -sf --max-time 5 "http://127.0.0.1:$PORT/metrics"; }
 value() { scrape | awk -v k="$1" 'index($0, k" ") == 1 { print $2; exit }'; }
@@ -14,7 +14,8 @@ wait_port() { for _ in $(seq 100); do scrape >/dev/null 2>&1 && return 0; sleep 
 # listener processes, not counting exited ones not yet reaped by init
 listeners() { ps -C php-prometheus -o stat= 2>/dev/null | grep -vc '^Z' || true; }
 wait_closed() { for _ in $(seq 100); do scrape >/dev/null 2>&1 || return 0; sleep 0.1; done; return 1; }
-requests() { "${CLIENT_PHP:-php}" -n "$HERE/fcgi.php" "$DIR/fpm.sock" "$DIR/app.php" "$1" >/dev/null; }
+requests() { "${CLIENT_PHP:-php}" -n "$HERE/fcgi.php" "$DIR/fpm.sock" "$DIR/${2:-app.php}" "$1" >/dev/null; }
+signals() { grep -c "exited on signal" "$DIR/fpm.log" || true; }
 start() {
   cat > "$DIR/fpm.conf" <<CONF
 [global]
@@ -30,7 +31,8 @@ pm = static
 pm.max_children = 4
 CONF
   "$FPM" -n -R -y "$DIR/fpm.conf" -d extension="$SO" -d php_prometheus.listen=127.0.0.1:$PORT \
-    -d php_prometheus.mode=inclusive -d php_prometheus.app_categories=db,cache,http,net,fs,proc,sleep,json &
+    -d php_prometheus.mode=inclusive -d php_prometheus.app_categories=db,cache,http,net,fs,proc,sleep,json \
+    -d php_prometheus.app_constructors=1 -d memory_limit=32M &
   for _ in $(seq 100); do [ -S "$DIR/fpm.sock" ] && [ -s "$DIR/fpm.pid" ] && break; sleep 0.1; done
   wait_port || fail "listener did not come up"
 }
@@ -55,6 +57,17 @@ for _ in $(seq 50); do [ "$(value 'php_function_calls_total{name="handle",catego
 [ "$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')" = 10 ] || fail "after reload handle calls != 10"
 for _ in $(seq 50); do [ "$(listeners)" = 1 ] && break; sleep 0.1; done
 [ "$(listeners)" = 1 ] || fail "old listener still running after reload"
+echo ok
+
+echo "== bailouts: memory_limit, exit() and an attribute constructor, then the same workers serve"
+before=$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')
+for kind in memory exit attribute; do
+  for _ in 1 2 3 4; do "${CLIENT_PHP:-php}" -n "$HERE/fcgi.php" "$DIR/fpm.sock" "$DIR/bailout.php" 1 "kind=$kind" >/dev/null || true; done
+done
+requests 8
+[ "$(signals)" = 0 ] || fail "a worker died on a signal: $(grep 'exited on signal' "$DIR/fpm.log" | head -1)"
+[ "$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')" = $((before + 8)) ] || fail "handle calls after the bailouts != $((before + 8))"
+[ "$(value 'php_function_calls_total{name="hog",category="other",status="abort"}')" -ge 4 ] || fail "hog not counted as abort"
 echo ok
 
 echo "== stop: the listener exits with the group"

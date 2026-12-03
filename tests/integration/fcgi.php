@@ -1,7 +1,8 @@
 <?php
-/* Minimal FastCGI client: php fcgi.php <socket> <script> [count]. Prints the last body. */
+/* Minimal FastCGI client: php fcgi.php <socket> <script> [count] [query]. Prints the last body. */
 list(, $sock, $script) = $argv;
 $count = (int) ($argv[3] ?? 1);
+$query = $argv[4] ?? '';
 function rec(int $type, string $body): string {
     $pad = (8 - strlen($body) % 8) % 8;
     return pack('CCnnCC', 1, $type, 1, strlen($body), $pad, 0) . $body . str_repeat("\0", $pad);
@@ -11,7 +12,7 @@ function nv(string $k, string $v): string {
     return $l($k) . $l($v) . $k . $v;
 }
 $params = '';
-foreach (['SCRIPT_FILENAME' => $script, 'REQUEST_METHOD' => 'GET', 'SERVER_PROTOCOL' => 'HTTP/1.1'] as $k => $v) {
+foreach (['SCRIPT_FILENAME' => $script, 'REQUEST_METHOD' => 'GET', 'SERVER_PROTOCOL' => 'HTTP/1.1', 'QUERY_STRING' => $query] as $k => $v) {
     $params .= nv($k, $v);
 }
 $body = '';

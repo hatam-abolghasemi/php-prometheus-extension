@@ -13,11 +13,17 @@ if (!function_exists('str_contains')) {
 function pp_wait_listen(int $port)
 {
     $hex = sprintf(':%04X ', $port);
+    /* without IPv6 there is no tcp6 (reading it would count a warning too);
+     * without /proc at all (macOS), fall back to retrying the connection */
+    $files = array_values(array_filter(['/proc/net/tcp', '/proc/net/tcp6'], 'is_readable'));
+    if (!$files) {
+        return;
+    }
     for ($i = 0; $i < 150; $i++) {
-        foreach (['/proc/net/tcp', '/proc/net/tcp6'] as $f) {
+        foreach ($files as $f) {
             $t = @file_get_contents($f);
             if ($t === false) {
-                return; /* no /proc (macOS): fall back to retrying the connection */
+                continue;
             }
             foreach (explode("\n", $t) as $line) {
                 $c = preg_split('/\s+/', trim($line));

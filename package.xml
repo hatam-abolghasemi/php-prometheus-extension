@@ -86,6 +86,7 @@
     <file name="032-attribute-bailout.phpt" role="test"/>
     <file name="033-function-hook-execute.phpt" role="test"/>
     <file name="034-invalid-ini-more.phpt" role="test"/>
+    <file name="035-tiny-limits.phpt" role="test"/>
     <dir name="fixtures">
      <dir name="vendor">
       <dir name="acme">
