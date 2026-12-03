@@ -377,8 +377,10 @@ static void pp_execute_ex(zend_execute_data *ex)
 		return;
 	}
 	/* the caller's slot, still valid after the return; NULL when the caller
-	 * doesn't use the result, so output sizes count used results only */
-	zval *rv = ex->return_value;
+	 * doesn't use the result, so output sizes count used results only. A
+	 * generator's frame has the Generator object there, not a zval: never read
+	 * it (the zval type would come from the object's handle number). */
+	zval *rv = (f->common.fn_flags & ZEND_ACC_GENERATOR) ? NULL : ex->return_value;
 	pp_begin(ex);
 	prev_execute_ex(ex);         /* frees ex on return */
 	pp_end_fn(ex, f, rv);
