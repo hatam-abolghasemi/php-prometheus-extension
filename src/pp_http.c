@@ -40,6 +40,10 @@
 #define READ_MS     5000
 #define WRITE_MS    10000
 #define MAX_ALIASES 64
+#define ANNOUNCE_MS 10000   /* the startup line waits this long (see listener_main) */
+#define RETRY_MS    1000    /* bind retries while the port is taken... */
+#define WARN_MS     30000   /* ...quietly for this long, then one warning */
+#define RETRY_MAX_MS 30000  /* and backing off up to this */
 
 static int live_fd = -1; /* write end, held by PHP processes */
 
@@ -1089,19 +1093,41 @@ static void listener_main(int live_rd)
 	seen = p == MAP_FAILED ? NULL : p; /* without it, gauges just never expire */
 
 	int lfd = -1;
-	bool warned = false;
-	uint64_t next_try = 0;
+	bool warned = false, announced = false;
+	uint64_t next_try = 0, fail_since = 0, retry_ms = RETRY_MS;
+	const uint64_t born = mono_ms();
 
 	for (;;) {
 		uint64_t now = mono_ms();
+
+		/* One line with the effective settings, once the group has lived for
+		 * ANNOUNCE_MS: commands that only inspect PHP (php-fpm -m, -i, -t)
+		 * end before that, and this process exits with them, silently. */
+		if (!announced && now - born >= ANNOUNCE_MS) {
+			say(pp_cfg.startup_line);
+			announced = true;
+		}
 
 		if (lfd < 0 && now >= next_try) {
 			int r = try_listen();
 			if (r >= 0) {
 				lfd = r;
+				if (warned) {
+					say("php_prometheus: now listening on port ");
+					say_u64(pp_cfg.port_lo);
+					say("\n");
+				}
+				warned = false;
+				fail_since = 0;
+				retry_ms = RETRY_MS;
 			} else {
-				if (!warned) {
-					/* a reload's old listener may still hold the port: keep trying */
+				/* A reload's old listener holds the port until the old group is
+				 * gone, usually within seconds: retry quietly. Only a port held
+				 * for WARN_MS is worth one line; after that, back off. */
+				if (!fail_since) {
+					fail_since = now;
+				}
+				if (!warned && now - fail_since >= WARN_MS) {
 					say("php_prometheus: cannot listen on port ");
 					say_u64(pp_cfg.port_lo);
 					if (pp_cfg.port_hi != pp_cfg.port_lo) {
@@ -1110,10 +1136,15 @@ static void listener_main(int live_rd)
 					}
 					say(" (errno ");
 					say_u64((uint64_t) -r);
-					say("); retrying every second\n");
+					say(r == -EADDRINUSE
+						? ": address in use, another process holds the port); still retrying, up to every 30 s\n"
+						: "); still retrying, up to every 30 s\n");
 					warned = true;
 				}
-				next_try = now + 1000;
+				if (now - fail_since >= WARN_MS) {
+					retry_ms = retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : retry_ms * 2;
+				}
+				next_try = now + retry_ms;
 			}
 		}
 
@@ -1147,6 +1178,12 @@ static void listener_main(int live_rd)
 			map[n++] = -2;
 		} else {
 			int left = next_try > now ? (int) (next_try - now) : 0;
+			if (timeout < 0 || left < timeout) {
+				timeout = left;
+			}
+		}
+		if (!announced) {
+			int left = born + ANNOUNCE_MS > now ? (int) (born + ANNOUNCE_MS - now) : 0;
 			if (timeout < 0 || left < timeout) {
 				timeout = left;
 			}

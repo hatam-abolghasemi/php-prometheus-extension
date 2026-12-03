@@ -157,6 +157,7 @@ typedef struct {
 	uint32_t mode;
 	uint32_t hook;           /* PP_HOOK_*: chosen at MINIT from function_hook and the running PHP */
 	char     php_version[24];/* of the running engine, not of the headers the .so was built with */
+	char     startup_line[768]; /* written to stderr once by the listener (pp_http.c) */
 	bool     app_only;       /* functions=app: user code outside exclude_paths + categorized built-ins */
 	bool     app_constructors; /* functions=app: observe constructors defined in the app's code too */
 	uint32_t app_cats;       /* functions=app: bit per category whose built-ins are observed */

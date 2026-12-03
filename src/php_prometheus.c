@@ -435,6 +435,35 @@ static void parse_config(void)
 	}
 }
 
+/* " (default)" when the effective ini value is the built-in one */
+static const char *dflt(const char *name, const char *value)
+{
+	return strcmp(ini(name), value) == 0 ? " (default)" : "";
+}
+
+/*
+ * The effective settings in one line, written by the listener once the
+ * process group has run for a moment (pp_http.c): what a crash report needs
+ * first, and nothing for commands that only inspect PHP.
+ */
+static void build_startup_line(void)
+{
+	static const char *modes[] = {"leaf", "self", "inclusive"};
+	char mf[12], ms[12];
+	snprintf(mf, sizeof(mf), "%u", pp_cfg.max_functions);
+	snprintf(ms, sizeof(ms), "%u", pp_cfg.max_stack);
+	snprintf(pp_cfg.startup_line, sizeof(pp_cfg.startup_line),
+		"php_prometheus " PHP_PROMETHEUS_VERSION ": PHP %s, function_hook=%s (%s), listen=%s%s, "
+		"functions=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s\n",
+		pp_cfg.php_version,
+		pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer", hook_reason,
+		ini("php_prometheus.listen"), dflt("php_prometheus.listen", DEFAULT_LISTEN),
+		pp_cfg.app_only ? "app" : "all", dflt("php_prometheus.functions", "app"),
+		modes[pp_cfg.mode], dflt("php_prometheus.mode", "self"),
+		ini("php_prometheus.exclude_paths"), dflt("php_prometheus.exclude_paths", DEFAULT_EXCLUDE_PATHS),
+		mf, dflt("php_prometheus.max_functions", "1024"),
+		ms, dflt("php_prometheus.max_stack", "512"));
+}
 
 static PHP_GINIT_FUNCTION(php_prometheus)
 {
@@ -463,6 +492,7 @@ static PHP_MINIT_FUNCTION(php_prometheus)
 			PP_FIRST_NAMED + pp_cfg.max_functions);
 		return SUCCESS;
 	}
+	build_startup_line();
 	if (pp_cfg.listen && pp_listener_start() == FAILURE) {
 		php_error_docref(NULL, E_WARNING, "php_prometheus: cannot start the listener: %s", strerror(errno));
 	}
