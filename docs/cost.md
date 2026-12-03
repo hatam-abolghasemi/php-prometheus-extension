@@ -77,7 +77,10 @@ The differences are elsewhere:
 - On 7.x the extension wraps `zend_execute_ex`, as Xdebug and Tideways do.
   Every call runs one C function deeper, so very deep recursion reaches the C
   stack limit sooner, and the JIT doesn't exist. On 8.x the Observer API keeps
-  the engine's normal call path and the JIT.
+  the engine's normal call path and the JIT. The exception is 8.1.0 to 8.1.2,
+  which use the PHP 7 backend by default to avoid an engine crash (README,
+  "PHP 8.1.0 to 8.1.2"): they pay what 7.x pays, and the JIT turns itself off
+  there.
 - On 7.x every user function call passes through the wrapper, observed or
   not. On 8.x the engine asks once per function whether to observe it.
 - PHP 7.4 has had no security fixes since November 2022.

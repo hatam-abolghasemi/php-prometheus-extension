@@ -91,7 +91,7 @@ Then point Prometheus at port `9970` and import the
 framework's generated code to `exclude_paths` ([below](#what-is-tracked)).
 The defaults are meant to be kept; [Settings](#settings) has the rest.
 
-`install.sh` takes `VERSION=0.2.3` for a given release, `PHP=/usr/bin/php8.2`
+`install.sh` takes `VERSION=0.2.4` for a given release, `PHP=/usr/bin/php8.2`
 for another PHP on the same machine, and `ENABLE=0` to copy the `.so` without
 writing an ini file.
 
@@ -99,17 +99,17 @@ writing an ini file.
 
 | | Supported | Tested in CI | Notes |
 |---|---|---|---|
-| PHP | 7.0 to 7.4, and 8.1 to 8.6 (not 8.0) | all | a function that is not observed still costs a few ns per call: about 7 ns on 8.2+ (the engine's own observer check), 11 ns for built-ins on 8.1 (observed through `zend_execute_internal`), 4 to 6 ns on 7.x; PHP 7 has [limits of its own](#php-7) |
+| PHP | 7.0 to 7.4, and 8.1 to 8.6 (not 8.0) | all, and 8.1.2 | a function that is not observed still costs a few ns per call: about 7 ns on 8.2+ (the engine's own observer check), 11 ns for built-ins on 8.1 (observed through `zend_execute_internal`), 4 to 6 ns on 7.x; PHP 7 and [8.1.0 to 8.1.2](#php-810-to-812) have limits of their own |
 | Thread safety | NTS and ZTS | both | |
 | OS and libc | Linux with glibc 2.17 or newer (back to CentOS 7), or musl (Alpine) | both | macOS builds for development |
 | CPU | x86_64, aarch64 | both | |
-| Opcache and JIT | yes | without opcache, with opcache, with the tracing JIT | `zend_execute_ex` is never replaced |
-| php-fpm | yes | workers, reload, daemonize, stop | |
+| Opcache and JIT | yes | without opcache, with opcache, with the tracing JIT | on 8.x `zend_execute_ex` is replaced only with `function_hook = execute`, the default on [8.1.0 to 8.1.2](#php-810-to-812), and the JIT then turns itself off |
+| php-fpm | yes | workers, reload, bailouts (memory limit, `exit()`, an attribute's constructor), daemonize, stop | |
 | FrankenPHP | classic and worker mode | both | |
 | Swoole | yes | coroutines and worker processes | needs `swoole.enable_fiber_mock = On` ([below](#swoole)) |
 | RoadRunner and other one-process-per-worker runtimes | yes | no | give `listen` a port range ([below](#roadrunner-and-other-one-process-per-worker-runtimes)) |
 | Apache `mod_php`, CLI workers | yes | CLI only | |
-| Frameworks | any: nothing is framework-specific | plain PHP | recipes for Symfony and Laravel under [What is tracked](#what-is-tracked) |
+| Frameworks | any: nothing is framework-specific | plain PHP | recipes for Symfony and Laravel under [What is tracked](#what-is-tracked); debug modes are normal input, a container compiled on the first request included |
 | Other Observer API extensions (Xdebug, OpenTelemetry, Tideways, New Relic, Datadog) | side by side, any load order | no | |
 
 ## Install
@@ -142,11 +142,26 @@ curl -s 127.0.0.1:9970/metrics | head
 ## Settings
 
 All settings are read once at startup (`PHP_INI_SYSTEM`). An invalid value
-logs a startup warning naming the setting, and the default is used.
+logs a startup warning naming the setting, and the default is used. No
+setting is required: with none at all, every default applies.
+
+About 10 seconds after a process group starts, its listener writes one line
+with the effective settings to the group's standard error (`docker logs`,
+php-fpm's log when it runs in the foreground), marking the ones left at their
+default:
+
+```
+php_prometheus 0.2.4: PHP 8.1.2, function_hook=execute (auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430), listen=127.0.0.1:9970 (default), functions=app (default), mode=self (default), exclude_paths="*/vendor/*" (default), max_functions=1024 (default), max_stack=512 (default)
+```
+
+Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
+that and print nothing; so do scripts shorter than 10 seconds. With `listen`
+empty there is no listener and no line.
 
 | Setting | Default | |
 |---|---|---|
 | `php_prometheus.enable` | `1` | `0`: the extension is off: no hook is registered at all, zero cost |
+| `php_prometheus.function_hook` | `auto` | how calls are seen: `observer` (the Observer API, PHP 8), `execute` (wrapping `zend_execute_ex`, as on PHP 7); `auto`: `observer`, except `execute` on PHP 7 and on [8.1.0 to 8.1.2](#php-810-to-812) |
 | `php_prometheus.listen` | `127.0.0.1:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |
 | `php_prometheus.functions` | `app` | `app`: your own functions and the built-ins of `app_categories`; `all`: every function ([below](#what-is-tracked)) |
@@ -235,8 +250,9 @@ php_prometheus.categories = orm:Doctrine\ORM\*
 Every PHP process group starts its own listener, which lives as long as the
 group. That's what you want for long-running CLI workers (queue consumers,
 Swoole servers). For one-shot commands like `composer` or crons it is harmless
-(they give up the port if it's taken) but wasteful, so turn it off in the CLI
-configuration:
+(when the port is taken, for example by php-fpm, the listener retries quietly
+and warns once only if the command still runs after 30 seconds) but wasteful,
+so turn it off in the CLI configuration:
 
 ```ini
 ; /etc/php/8.3/cli/conf.d/99-php_prometheus.ini
@@ -274,6 +290,26 @@ differs between processes).
 The last PHP 7 release, 7.4, has had no security fixes since November 2022. PHP 8.0 is not
 supported: the extension has never been built or tested against it, and it
 is out of support too.
+
+### PHP 8.1.0 to 8.1.2
+
+These releases crash, with any extension that uses the Observer API, when an
+attribute's constructor runs through `ReflectionAttribute::newInstance()`
+while another observed call is open: the engine reads a call frame it built
+on the C stack ([php-src #81430](https://bugs.php.net/bug.php?id=81430),
+fixed in 8.1.3). Symfony and Laravel instantiate attributes when they build
+their container, so with a container compiled at runtime (debug mode, or a
+cache not warmed at build time) every worker crashed on its first request.
+
+On these releases `function_hook = auto` therefore uses the `execute` backend,
+the one PHP 7 uses, with the same [differences](#php-7). One more: opcache's
+JIT refuses extensions that replace `zend_execute_ex`, so where the JIT is
+configured it turns itself off with a startup warning (it is off by default on
+8.1, `opcache.jit_buffer_size = 0`).
+
+Ubuntu 22.04 ships 8.1.2 and backported the fix in `8.1.2-1ubuntu2.15`, which
+still reports 8.1.2. On a fixed package, `function_hook = observer` gives the
+faster hook back. Updating PHP is the better fix.
 
 ### Swoole
 
@@ -413,6 +449,36 @@ that are off (`duration_histogram`, `category_histogram`, `collect_cpu`, and
 `collect_memory` or `collect_sizes` if you turn them off) say which setting
 they need.
 Per-call averages assume `sample_rate = 1`.
+
+## If PHP crashes
+
+A worker that dies on a signal (`exited on signal 11 (SIGSEGV)` in php-fpm's
+log, a 502 from nginx) is a bug to report. What helps most, in this order:
+
+1. The startup line (above, under [Settings](#settings)): the version, PHP
+   and the effective settings.
+2. Whether it follows the application's mode: the same image with the
+   framework's debug mode on and off (`APP_DEBUG`), with a cache warmed at
+   build time and without, with a higher `memory_limit`.
+3. A backtrace. Release `.so` files keep their symbols, so a backtrace names
+   functions and lines. In a container, `core_pattern` is a host setting, and
+   a pipe to a host handler (systemd-coredump, apport) keeps the core from the
+   pod. Attaching gdb to a worker in a copy of the pod is often simpler
+   (the container needs the `SYS_PTRACE` capability). With `pm = static` and
+   `pm.max_children = 1`, every request reaches that one worker:
+
+   ```sh
+   apt-get install -y gdb
+   gdb -p "$(pgrep -f 'php-fpm: pool' | head -1)" -ex continue
+   # send one request that crashes; at the SIGSEGV, in gdb:
+   bt
+   ```
+
+4. `php_prometheus.function_hook = execute` as a test: if the crash goes away,
+   it is in the Observer API path.
+
+Turning debug mode off is a workaround, never the fix: the extension must not
+depend on how the application runs.
 
 ## Limits worth knowing
 

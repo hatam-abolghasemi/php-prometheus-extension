@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 0.2.3. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 0.2.4. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -100,11 +100,19 @@ request start and every 65536 calls instead.
 
 ### 3.1 Function calls
 
-| PHP | User functions | Internal functions |
+| PHP, backend | User functions | Internal functions |
 |---|---|---|
-| 7.0 to 7.4 | `zend_execute_ex` wrapper | `zend_execute_internal` wrapper |
-| 8.1 | Observer API (`zend_observer_fcall_register`) | `zend_execute_internal` wrapper |
-| 8.2+ | Observer API | Observer API |
+| 7.0 to 7.4, `execute` | `zend_execute_ex` wrapper | `zend_execute_internal` wrapper |
+| 8.1, `observer` | Observer API (`zend_observer_fcall_register`) | `zend_execute_internal` wrapper |
+| 8.2+, `observer` | Observer API | Observer API |
+| 8.x, `execute` | `zend_execute_ex` wrapper | `zend_execute_internal` wrapper |
+
+The backend is chosen once, at MINIT, by `php_prometheus.function_hook`
+(`auto`, `observer`, `execute`). `auto` takes `observer` on 8.x, except on
+8.1.0 to 8.1.2 (3.7), and `execute` on 7.x, the only backend 7.x builds have.
+The decision reads the running engine's `PHP_VERSION_ID` constant, not the
+headers the `.so` was built with: one 8.1 build serves 8.1.0 to 8.1.x, and
+constants are registered before any extension's MINIT.
 
 8.0 is not supported: the extension has never been built or tested against
 its Observer API, and 8.0 is out of support. PHP 7 is supported through a
@@ -120,7 +128,7 @@ extension); on 8.2+ it never touches that pointer. The choice is made at compile
 time from `PHP_VERSION_ID`, so one function is never seen by two hooks and
 nothing is counted twice.
 
-On PHP 8 the extension does **not** override `zend_execute_ex`. That keeps the JIT
+With the `observer` backend the extension does **not** override `zend_execute_ex`. That keeps the JIT
 working and removes every load-order requirement with Xdebug, Tideways, New
 Relic, Datadog and others: observers from several extensions run side by side
 by design. The pointers it does chain (`zend_execute_internal` on 8.1,
@@ -306,8 +314,14 @@ takes one of the 15 `E_*` names in lowercase (`warning`, `deprecated`,
 ### 3.6 PHP 7
 
 PHP 7 has no Observer API. Since 0.1.0 (7.4) and 0.2.0 (7.0 to 7.3) the
-extension supports it through a second backend, chosen at compile time from `PHP_VERSION_ID`; 8.x builds don't
-contain it.
+extension supports it through a second backend, the `execute` backend. Since
+0.2.4, 8.x builds contain it too, for 8.1.0 to 8.1.2 (3.7) and for anyone who
+sets `function_hook = execute`. On 8.x it differs in three places: `exit()`
+is an exception there and unwinds through the wrappers, so no `ZEND_EXIT`
+handler; the error callback is the 8.x `zend_error_cb` signature, wrapped only
+to end open calls (errors are still counted by the error observer, which runs
+first); and opcache's JIT turns itself off when `zend_execute_ex` is
+replaced.
 
 - **User functions** go through a `zend_execute_ex` wrapper: with the pointer
   replaced, the compiler emits `ZEND_DO_FCALL`, which calls through it, instead
@@ -316,7 +330,10 @@ contain it.
   calls `pp_begin`, the previous `zend_execute_ex`, and `pp_end`. The frame is
   freed when the call returns, so the shadow stack keeps the function from
   begin, and the return value pointer is read before the call: the caller's
-  slot, NULL when the result is unused.
+  slot, NULL when the result is unused. A generator's frame holds the
+  Generator object in that field, not a zval, so a resume never reads it
+  (before 0.2.4 it did, and the value's type came from the object's handle
+  number: a crash once enough Generators were alive).
 - **Generators**: from 7.1 the generator function's own call only creates
   the Generator; its frame has no `ZEND_CALL_GENERATOR` flag and is not
   observed. 7.0 creates it without entering the function. Each resume is
@@ -340,6 +357,36 @@ contain it.
 
 Cost, measured: about 106 ns per observed call at the defaults (115 ns on
 8.3 on the same machine), and 4 to 6 ns for a call that isn't observed.
+
+### 3.7 PHP 8.1.0 to 8.1.2: attribute instantiation
+
+`ReflectionAttribute::newInstance()` calls the attribute's constructor
+through a dummy call frame. On 8.1.0 to 8.1.2 that frame and its function
+live on the C stack, zeroed, with no run-time cache (php-src #81430, fixed in
+8.1.3 by allocating them on the VM stack). When an observed function ends and
+it was not the first observed frame, `zend_observer_fcall_end` walks the
+previous frames to find the last observed one, and reads the observer data of
+the dummy function: a NULL dereference. After a bailout,
+`zend_observer_fcall_end_all` walks the same chain with the stack already
+unwound. Any extension with an observer triggers it: the attribute's
+constructor needs to be observed, or to call something observed, while
+another observed call is open below.
+
+Frameworks instantiate attributes while building their container (Symfony's
+autoconfiguration, Laravel's attribute-based registration). With the
+container compiled at runtime, as in debug mode without a warmed cache, the
+first request of every worker crashed; with a warmed production cache the
+same code never runs during a request. That is why the extension, not the
+application's mode, has to change: `function_hook = auto` takes the `execute`
+backend on these three releases, and the Observer API is never registered
+there. The check is by version: distribution packages with the fix
+backported (Ubuntu 22.04's `8.1.2-1ubuntu2.15` and later) still report 8.1.2,
+and can set `observer` explicitly.
+
+Verified: a Symfony 6.4 application in debug mode under php-fpm on 8.1.2
+crashed every worker with the observer and none with `execute`; on 8.1.31
+neither crashed. Tests: `031-attribute-instantiation`, `032-attribute-bailout`
+and the php-fpm bailout case, with an 8.1.2 job in CI.
 
 ## 4. Shared memory layout
 
@@ -604,9 +651,22 @@ process groups in one time series.
 Prometheus sees the counters drop to 0 after a reload or restart. That is a
 counter reset, and `rate()` and `increase()` handle it by design.
 
-The same retry covers a real conflict (two PHP installations sharing a port).
-While it waits, the listener logs one warning to stderr, which reaches the
-SAPI's error log in most setups, and keeps retrying.
+The same retry covers a real conflict (two PHP installations sharing a port,
+or a CLI command started while php-fpm holds it). The first 30 seconds are
+quiet: a reload's old listener lets go within seconds, and a command that only
+inspects PHP (`php-fpm -m`, `-i`, `-t`) ends long before. After that the
+listener logs one warning to stderr, naming `errno 98` as a port held by
+another process, which reaches the SAPI's error log in most setups, and keeps
+retrying, backing off from 1 to 30 seconds. It never fails a request: the
+application runs the same with or without a listener.
+
+The listener also writes the startup line (README, Settings): the effective
+settings, the chosen function hook and why, once the group has lived 10
+seconds. The line is built at MINIT, before the fork, and the listener only
+writes it, so it stays free of engine calls after the fork. Starting the
+listener lazily, at the first request, was considered and left out: a fresh
+pod would refuse scrapes until its first request, and choosing which process
+of a group owns the port would need to know the process manager.
 
 ### 7.4 One port per process group
 
@@ -773,6 +833,7 @@ the setting and uses the default.
 | Setting | Default | Valid values |
 |---|---|---|
 | `php_prometheus.enable` | `1` | bool; `0` registers no hook at all |
+| `php_prometheus.function_hook` | `auto` | `auto`, `observer` (8.x only), `execute`; see 3.1 and 3.7 |
 | `php_prometheus.listen` | `127.0.0.1:9970` | `host:port`, `host:port-port`; empty disables the listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf`, `inclusive` |
 | `php_prometheus.functions` | `app` | `app`: user functions outside `exclude_paths` and categorized built-ins; `all` |
@@ -845,7 +906,9 @@ About the extension itself: `php_prometheus_functions_tracked`,
 `php_prometheus_workers` (processes that ran code and are still alive, so an
 fpm master that never serves a request is not counted),
 `php_prometheus_scrape_duration_seconds` (the previous scrape's),
-`php_prometheus_shm_bytes`, `php_prometheus_info{version,php_version,mode}`.
+`php_prometheus_shm_bytes`, `php_prometheus_info{version,php_version,mode,function_hook}`
+(`php_version` is the running engine's, since 0.2.4; before, the headers' the
+`.so` was built with).
 
 Naming: the original idea used `php_function_call_count` and
 `php_function_process_duration`. These follow Prometheus conventions instead:
