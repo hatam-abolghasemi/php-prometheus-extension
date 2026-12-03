@@ -25,6 +25,9 @@ jobs:
         ts: [nts, zts]
         libc: [glibc]
         include:
+          # 8.1.0 to 8.1.2 crash with any observer on attribute instantiation (php-src #81430):
+          # Ubuntu 22.04 ships 8.1.2
+          - {php: "8.1.2", ts: nts, libc: glibc}
           - {php: "7.0", ts: nts, libc: musl}
           - {php: "7.4", ts: nts, libc: musl}
           - {php: "8.4", ts: nts, libc: musl}
@@ -44,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Build with sanitizers and run the tests
+      - name: Build with sanitizers and run the tests with both function hooks
         run: |
           docker run --rm -v "$PWD:/src" php:8.4-cli sh -euc '
             apt-get update -qq >/dev/null && apt-get install -y -qq $PHPIZE_DEPS >/dev/null
@@ -58,7 +61,9 @@ jobs:
             export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:verify_asan_link_order=0
             export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
             export LD_PRELOAD="/tmp/nodeepbind.so:$(gcc -print-file-name=libasan.so):$(gcc -print-file-name=libubsan.so)"
-            NO_INTERACTION=1 REPORT_EXIT_STATUS=1 make test TESTS="-q --show-diff tests/"'
+            NO_INTERACTION=1 REPORT_EXIT_STATUS=1 make test TESTS="-q --show-diff tests/"
+            NO_INTERACTION=1 REPORT_EXIT_STATUS=1 TEST_PHP_ARGS="-d php_prometheus.function_hook=execute" \
+              make test TESTS="-q --show-diff tests/"'
 
   fpm:
     name: php-fpm ${{ matrix.php }}
@@ -66,13 +71,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ["7.0", "7.4", "8.1", "8.4", "8.6"]
+        php: ["7.0", "7.4", "8.1.2", "8.1", "8.4", "8.6"]
     steps:
       - uses: actions/checkout@v7
       - name: Debian archive keys for PHP 7.0's retired Debian (stretch)
         if: matrix.php == '7.0'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq debian-archive-keyring
-      - name: Workers, reload, daemonize and stop under php-fpm
+      - name: Workers, reload, bailouts, daemonize and stop under php-fpm
         run: |
           docker run --rm -v "$PWD:/src" -v /usr/share/keyrings:/host-keyrings:ro php:${{ matrix.php }}-fpm sh -euc '
             /src/.github/scripts/build.sh --no-test   # repairs the package sources of retired Debian releases first

@@ -58,8 +58,17 @@ if ! php -n -r 'exit(extension_loaded("Zend OPcache") ? 0 : 1);'; then
     && rm -f "$PHP_INI_DIR/conf.d/docker-php-ext-opcache.ini"; } || true
   OPC="-d zend_extension=$so"
 fi
-for args in "" "$OPC -d opcache.enable_cli=1" \
-            "$OPC -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M"; do
+JIT="$OPC -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M"
+# 8.1.0 to 8.1.2 use the zend_execute_ex backend, which opcache's JIT refuses
+# (it turns itself off with a startup warning): no JIT run there
+php -n -r 'exit(PHP_VERSION_ID >= 80100 && PHP_VERSION_ID <= 80102 ? 0 : 1);' && JIT=""
+for args in "" "$OPC -d opcache.enable_cli=1" ${JIT:+"$JIT"}; do
   echo "== make test ${args:-without opcache}"
   NO_INTERACTION=1 REPORT_EXIT_STATUS=1 TEST_PHP_ARGS="$args" make test TESTS="-q --show-diff tests/"
 done
+# PHP 8: the zend_execute_ex backend too (PHP 7's, and 8.1.0 to 8.1.2's by default)
+if php -n -r 'exit(PHP_VERSION_ID >= 80000 ? 0 : 1);'; then
+  args="$OPC -d opcache.enable_cli=1 -d php_prometheus.function_hook=execute"
+  echo "== make test $args"
+  NO_INTERACTION=1 REPORT_EXIT_STATUS=1 TEST_PHP_ARGS="$args" make test TESTS="-q --show-diff tests/"
+fi
