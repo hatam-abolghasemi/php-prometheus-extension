@@ -82,6 +82,9 @@
     <file name="028-slot-recycling.phpt" role="test"/>
     <file name="029-app-categories.phpt" role="test"/>
     <file name="030-app-categories-set.phpt" role="test"/>
+    <file name="031-attribute-instantiation.phpt" role="test"/>
+    <file name="032-attribute-bailout.phpt" role="test"/>
+    <file name="034-invalid-ini-more.phpt" role="test"/>
     <dir name="fixtures">
      <dir name="vendor">
       <dir name="acme">

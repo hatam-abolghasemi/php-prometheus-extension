@@ -1,16 +1,20 @@
 /*
  * The hot path: begin and end of every observed call.
  *
- * PHP 8.2+: the Observer API sees user and internal functions.
- * PHP 8.1:  the Observer API sees user functions only (it asserts on internal
- *           ones), so internal functions go through a zend_execute_internal
- *           wrapper. One hook per function type: nothing is counted twice.
- * PHP 7:    no Observer API: user functions go through a zend_execute_ex
- *           wrapper, internal ones through the same zend_execute_internal
- *           wrapper as 8.1. A fatal error or exit() unwinds with a longjmp
- *           that skips the wrappers' ends, so calls still open are ended as
- *           "abort" just before (pp_abort_all, from the error callback and a
- *           ZEND_EXIT opcode handler).
+ * Two backends, chosen at MINIT (pp_cfg.hook, see php_prometheus.c):
+ *
+ * observer (8.x default):
+ *   PHP 8.2+: the Observer API sees user and internal functions.
+ *   PHP 8.1:  the Observer API sees user functions only (it asserts on
+ *             internal ones), so internal functions go through a
+ *             zend_execute_internal wrapper. One hook per function type:
+ *             nothing is counted twice.
+ * execute (7.x always; 8.1.0 to 8.1.2 by default; any 8.x on request):
+ *   user functions go through a zend_execute_ex wrapper, internal ones
+ *   through the zend_execute_internal wrapper. A fatal error unwinds with a
+ *   longjmp that skips the wrappers' ends, so calls still open are ended as
+ *   "abort" just before (pp_abort_all, from the error callback; on 7.x also
+ *   from a ZEND_EXIT opcode handler, since exit() is an exception from 8.0).
  *
  * Per call: no allocation, no lock, no syscall besides vDSO clock reads.
  */
@@ -234,6 +238,13 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 	pp_slot *s;
 
 	if (UNEXPECTED(i < 0)) {
+		/* After a fatal error the execute backend has already ended every open
+		 * call as abort (pp_abort_all). On some PHP 8 builds (seen on 8.3) the
+		 * zend_execute_ex wrappers still get to their end afterwards: those
+		 * calls are not on the stack any more, and must not count twice. */
+		if (PPG(bailing) && pp_cfg.hook == PP_HOOK_EXECUTE) {
+			return;
+		}
 		/* the stack was full at begin: count it, but no time and no leaf test */
 		if (pp_cfg.mode != PP_MODE_LEAF) {
 			pp_add(&slot_of(e, func)->calls[status], 1);
@@ -338,9 +349,12 @@ static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
 	}
 	return (zend_observer_fcall_handlers){pp_begin, pp_end};
 }
-#else
+#endif
+
 static void (*prev_execute_ex)(zend_execute_data *ex);
+#if PHP_VERSION_ID < 80000
 static user_opcode_handler_t prev_exit_handler;
+#endif
 
 /*
  * Every user function call (and each generator resume) when zend_execute_ex is
@@ -370,6 +384,7 @@ static void pp_execute_ex(zend_execute_data *ex)
 	pp_end_fn(ex, f, rv);
 }
 
+#if PHP_VERSION_ID < 80000
 /* exit() bails out without an exception on 7.x: end the open calls first */
 static int pp_exit_handler(zend_execute_data *ex)
 {
@@ -380,7 +395,6 @@ static int pp_exit_handler(zend_execute_data *ex)
 }
 #endif
 
-#if PHP_VERSION_ID < 80200
 static void (*prev_execute_internal)(zend_execute_data *ex, zval *rv);
 
 static void pp_execute_internal(zend_execute_data *ex, zval *rv)
@@ -405,40 +419,52 @@ passthrough:
 		execute_internal(ex, rv);
 	}
 }
-#endif
+
+static bool internal_hooked, execute_hooked;
+
+static void hook_internal(void)
+{
+	prev_execute_internal = zend_execute_internal;
+	zend_execute_internal = pp_execute_internal;
+	internal_hooked = true;
+}
 
 void pp_hooks_register(void)
 {
 #if PHP_VERSION_ID >= 80000
-	/* must run in MINIT: observers are fixed at zend_observer_post_startup */
-	zend_observer_fcall_register(pp_observer_init);
-#else
+	if (pp_cfg.hook == PP_HOOK_OBSERVER) {
+		/* must run in MINIT: observers are fixed at zend_observer_post_startup */
+		zend_observer_fcall_register(pp_observer_init);
+#if PHP_VERSION_ID < 80200
+		hook_internal();
+#endif
+		return;
+	}
+#endif
 	prev_execute_ex = zend_execute_ex;
 	zend_execute_ex = pp_execute_ex;
+	execute_hooked = true;
+#if PHP_VERSION_ID < 80000
 	prev_exit_handler = zend_get_user_opcode_handler(ZEND_EXIT);
 	zend_set_user_opcode_handler(ZEND_EXIT, pp_exit_handler);
 #endif
-#if PHP_VERSION_ID < 80200
-	prev_execute_internal = zend_execute_internal;
-	zend_execute_internal = pp_execute_internal;
-#endif
+	hook_internal();
 }
 
 void pp_hooks_unregister(void)
 {
-#if PHP_VERSION_ID < 80000
-	if (zend_execute_ex == pp_execute_ex) {
+	if (execute_hooked && zend_execute_ex == pp_execute_ex) {
 		zend_execute_ex = prev_execute_ex;
 	}
-	if (zend_get_user_opcode_handler(ZEND_EXIT) == pp_exit_handler) {
+#if PHP_VERSION_ID < 80000
+	if (execute_hooked && zend_get_user_opcode_handler(ZEND_EXIT) == pp_exit_handler) {
 		zend_set_user_opcode_handler(ZEND_EXIT, prev_exit_handler);
 	}
 #endif
-#if PHP_VERSION_ID < 80200
-	if (zend_execute_internal == pp_execute_internal) {
+	if (internal_hooked && zend_execute_internal == pp_execute_internal) {
 		zend_execute_internal = prev_execute_internal;
 	}
-#endif
+	execute_hooked = internal_hooked = false;
 }
 
 static uint32_t pow2_at_least(uint32_t v)

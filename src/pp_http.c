@@ -743,8 +743,12 @@ static bool scrape_step(conn_t *c, out_t *o)
 			o_simple(o, "php_prometheus_shm_bytes", "gauge",
 				"Size of the shared memory block.", pp_hdr->total_bytes, false);
 			o_family(o, "php_prometheus_info", "gauge", "Build and settings of the extension; always 1.");
-			o_str(o, "php_prometheus_info{version=\"" PHP_PROMETHEUS_VERSION "\",php_version=\"" PHP_VERSION "\",mode=\"");
+			o_str(o, "php_prometheus_info{version=\"" PHP_PROMETHEUS_VERSION "\",php_version=\"");
+			o_str(o, pp_cfg.php_version);
+			o_str(o, "\",mode=\"");
 			o_str(o, mode_names[pp_hdr->mode < 3 ? pp_hdr->mode : 0]);
+			o_str(o, "\",function_hook=\"");
+			o_str(o, pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer");
 			o_str(o, "\"} 1\n");
 			c->fam++;
 			return true;

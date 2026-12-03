@@ -63,6 +63,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "3600",         PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.zero_series",     "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.function_hook",   "auto",          PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
 /*
@@ -135,6 +136,61 @@ static void parse_mode(void)
 	} else {
 		bad("php_prometheus.mode", v, "leaf, self or inclusive", "self");
 		pp_cfg.mode = PP_MODE_SELF;
+	}
+}
+
+/* The running engine's version: a .so built against 8.1.31's headers also
+ * loads into 8.1.2. Constants are registered before any extension's MINIT. */
+static long runtime_version(void)
+{
+	zval *v = zend_get_constant_str("PHP_VERSION_ID", sizeof("PHP_VERSION_ID") - 1);
+	zval *s = zend_get_constant_str("PHP_VERSION", sizeof("PHP_VERSION") - 1);
+	const char *str = s && Z_TYPE_P(s) == IS_STRING ? Z_STRVAL_P(s) : PHP_VERSION;
+	snprintf(pp_cfg.php_version, sizeof(pp_cfg.php_version), "%s", str);
+	return v && Z_TYPE_P(v) == IS_LONG ? (long) Z_LVAL_P(v) : (long) PHP_VERSION_ID;
+}
+
+/*
+ * observer: the Observer API (8.x). execute: wrap zend_execute_ex and
+ * zend_execute_internal, the only way on 7.x. auto: observer, except on PHP
+ * 8.1.0 to 8.1.2, where any observer crashes the process when an attribute's
+ * constructor runs through ReflectionAttribute::newInstance (php-src #81430,
+ * fixed in 8.1.3). Symfony and Laravel do that when they build their
+ * container, so a debug-mode first request crashed every worker. Distribution
+ * packages that backported the fix still report 8.1.2 (Ubuntu 22.04's
+ * 8.1.2-1ubuntu2.15 and later): set observer there to get the faster hook.
+ */
+static const char *hook_reason = "";
+
+static void parse_hook(void)
+{
+	const char *v = ini("php_prometheus.function_hook");
+	long id = runtime_version();
+	bool observer_ok = PHP_VERSION_ID >= 80000;
+
+	if (!strcmp(v, "observer") && observer_ok) {
+		pp_cfg.hook = PP_HOOK_OBSERVER;
+		hook_reason = "set";
+	} else if (!strcmp(v, "execute")) {
+		pp_cfg.hook = PP_HOOK_EXECUTE;
+		hook_reason = "set";
+	} else {
+		if (!strcmp(v, "observer")) {
+			php_error_docref(NULL, E_WARNING,
+				"php_prometheus.function_hook: observer needs PHP 8.0 or newer; using execute");
+		} else if (strcmp(v, "auto") != 0) {
+			bad("php_prometheus.function_hook", v, "auto, observer or execute", "auto");
+		}
+		if (!observer_ok) {
+			pp_cfg.hook = PP_HOOK_EXECUTE;
+			hook_reason = "auto: PHP 7";
+		} else if (id >= 80100 && id <= 80102) {
+			pp_cfg.hook = PP_HOOK_EXECUTE;
+			hook_reason = "auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430";
+		} else {
+			pp_cfg.hook = PP_HOOK_OBSERVER;
+			hook_reason = "auto";
+		}
 	}
 }
 
@@ -373,10 +429,12 @@ static void parse_config(void)
 	pp_names_config(ini("php_prometheus.include"), ini("php_prometheus.exclude"),
 		ini("php_prometheus.exclude_paths"), ini("php_prometheus.categories"),
 		ini("php_prometheus.app_categories"));
+	parse_hook();
 	if (pp_cfg.listen && !(read_token() && resolve_user())) {
 		pp_cfg.listen = false;
 	}
 }
+
 
 static PHP_GINIT_FUNCTION(php_prometheus)
 {
@@ -470,10 +528,11 @@ static PHP_MINFO_FUNCTION(php_prometheus)
 	php_info_print_table_row(2, "Version", PHP_PROMETHEUS_VERSION);
 	php_info_print_table_row(2, "Mode", modes[pp_cfg.mode]);
 	php_info_print_table_row(2, "Functions", pp_cfg.app_only ? "app" : "all");
-	php_info_print_table_row(2, "Function hook", PHP_VERSION_ID < 80000
-		? "zend_execute_ex (user) + zend_execute_internal (internal)"
+	php_info_print_table_row(2, "Function hook", pp_cfg.hook == PP_HOOK_EXECUTE
+		? "execute: zend_execute_ex (user) + zend_execute_internal (internal)"
 		: PHP_VERSION_ID < 80200
-		? "Observer API (user) + zend_execute_internal (internal)" : "Observer API");
+		? "observer: Observer API (user) + zend_execute_internal (internal)" : "observer: Observer API");
+	php_info_print_table_row(2, "Function hook chosen by", hook_reason);
 	php_info_print_table_end();
 	DISPLAY_INI_ENTRIES();
 }

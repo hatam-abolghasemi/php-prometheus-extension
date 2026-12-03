@@ -21,6 +21,7 @@
 static int (*prev_gc)(void);
 #if PHP_VERSION_ID >= 80000
 static zend_class_entry *(*prev_autoload)(zend_string *name, zend_string *lc_name);
+static void (*prev_error_cb8)(int type, zend_string *file, const uint32_t line, zend_string *msg);
 #else
 #if PHP_VERSION_ID < 70200
 typedef void (*zif_handler)(INTERNAL_FUNCTION_PARAMETERS);
@@ -65,6 +66,21 @@ static void pp_error_cb(int type, zend_string *file, uint32_t line, zend_string 
 	(void) line;
 	(void) msg;
 	count_error(type);
+}
+
+/*
+ * The execute backend on 8.x (pp_hooks.c): a fatal error bails out past the
+ * zend_execute_ex wrappers, so their ends never run; end the open calls here,
+ * as abort. Called after the error observer above (which set bailing) and only
+ * for errors that reach PHP's own handler, so an E_USER_ERROR a user handler
+ * took does not end anything.
+ */
+static void pp_error_cb_execute(int type, zend_string *file, const uint32_t line, zend_string *msg)
+{
+	if (pp_hdr && PPG(bailing) && PPG(cache)) {
+		pp_abort_all();
+	}
+	prev_error_cb8(type, file, line, msg);
 }
 #else
 /*
@@ -134,6 +150,10 @@ void pp_runtime_register(void)
 {
 #if PHP_VERSION_ID >= 80000
 	zend_observer_error_register(pp_error_cb);
+	if (pp_cfg.hook == PP_HOOK_EXECUTE) {
+		prev_error_cb8 = zend_error_cb;
+		zend_error_cb = pp_error_cb_execute;
+	}
 #else
 	prev_error_cb = zend_error_cb;
 	zend_error_cb = pp_error_cb74;
@@ -166,6 +186,9 @@ void pp_runtime_unregister(void)
 #if PHP_VERSION_ID >= 80000
 	if (zend_autoload == pp_autoload) {
 		zend_autoload = prev_autoload;
+	}
+	if (zend_error_cb == pp_error_cb_execute) {
+		zend_error_cb = prev_error_cb8;
 	}
 #else
 	if (zend_error_cb == pp_error_cb74) {

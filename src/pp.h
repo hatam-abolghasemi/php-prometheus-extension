@@ -38,6 +38,9 @@
 #define PP_FIRST_NAMED   (2 * PP_MAX_CATS)
 
 enum { PP_MODE_LEAF = 0, PP_MODE_SELF = 1, PP_MODE_INCLUSIVE = 2 };
+/* how calls are seen: the Observer API (8.x), or wrapping zend_execute_ex and
+ * zend_execute_internal (7.x, and 8.1.0 to 8.1.2, see php_prometheus.c) */
+enum { PP_HOOK_OBSERVER = 0, PP_HOOK_EXECUTE = 1 };
 enum { PP_OK = 0, PP_EXCEPTION = 1, PP_ABORT = 2 };
 /* RETIRING: idle, being recycled by the listener; still written in scrapes.
  * TOMBSTONE: recycled; free to claim, but probe chains continue past it. */
@@ -152,6 +155,8 @@ typedef struct {
 typedef struct {
 	bool     enable;
 	uint32_t mode;
+	uint32_t hook;           /* PP_HOOK_*: chosen at MINIT from function_hook and the running PHP */
+	char     php_version[24];/* of the running engine, not of the headers the .so was built with */
 	bool     app_only;       /* functions=app: user code outside exclude_paths + categorized built-ins */
 	bool     app_constructors; /* functions=app: observe constructors defined in the app's code too */
 	uint32_t app_cats;       /* functions=app: bit per category whose built-ins are observed */
