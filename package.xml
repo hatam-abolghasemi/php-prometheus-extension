@@ -13,17 +13,17 @@
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-11-30</date>
+ <date>2026-12-04</date>
  <version>
-  <release>0.2.3</release>
-  <api>0.2.3</api>
+  <release>0.2.4</release>
+  <api>0.2.4</api>
  </version>
  <stability>
   <release>alpha</release>
   <api>alpha</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>php_prometheus_workers is counted on builds from PHP 7.0 images and on kernels without MADV_WIPEONFORK. See CHANGELOG.md.</notes>
+ <notes>No more SIGSEGV on PHP 8.1.0 to 8.1.2 when a framework builds its container at runtime (php-src #81430): those releases use the zend_execute_ex backend. New setting php_prometheus.function_hook. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>

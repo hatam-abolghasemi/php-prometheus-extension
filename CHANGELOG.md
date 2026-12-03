@@ -1,6 +1,64 @@
 # Changelog
 
-## Unreleased
+## 0.2.4
+
+### Fixed
+
+- **Every php-fpm worker crashed (SIGSEGV) on PHP 8.1.0 to 8.1.2 when a
+  framework built its container at runtime**, for example Symfony in debug
+  mode without a warmed cache: every request returned 502, while the same
+  image with `APP_DEBUG=0` worked. The cause is in the engine
+  ([php-src #81430](https://bugs.php.net/bug.php?id=81430), fixed in 8.1.3):
+  `ReflectionAttribute::newInstance()` runs an attribute's constructor
+  through a call frame built on the C stack, and the Observer API reads it
+  when an observed call ends, or after a fatal error. Any extension with an
+  observer triggers it; frameworks instantiate attributes while compiling
+  their container. Ubuntu 22.04 ships 8.1.2. On 8.1.0 to 8.1.2 the extension
+  now uses its `zend_execute_ex` backend, the one PHP 7 uses, and never
+  registers an observer there. Reproduced with a Symfony 6.4 application
+  under php-fpm on 8.1.2; regression tests run on 8.1.2 in CI.
+- **PHP 7 builds could crash with many live generators.** The
+  `zend_execute_ex` wrapper read a generator's return slot, which holds the
+  Generator object, as a value, so its type came from the object's handle
+  number. With output sizes on (the default), a handle whose low byte looked
+  like a string or an array dereferenced garbage. Generator resumes no longer
+  read it. Found while testing the `execute` backend on PHP 8.
+- **`php-fpm -m`, `-i`, `-t` and short CLI commands printed "cannot listen on
+  port 9970 (errno 98)"** when php-fpm already held the port. The listener
+  now retries quietly for 30 seconds (a reload's old listener lets go within
+  seconds), then warns once, naming errno 98 as a port held by another
+  process, and backs off from 1 to 30 seconds. The application runs the same
+  with or without a listener.
+- **`php_prometheus_info`'s `php_version` was the version of the headers the
+  `.so` was built with**, not of the PHP running it: a release `.so` built on
+  8.1.31 reported 8.1.31 on 8.1.2. It now reports the running engine's.
+
+### Added
+
+- **`php_prometheus.function_hook`** (`auto`, the default, `observer` or
+  `execute`): how calls are seen. `auto` uses the Observer API on PHP 8,
+  except on 8.1.0 to 8.1.2, and the `zend_execute_ex` backend on PHP 7.
+  Distribution packages with the engine fix backported still report 8.1.2
+  (Ubuntu's `8.1.2-1ubuntu2.15` and later): set `observer` there for the
+  faster hook. On 8.1.0 to 8.1.2, opcache's JIT turns itself off with a
+  startup warning where it is configured (off by default on 8.1).
+- **One startup line with the effective settings**, written by the listener
+  to the group's standard error once the group has lived 10 seconds: the
+  version, the running PHP, the function hook and why it was chosen,
+  `listen`, `functions`, `mode`, `exclude_paths`, `max_functions` and
+  `max_stack`, each marked when it is the default. Commands that only inspect
+  PHP end before it and print nothing.
+- **`function_hook` label on `php_prometheus_info`**, and a hook column in
+  the Grafana dashboard's Pod Status table.
+- **README: "If PHP crashes"**: what to collect, how to get a backtrace from
+  a container, which checks to try first.
+- **Tests**: attribute instantiation with and without a fatal error inside
+  the constructor, the `execute` backend with generators, invalid
+  `function_hook`, `max_functions` and `max_stack` values, the smallest
+  limits, and a php-fpm case where workers hit `memory_limit`, `exit()` deep
+  in a call stack and an attribute constructor, then serve normal requests.
+  CI runs the suite with `function_hook = execute` on every PHP 8 version, in
+  the sanitizer job too, and adds PHP 8.1.2 to the test and php-fpm jobs.
 
 ### Release workflow
 
@@ -28,7 +86,7 @@
 - **The hot-path cost in the design is the measured one**, about 115 ns per
   observed call at the defaults from `bench/`, instead of the 60 to 90 ns
   estimate written before the benchmark existed.
-- **The `install.sh` example pins 0.2.3** instead of 0.0.5, which has no
+- **The `install.sh` example pins 0.2.4** instead of 0.0.5, which has no
   PHP 7 builds.
 
 ## 0.2.3
