@@ -655,7 +655,7 @@
         "spec": {
           "id": 7,
           "title": "Pod Status",
-          "description": "One row per pod running the extension: extension and PHP version, mode, live PHP processes, calls and function time per second over the time range, exceptions in range, and how full its function table is.",
+          "description": "One row per pod running the extension: extension and PHP version, mode, function hook, live PHP processes, calls and function time per second over the time range, exceptions in range, and how full its function table is.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -673,7 +673,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (pod, namespace, version, php_version, mode) (php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"})",
+                        "expr": "max by (pod, namespace, version, php_version, mode, function_hook) (php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"})",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -872,6 +872,7 @@
                           "version",
                           "php_version",
                           "mode",
+                          "function_hook",
                           "Value #proc",
                           "Value #calls",
                           "Value #busy",
@@ -896,12 +897,13 @@
                         "version": 2,
                         "php_version": 3,
                         "mode": 4,
-                        "Value #proc": 5,
-                        "Value #calls": 6,
-                        "Value #busy": 7,
-                        "Value #exc": 8,
-                        "Value #slots": 9,
-                        "Value #other": 10
+                        "Value #proc": 6,
+                        "Value #calls": 7,
+                        "Value #busy": 8,
+                        "Value #exc": 9,
+                        "Value #slots": 10,
+                        "Value #other": 11,
+                        "function_hook": 5
                       },
                       "renameByName": {
                         "Value #proc": "processes",
@@ -910,7 +912,8 @@
                         "Value #exc": "exceptions",
                         "Value #slots": "slots used",
                         "Value #other": "in other",
-                        "php_version": "php"
+                        "php_version": "php",
+                        "function_hook": "hook"
                       }
                     }
                   }
@@ -1103,6 +1106,39 @@
                       "id": "byName",
                       "scope": "series",
                       "options": "mode"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 85
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "pill"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "palette-classic-by-name"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "hook"
                     },
                     "properties": [
                       {
