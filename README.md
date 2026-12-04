@@ -300,8 +300,14 @@ calls the event dispatcher, and none of those is an entrypoint.
   an `entrypoint` label (`""` outside any entrypoint). That is one series per
   pair, in `max_functions`.
 - CPU time is the thread's CPU clock, read at the start and end of each
-  entrypoint call. Under coroutines (Swoole) every coroutine that ran on the
-  thread in between counts too: an upper bound there.
+  entrypoint call, inside the wall clock window, so it never exceeds the
+  duration and `duration - cpu` (waiting) is never negative. Under
+  coroutines (Swoole) every coroutine that ran on the thread in between
+  counts too: an upper bound there.
+- `entrypoint_callers = "*"` (or any glob of only wildcards) makes every
+  function called through a callable an entrypoint: event listeners,
+  container factories, autoloaders. The extension warns at startup; use the
+  presets above.
 
 Cost: about 8 ns per observed call for the check with `entrypoint_callers`
 set, and per request about 0.1 µs per entrypoint plus 0.4 µs for its CPU time
@@ -614,14 +620,18 @@ sum by (name) (rate(php_function_memory_peak_bytes_total[5m]))
 dashboard (schema v2) with seven tabs: Overview, Functions, Entrypoints,
 Connections, Categories, Resources and Runtime. Import it under Dashboards → New → Import.
 
-It filters by `k8s_source_cluster`, `namespace` and `pod`, the labels a
-Kubernetes scrape usually adds, and by category, function, entrypoint and
-connection target; Top N sets how
-many functions the top-N panels show. Where your scrapes carry no cluster label, the
-Cluster filter stays empty and every panel still works. Panels for settings
-that are off (`duration_histogram`, `category_histogram`, `collect_cpu`, and
-`collect_memory` or `collect_sizes` if you turn them off) say which setting
-they need.
+The bar at the top filters every tab: cluster (`k8s_source_cluster`), one
+namespace, component and pod, the labels a Kubernetes scrape usually adds.
+Component is the Deployment, StatefulSet, DaemonSet or CronJob, read from the
+pod name, so it needs no kube-state-metrics. Each tab adds its own filters:
+category and function on Functions and Resources, category on Categories,
+entrypoint on Entrypoints, client type and target on Connections. Top panels
+show 10. Where your scrapes carry no cluster label, the Cluster filter stays
+empty and every panel still works. Panels for settings that are off
+(`duration_histogram`, `category_histogram`, `entrypoint_histogram`,
+`connection_histogram`, `entrypoint_callers`, `entrypoint_label_categories`,
+`collect_cpu`, and `collect_memory` or `collect_sizes` if you turn them off)
+say which setting they need.
 Per-call averages assume `sample_rate = 1`.
 
 ## If PHP crashes

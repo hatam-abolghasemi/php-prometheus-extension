@@ -683,7 +683,7 @@ Optional collectors, all off by default and taken only on sampled calls
 
 | Collector | What it records per call | Why it costs what it does |
 |---|---|---|
-| `collect_cpu` | thread CPU time during the call, for functions whose average timed duration so far is at least `cpu_min_duration` (default 1 ms; plain loads of the function's slot decide), counted in `cpu_calls` | `CLOCK_THREAD_CPUTIME_ID` is **not** in the vDSO: a real syscall, twice per call, about 350 ns: under 0.05% of a 1 ms function, most of a 2 µs one |
+| `collect_cpu` | thread CPU time during the call, for functions whose average timed duration so far is at least `cpu_min_duration` (default 1 ms; plain loads of the function's slot decide), counted in `cpu_calls` | `CLOCK_THREAD_CPUTIME_ID` is **not** in the vDSO: a real syscall, twice per call, about 350 ns: under 0.05% of a 1 ms function, most of a 2 µs one. Read inside the wall clock window (last at begin, first at end), so its own cost and the bookkeeping fall outside both, and capped at the duration: CPU never exceeds wall time |
 | `collect_memory` | **peak**: highest PHP heap usage seen at function boundaries during the call, minus usage at its start; **retained**: usage at the end minus at the start, 0 when negative | reads the Zend heap's size field (`zend_memory_usage(0)`), no syscall, at the begin and end of every observed call while it is on |
 | `collect_sizes` | first 16 arguments' and the return value's shallow size | reads arg count, then type plus `ZSTR_LEN` or `zend_hash_num_elements`; never calls `__toString` or touches object internals |
 
