@@ -70,6 +70,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.entrypoint_cpu",         "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", "",  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_entrypoints",        "256",    PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.cpu_min_duration",       "0.001",  PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
 /*
@@ -279,6 +280,17 @@ static void parse_buckets(void)
 	}
 }
 
+static void parse_cpu_min(void)
+{
+	const char *v = ini("php_prometheus.cpu_min_duration");
+	if (*v && strspn(v, "0.") == strlen(v) && strchr(v, '0')) {
+		pp_cfg.cpu_min_ns = 0; /* parse_seconds() wants more than 0 */
+	} else if (!parse_seconds(v, strlen(v), &pp_cfg.cpu_min_ns)) {
+		bad("php_prometheus.cpu_min_duration", v, "seconds (0 measures every timed call)", "0.001");
+		pp_cfg.cpu_min_ns = 1000000;
+	}
+}
+
 static bool parse_listen_str(const char *v)
 {
 	char host[64];
@@ -421,6 +433,7 @@ static void parse_config(void)
 	pp_cfg.max_functions = ini_uint("php_prometheus.max_functions", 64, 16384, 1024);
 	pp_cfg.max_stack = ini_uint("php_prometheus.max_stack", 64, 8192, 512);
 	pp_cfg.collect_cpu = ini_bool("php_prometheus.collect_cpu", false);
+	parse_cpu_min();
 	pp_cfg.collect_memory = ini_bool("php_prometheus.collect_memory", true);
 	pp_cfg.collect_sizes = ini_bool("php_prometheus.collect_sizes", true);
 	pp_cfg.duration_histogram = ini_bool("php_prometheus.duration_histogram", false);

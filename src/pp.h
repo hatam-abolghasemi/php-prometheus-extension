@@ -78,7 +78,8 @@ typedef struct {
 	uint64_t in_bytes;
 	uint64_t out_bytes;
 	uint64_t timed;             /* calls whose duration was measured */
-	uint64_t reserved_v2[5];
+	uint64_t cpu_calls;         /* calls whose CPU time was read (cpu_min_duration) */
+	uint64_t reserved_v2[4];
 
 	uint64_t hash;
 	uint32_t state;
@@ -178,6 +179,7 @@ typedef struct {
 	uint32_t max_entrypoints;
 	uint32_t max_stack;
 	bool     collect_cpu, collect_memory, collect_sizes;
+	uint64_t cpu_min_ns;     /* collect_cpu: read the CPU clock only for functions averaging this long */
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
@@ -238,6 +240,7 @@ typedef struct {
 #define PP_FR_HAD_CHILD   2u
 #define PP_FR_DEAD        4u
 #define PP_FR_ENTRY       8u  /* an entrypoint: its inclusive time goes to its entrypoint slot */
+#define PP_FR_CPU         32u /* its CPU clock was read at begin (collect_cpu, cpu_min_duration) */
 #define PP_FR_TRANSPARENT 16u /* an entrypoint not observed as a function (excluded): no function
                                  series, not a parent: its callees' parent is the next one up */
 #define PP_NO_SLOT        UINT32_MAX

@@ -92,6 +92,7 @@
     <file name="038-entrypoint-label.phpt" role="test"/>
     <file name="039-entrypoint-overflow.phpt" role="test"/>
     <file name="040-entrypoints-off.phpt" role="test"/>
+    <file name="041-cpu-min-duration.phpt" role="test"/>
     <dir name="fixtures">
      <dir name="vendor">
       <dir name="acme">

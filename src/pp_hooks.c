@@ -228,6 +228,33 @@ static zend_always_inline uint8_t outcome(void)
 	return PPG(bailing) ? PP_ABORT : PP_OK;
 }
 
+/*
+ * collect_cpu: the CPU clock costs two syscalls per call (~350 ns or more), so
+ * it is read only for functions whose average timed duration so far is at
+ * least cpu_min_duration, and for functions whose slot has no timed call yet
+ * (sampling), and always for functions of entrypoint_label_categories. Not
+ * for a function without a slot: its first call (the slot is claimed at its
+ * end), and in leaf mode a function that calls others, which never records
+ * anything. Plain loads of the function's slot; a stale value
+ * after recycling only decides one call.
+ */
+static zend_always_inline bool cpu_worth_it(const zend_function *f)
+{
+	if (!pp_cfg.cpu_min_ns) {
+		return true;
+	}
+	const pp_centry *e = pp_resolve(f);
+	if (UNEXPECTED(pp_cfg.entry_label_cats & (UINT32_C(1) << e->cat))) {
+		return true; /* counted per entrypoint, in slots of their own: always measured */
+	}
+	if (e->slot == PP_SLOT_PENDING) {
+		return false;
+	}
+	const pp_slot *s = &pp_slots[e->slot];
+	uint64_t timed = __atomic_load_n(&s->timed, __ATOMIC_RELAXED);
+	return !timed || __atomic_load_n(&s->sum_ns, __ATOMIC_RELAXED) / timed >= pp_cfg.cpu_min_ns;
+}
+
 /* The entrypoint's own slot, claimed at its first call per process. */
 static uint32_t entry_slot(pp_centry *e, const zend_function *f)
 {
@@ -330,12 +357,13 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 	if (timed) {
 		f->flags |= PP_FR_TIMED;
 		f->in_bytes = pp_cfg.collect_sizes ? arg_bytes(ex) : 0;
-		if (pp_cfg.collect_cpu) {
+		if (pp_cfg.collect_cpu && cpu_worth_it(ex->func)) {
+			f->flags |= PP_FR_CPU;
 			f->cpu0 = cpu_ns();
 		}
 	}
 	if (entry && pp_cfg.entry_cpu) {
-		f->ep_cpu0 = (timed && pp_cfg.collect_cpu) ? f->cpu0 : cpu_ns();
+		f->ep_cpu0 = (f->flags & PP_FR_CPU) ? f->cpu0 : cpu_ns();
 	}
 	if (timed || entry) {
 		uint64_t t = now_ns();
@@ -505,7 +533,7 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 
 	if (f->flags & PP_FR_TIMED) {
 		dur = end - f->start_ns;
-		if (pp_cfg.collect_cpu) {
+		if (f->flags & PP_FR_CPU) {
 			cpu = cpu_ns() - f->cpu0;
 		}
 		if (parent >= 0) {
@@ -537,8 +565,9 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 				cpu = cpu > f->child_cpu ? cpu - f->child_cpu : 0;
 			}
 			observe(s, dur);
-			if (pp_cfg.collect_cpu) {
+			if (f->flags & PP_FR_CPU) {
 				pp_add(&s->cpu_ns, cpu);
+				pp_add(&s->cpu_calls, 1);
 			}
 			if (pp_cfg.collect_memory) {
 				pp_add(&s->mem_peak, peak);

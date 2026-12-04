@@ -136,7 +136,7 @@ static void o_family(out_t *o, const char *name, const char *type, const char *h
 /* ---------------------------------------------------------------- snapshot */
 
 typedef struct {
-	uint64_t calls[3], sum, last, timed, cpu, peak, retained, in, out;
+	uint64_t calls[3], sum, last, timed, cpu, cpu_calls, peak, retained, in, out;
 	uint64_t b[PP_MAX_BUCKETS];
 } snap_t;
 
@@ -153,6 +153,7 @@ static void snap_add(snap_t *d, const pp_slot *s, uint32_t nb)
 	d->sum += __atomic_load_n(&s->sum_ns, __ATOMIC_RELAXED);
 	d->timed += __atomic_load_n(&s->timed, __ATOMIC_RELAXED);
 	d->cpu += __atomic_load_n(&s->cpu_ns, __ATOMIC_RELAXED);
+	d->cpu_calls += __atomic_load_n(&s->cpu_calls, __ATOMIC_RELAXED);
 	d->peak += __atomic_load_n(&s->mem_peak, __ATOMIC_RELAXED);
 	d->retained += __atomic_load_n(&s->mem_retained, __ATOMIC_RELAXED);
 	d->in += __atomic_load_n(&s->in_bytes, __ATOMIC_RELAXED);
@@ -185,7 +186,7 @@ static seen_t *seen;
 enum { C_FREE, C_READ, C_WRITE };
 
 enum {
-	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_PEAK, F_RETAINED, F_IN, F_OUT,
+	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
 	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_CPU,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
 };
@@ -270,6 +271,7 @@ static void fold(uint32_t i)
 	pp_add(&r->sum_ns, take(&s->sum_ns));
 	pp_add(&r->timed, take(&s->timed));
 	pp_add(&r->cpu_ns, take(&s->cpu_ns));
+	pp_add(&r->cpu_calls, take(&s->cpu_calls));
 	pp_add(&r->mem_peak, take(&s->mem_peak));
 	pp_add(&r->mem_retained, take(&s->mem_retained));
 	pp_add(&r->in_bytes, take(&s->in_bytes));
@@ -567,7 +569,11 @@ static const struct { const char *name, *type, *help; uint32_t need; } fams[] = 
 	{"php_function_duration_seconds_histogram", "histogram",
 	 "Durations of sampled calls, measured as in php_function_duration_seconds_total.", PP_F_HIST},
 	{"php_function_cpu_seconds_total", "counter",
-	 "Thread CPU time of sampled calls, minus observed children in self mode.", PP_F_CPU},
+	 "Thread CPU time of the sampled calls counted in php_function_cpu_calls_total, minus their measured "
+	 "children in self mode. Divide by php_function_cpu_calls_total for the average.", PP_F_CPU},
+	{"php_function_cpu_calls_total", "counter",
+	 "Sampled calls whose CPU time was read: every sampled call of a function averaging at least "
+	 "php_prometheus.cpu_min_duration, none of a faster one.", PP_F_CPU},
 	{"php_function_memory_peak_bytes_total", "counter",
 	 "Sum over sampled calls of the highest PHP heap usage seen at function boundaries during the call, "
 	 "minus usage at its start. Divide by calls for the average.", PP_F_MEMORY},
@@ -622,7 +628,7 @@ static void o_slot_family(out_t *o, int fam, const char *name, size_t len, uint8
 		o_hist(o, m, "name", name, len, cat, v->b, v->sum);
 		return;
 	}
-	uint64_t x = fam == F_TIME ? v->sum : fam == F_CPU ? v->cpu : fam == F_PEAK ? v->peak
+	uint64_t x = fam == F_TIME ? v->sum : fam == F_CPU ? v->cpu : fam == F_CPU_CALLS ? v->cpu_calls : fam == F_PEAK ? v->peak
 		: fam == F_RETAINED ? v->retained : fam == F_IN ? v->in : v->out;
 	o_name_label(o, m, "", name, len, cat);
 	o_str(o, "} ");
