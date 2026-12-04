@@ -66,6 +66,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.function_hook",   "auto",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_callers",     "",       PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_passthrough", "",       PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_errors",      "0",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_histogram",   "0",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_cpu",         "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", "",  PHP_INI_SYSTEM, NULL)
@@ -470,6 +471,7 @@ static void parse_config(void)
 	pp_entry_config(ini("php_prometheus.entrypoint_callers"), ini("php_prometheus.entrypoint_passthrough"),
 		ini("php_prometheus.entrypoint_label_categories"));
 	pp_cfg.entry_histogram = ini_bool("php_prometheus.entrypoint_histogram", false);
+	pp_cfg.entry_errors = ini_bool("php_prometheus.entrypoint_errors", false) && pp_cfg.entrypoints;
 	pp_cfg.entry_cpu = ini_bool("php_prometheus.entrypoint_cpu", true);
 	pp_cfg.max_entrypoints = pp_cfg.entrypoints
 		? ini_uint("php_prometheus.max_entrypoints", 16, 4096, 256) : 0; /* no region when off */

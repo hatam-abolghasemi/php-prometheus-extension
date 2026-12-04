@@ -65,9 +65,10 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 #define PP_KIND_LABELED    4  /* a function inside one entrypoint: name is "function\x1fentrypoint" */
 #define PP_KIND_CONN       8  /* connects to one target: name is "type\x1ftarget\x1f0|1" (persistent) */
 #define PP_KIND_HTTP       16 /* curl transfers to one target: name is "scheme://host:port" */
+#define PP_KIND_EP_ERR     32 /* errors of one level in one entrypoint: name is "level\x1fentrypoint" */
 #define PP_KIND_TARGET     (PP_KIND_CONN | PP_KIND_HTTP)
-#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET) /* slots that are not php_function_* series */
-#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET) /* what makes two slots of one name different */
+#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR) /* slots that are not php_function_* series */
+#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR) /* what makes two slots of one name different */
 #define PP_LABEL_SEP       '\x1f'
 
 /* ---- shared memory ---- */
@@ -153,6 +154,7 @@ typedef struct {
 #define PP_F_CONN     1024u /* php_connection*_ and php_http_* */
 #define PP_F_CONN_HIST 2048u /* php_connection_connect_seconds_histogram */
 #define PP_F_CONN_LIFE 4096u /* php_connections_open, php_connection_age_seconds_max */
+#define PP_F_EP_ERR    8192u /* php_entrypoint_errors_total */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -213,6 +215,7 @@ typedef struct {
 	uint64_t cpu_min_ns;     /* collect_cpu: read the CPU clock only for functions averaging this long */
 	uint64_t flush_ns;       /* flush_interval: 0 adds to the shared slots on every call */
 	bool     connection_lifetime; /* open connections and their age */
+	bool     entry_errors;   /* entrypoint_errors: php_entrypoint_errors_total */
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;

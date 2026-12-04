@@ -10,6 +10,7 @@
  */
 #include "pp.h"
 
+#include <string.h>
 #include <time.h>
 
 #if PHP_VERSION_ID >= 80000
@@ -37,6 +38,42 @@ static uint64_t now_ns(void)
 	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
 }
 
+static const char *level_names[15] = {
+	"error", "warning", "parse", "notice", "core_error", "core_warning",
+	"compile_error", "compile_warning", "user_error", "user_warning", "user_notice",
+	"strict", "recoverable_error", "deprecated", "user_deprecated",
+};
+
+/* entrypoint_errors: the error's level in the entrypoint that raised it ("" outside any) */
+static void count_entry_error(int bit)
+{
+	char name[PP_NAME_MAX + 1];
+	size_t len = strlen(level_names[bit]);
+	memcpy(name, level_names[bit], len);
+	name[len++] = PP_LABEL_SEP;
+	uint32_t eslot = PP_NO_SLOT;
+	for (uint32_t d = PPG(frames) ? PPG(depth) : 0; d > 0; d--) {
+		const pp_frame *f = &PPG(frames)[d - 1];
+		if (!(f->flags & PP_FR_DEAD)) {
+			eslot = f->eslot;
+			break;
+		}
+	}
+	if (eslot != PP_NO_SLOT) {
+		const pp_slot *es = &pp_slots[eslot];
+		size_t el = eslot == PP_EP_OTHER ? 5 : es->name_len;
+		if (el > PP_NAME_MAX - len) {
+			el = PP_NAME_MAX - len;
+		}
+		memcpy(name + len, eslot == PP_EP_OTHER ? "other" : es->name, el);
+		len += el;
+	}
+	uint32_t idx = pp_shm_claim(name, len, 0, PP_KIND_EP_ERR);
+	if (idx >= PP_FIRST_NAMED) { /* no room: counted in php_errors_total only */
+		pp_add(&pp_slots[idx].calls[0], 1);
+	}
+}
+
 /*
  * Notified for every error raised, before error_reporting, @ and user error
  * handlers apply (zend_error_impl), so this counts errors raised, including
@@ -49,6 +86,9 @@ static void count_error(int type)
 		return;
 	}
 	pp_add(&pp_hdr->errors[__builtin_ctz((unsigned) t)], 1);
+	if (UNEXPECTED(pp_cfg.entry_errors) && __builtin_ctz((unsigned) t) < 15) {
+		count_entry_error(__builtin_ctz((unsigned) t));
+	}
 
 	/* these always bail out: the frames still open will be ended by
 	 * zend_observer_fcall_end_all() and must be recorded as "abort".

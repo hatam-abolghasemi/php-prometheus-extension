@@ -187,7 +187,7 @@ enum { C_FREE, C_READ, C_WRITE };
 
 enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
-	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_CPU,
+	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_CPU, F_EP_ERR,
 	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_CN_OPEN, F_CN_AGE, F_HTTP_REQ, F_HTTP_PHASE,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
 };
@@ -322,6 +322,7 @@ static void recycle_region(uint64_t now_ms, uint64_t expiry_ms, uint32_t lo, uin
 		pp_slot *s = &pp_slots[i];
 		uint32_t expected = PP_SLOT_READY;
 		if (seen[i].changed_ms && now_ms - seen[i].changed_ms >= expiry_ms
+				&& !(s->kind & PP_KIND_EP_ERR) /* folding would add errors to a category's calls */
 				&& __atomic_compare_exchange_n(&s->state, &expected, PP_SLOT_RETIRING, false,
 					__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
 			__atomic_add_fetch(&s->gen, 1, __ATOMIC_RELAXED);
@@ -423,6 +424,9 @@ static void scrape_prepare(conn_t *c)
 		if (s->kind & PP_KIND_ENTRY) {
 			c->ep_tracked++;
 			continue;
+		}
+		if (s->kind & PP_KIND_EP_ERR) {
+			continue; /* errors, not calls */
 		}
 		if (s->kind & PP_KIND_TARGET) {
 			/* connects and transfers: no category totals, and no "tracked"
@@ -989,6 +993,42 @@ static bool scrape_step(conn_t *c, out_t *o)
 			c->fam++;
 			c->idx = 0;
 			return true;
+		}
+		if (c->fam == F_EP_ERR) {
+			if (!(pp_hdr->flags & PP_F_EP_ERR)) {
+				c->fam++;
+				c->idx = 0;
+				continue;
+			}
+			if (c->idx == 0) {
+				o_family(o, "php_entrypoint_errors_total", "counter",
+					"Errors raised, by the entrypoint whose call raised them (\"\" outside any entrypoint) and level; "
+					"counted as php_errors_total is. php_prometheus.entrypoint_errors.");
+				c->idx = PP_FIRST_NAMED;
+			}
+			uint32_t end = PP_FIRST_NAMED + pp_hdr->max_functions;
+			while (c->idx < end) {
+				const pp_slot *s = &pp_slots[c->idx++];
+				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || !(s->kind & PP_KIND_EP_ERR)) {
+					continue;
+				}
+				uint64_t n = __atomic_load_n(&s->calls[0], __ATOMIC_RELAXED);
+				const char *sep = memchr(s->name, PP_LABEL_SEP, s->name_len);
+				if ((!n && !z) || !sep) {
+					continue;
+				}
+				o_str(o, "php_entrypoint_errors_total{entrypoint=\"");
+				o_label(o, sep + 1, s->name_len - (size_t) (sep + 1 - s->name));
+				o_str(o, "\",level=\"");
+				o_label(o, s->name, (size_t) (sep - s->name));
+				o_str(o, "\"} ");
+				o_u64(o, n);
+				o_str(o, "\n");
+				return true;
+			}
+			c->fam++;
+			c->idx = 0;
+			continue;
 		}
 		if (c->fam <= F_HTTP_PHASE) {
 			uint32_t need = cn_fams[c->fam - F_CN_OPENED].need;
