@@ -91,7 +91,7 @@ Then point Prometheus at port `9970` and import the
 framework's generated code to `exclude_paths` ([below](#what-is-tracked)).
 The defaults are meant to be kept; [Settings](#settings) has the rest.
 
-`install.sh` takes `VERSION=0.2.4` for a given release, `PHP=/usr/bin/php8.2`
+`install.sh` takes `VERSION=0.3.0` for a given release, `PHP=/usr/bin/php8.2`
 for another PHP on the same machine, and `ENABLE=0` to copy the `.so` without
 writing an ini file.
 
@@ -151,7 +151,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default:
 
 ```
-php_prometheus 0.2.4: PHP 8.1.2, function_hook=execute (auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430), listen=127.0.0.1:9970 (default), functions=app (default), mode=self (default), exclude_paths="*/vendor/*" (default), max_functions=1024 (default), max_stack=512 (default)
+php_prometheus 0.3.0: PHP 8.1.2, function_hook=execute (auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430), listen=127.0.0.1:9970 (default), functions=app (default), mode=self (default), exclude_paths="*/vendor/*" (default), max_functions=1024 (default), max_stack=512 (default), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw"
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -186,6 +186,12 @@ empty there is no listener and no line.
 | `php_prometheus.duration_histogram` | `0` | `php_function_duration_seconds_histogram`, for percentiles: 17 series per function |
 | `php_prometheus.category_histogram` | `0` | `php_category_duration_seconds_histogram` |
 | `php_prometheus.zero_series` | `0` | `1`: also write series whose value is 0 (every status, category and error level) |
+| `php_prometheus.entrypoint_callers` | empty (off) | comma-separated globs on display names: the [dispatchers](#entrypoints) whose callables are entrypoints |
+| `php_prometheus.entrypoint_passthrough` | empty | comma-separated globs: frames skipped between a dispatcher and its entrypoint (Laravel's `callAction`) |
+| `php_prometheus.entrypoint_cpu` | `1` | thread CPU time per entrypoint call (two syscalls per request); only with `entrypoint_callers` set |
+| `php_prometheus.entrypoint_histogram` | `0` | `php_entrypoint_duration_seconds_histogram` |
+| `php_prometheus.entrypoint_label_categories` | empty | categories whose functions get an `entrypoint` label, e.g. `db,cache,http`: which endpoint calls the database |
+| `php_prometheus.max_entrypoints` | `256` | entrypoints with their own series (16 to 4096), apart from `max_functions` |
 
 Globs use `*` and `?`, case-insensitive. `include`, `exclude` and
 `categories` match the metric's `name`: `json_decode`, `App\Repo::find`,
@@ -236,6 +242,61 @@ To see one library anyway, give it a category:
 ```ini
 php_prometheus.categories = orm:Doctrine\ORM\*
 ```
+
+### Entrypoints
+
+Function metrics say which code is slow; entrypoint metrics say which
+endpoint, as the application sees it. An entrypoint is a function a
+dispatcher calls through a callable, like the controller a framework's kernel
+resolved for a request. Its series are always inclusive (everything it called,
+whatever `mode` is) and every call is timed: calls by outcome, total time, the
+last call's duration, memory peak and CPU time. With the nginx or ingress
+latency next to it, `sidecar latency - entrypoint latency` is time spent
+before PHP ran the controller: queueing, bootstrap, too few workers.
+
+It is off until you name the dispatchers. Nothing in the extension knows a
+framework: these are settings, checked against the frameworks' own source.
+
+```ini
+; Symfony 2.8 to 7.4
+php_prometheus.entrypoint_callers = "Symfony\Component\HttpKernel\HttpKernel::handleRaw"
+
+; Laravel 5.1 to 12: controllers, and closure routes before and after 9.x
+php_prometheus.entrypoint_callers = "Illuminate\Routing\ControllerDispatcher::dispatch,Illuminate\Routing\Route::runCallable,Illuminate\Routing\CallableDispatcher::dispatch"
+php_prometheus.entrypoint_passthrough = "*::callAction"
+```
+
+How a call is recognized: walking up from the called function, internal
+frames (`call_user_func_array`) and `entrypoint_passthrough` frames are
+skipped; the first remaining frame must match `entrypoint_callers` and be
+calling through a callable decided at runtime (`$controller(...$args)`,
+`call_user_func_array()`, `$controller->{$method}()`), or through one of the
+skipped frames. That is what tells the controller apart from the dispatcher's
+own calls: `handleRaw` also calls `filterResponse()`, constructs events and
+calls the event dispatcher, and none of those is an entrypoint.
+
+- A controller outside the app's code (Symfony's `ErrorController`, a
+  bundle's controller) is still an entrypoint, without function series of its
+  own. With the Observer API it is seen when its first call in a request comes
+  from a dispatcher, which is how controllers are called.
+- Sub-requests (`forward()`, error rendering) are entrypoints of their own;
+  the outer one keeps its inclusive time.
+- Octane (Swoole, RoadRunner, FrankenPHP) goes through the same kernel and
+  router: the presets work unchanged.
+- Closure routes are named `{closure}@<file>:<line>`, one series each.
+- Entrypoints have their own `max_entrypoints` table: functions over
+  `max_functions` never take their place. Beyond it, `entrypoint="other"`.
+- `entrypoint_label_categories = "db,cache,http"` answers "which endpoint is
+  hammering the database" without traces: functions of those categories get
+  an `entrypoint` label (`""` outside any entrypoint). That is one series per
+  pair, in `max_functions`.
+- CPU time is the thread's CPU clock, read at the start and end of each
+  entrypoint call. Under coroutines (Swoole) every coroutine that ran on the
+  thread in between counts too: an upper bound there.
+
+Cost: about 8 ns per observed call for the check with `entrypoint_callers`
+set, and per request about 0.1 µs per entrypoint plus 0.4 µs for its CPU time
+(`bench/`, [cost](docs/cost.md)).
 
 ### Modes
 
@@ -338,6 +399,12 @@ port, and Prometheus scrapes the range.
 | `php_function_memory_retained_bytes_total` | counter | `name`, `category` | on (`collect_memory`) |
 | `php_function_input_bytes_total` | counter | `name`, `category` | on (`collect_sizes`) |
 | `php_function_output_bytes_total` | counter | `name`, `category` | on (`collect_sizes`) |
+| `php_entrypoint_calls_total` | counter | `entrypoint`, `status` | `entrypoint_callers` |
+| `php_entrypoint_duration_seconds_total` | counter | `entrypoint` | `entrypoint_callers` |
+| `php_entrypoint_duration_seconds` | gauge, last value | `entrypoint` | `entrypoint_callers`; expires after `gauge_expiry` |
+| `php_entrypoint_duration_seconds_histogram` | histogram | `entrypoint` | `entrypoint_histogram` |
+| `php_entrypoint_cpu_seconds_total` | counter | `entrypoint` | `entrypoint_callers` (`entrypoint_cpu`) |
+| `php_entrypoint_memory_peak_bytes_total` | counter | `entrypoint` | `entrypoint_callers` (`collect_memory`) |
 | `php_category_calls_total` | counter | `category` | on |
 | `php_category_duration_seconds_total` | counter | `category` | on |
 | `php_category_duration_seconds_histogram` | histogram | `category` | `category_histogram` |
@@ -359,7 +426,10 @@ Each metric's `# HELP` line says exactly what it counts. In short:
 - Per-function labels are the function's name and its category (`other`:
   your own code and anything uncategorized); a function has one category, so
   the category adds no series. `name="other"` is one series per category.
+  Functions of `entrypoint_label_categories` also carry `entrypoint`.
   Argument values never become labels.
+- Entrypoint series are inclusive whatever `mode` is, and every call is
+  timed, whatever `sample_rate` is.
 - Memory peak is the highest PHP heap usage seen at observed function
   boundaries during the call, minus usage at its start: a lower bound, closer
   the more calls are observed. Retained is usage at the end minus at
@@ -428,6 +498,24 @@ Share of time by category:
 sum by (category) (rate(php_category_duration_seconds_total[5m]))
 ```
 
+Slowest endpoints, and how much of their time is waiting (needs
+`entrypoint_callers`):
+
+```promql
+topk(10, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total[5m]))
+  / sum by (entrypoint) (rate(php_entrypoint_calls_total[5m])))
+
+1 - sum by (entrypoint) (rate(php_entrypoint_cpu_seconds_total[5m]))
+  / sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total[5m]))
+```
+
+Which endpoint spends the most time in the database (needs
+`entrypoint_label_categories` with `db`):
+
+```promql
+topk(10, sum by (entrypoint) (rate(php_function_duration_seconds_total{category="db"}[5m])))
+```
+
 Average memory a call needs while working (needs `collect_memory`):
 
 ```promql
@@ -438,8 +526,8 @@ sum by (name) (rate(php_function_memory_peak_bytes_total[5m]))
 ## Grafana dashboard
 
 [`grafana/php-dashboard.json`](grafana/php-dashboard.json) is a Grafana 13
-dashboard (schema v2) with five tabs: Overview, Functions, Categories,
-Resources and Runtime. Import it under Dashboards → New → Import.
+dashboard (schema v2) with six tabs: Overview, Functions, Entrypoints,
+Categories, Resources and Runtime. Import it under Dashboards → New → Import.
 
 It filters by `k8s_source_cluster`, `namespace` and `pod`, the labels a
 Kubernetes scrape usually adds, and by category and function; Top N sets how

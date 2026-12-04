@@ -41,6 +41,7 @@ slower, a profiler tells you why.
 | `collect_cpu` | ~350 ns or more | measured | the thread CPU clock is **not** in the vDSO: two real syscalls; more on VMs and kernels with Spectre/Meltdown mitigations |
 | A call that isn't observed | ~7 ns (8.3), ~11 ns built-ins (8.1), 4–6 ns (7.x) | measured | the engine's observer check, or the 7.x wrapper |
 | `enable = 0` | 0 | measured | no hook is registered |
+| `entrypoint_callers` set | ~8 ns, ~10 ns when every call's caller is a dispatcher | measured | finding the caller: one name-cache lookup per frame up to the first user function |
 | Contention: many workers calling one hot function | ~50–200 ns per atomic add instead of ~5, so up to ~150–600 ns more per call | estimate | every worker adds to the same slot, so its cache line moves between CPU cores; not in `bench/` yet, which runs one process |
 
 The defaults (memory and sizes on, CPU and histograms off) were chosen from
@@ -59,6 +60,8 @@ plus a few ns for each call that isn't observed.
 | a loop calling one small app function 100,000 times, defaults | ~10 ms | estimate |
 | the same with `collect_cpu = 1` | ~45 ms or more | estimate |
 | `bench/app.sh` iteration (one app function, eight built-ins, a regex, a library call) | +130 ns on 556 ns | measured |
+| an entrypoint (`entrypoint_callers`), `entrypoint_cpu = 0` | ~0.1 µs | measured (`bench/entrypoints.sh`) |
+| an entrypoint's CPU time (`entrypoint_cpu = 1`, the default) | ~0.4 µs more: two syscalls per request, not per call | measured |
 
 Against a request of 50 to 200 ms, the defaults are noise. What makes the
 extension expensive is a hot loop over a small function of your own, and

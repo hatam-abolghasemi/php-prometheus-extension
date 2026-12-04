@@ -7,7 +7,7 @@
 #
 # Environment:
 #   PHP=/usr/bin/php8.3   the PHP to install for (default: php on PATH)
-#   VERSION=0.2.4         release to install (default: the latest)
+#   VERSION=0.3.0         release to install (default: the latest)
 #   INI=/path/file.ini    where to write the ini file (default: PHP's scan dir)
 #   ENABLE=0              copy the .so but write no ini file
 set -eu

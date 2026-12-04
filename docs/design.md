@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 0.2.4. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 0.3.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -388,6 +388,78 @@ crashed every worker with the observer and none with `execute`; on 8.1.31
 neither crashed. Tests: `031-attribute-instantiation`, `032-attribute-bailout`
 and the php-fpm bailout case, with an 8.1.2 job in CI.
 
+### 3.8 Entrypoints
+
+Function metrics answer "which code is slow"; an entrypoint answers "which
+endpoint", as the application sees it: the controller of a request, measured
+inclusively. Detection is a setting, never framework code (the one rule):
+`entrypoint_callers` names the dispatchers, and a function is an entrypoint
+when its caller is one of them and calls it through a callable.
+
+**Finding the caller.** From the called frame up `prev_execute_data`:
+internal frames are skipped (`call_user_func_array` sits between Symfony
+3.4's kernel and its controller), and so are frames matching
+`entrypoint_passthrough` (Laravel's `callAction`, including an application's
+override). The first remaining user frame is the caller; a file's top-level
+code ends the walk. "Is a dispatcher" and "is a passthrough" are flags of the
+function's name-cache entry (3.3), computed with its name, so the walk costs
+one cache lookup per frame. The called function must not be a passthrough or
+a generator itself.
+
+**Through a callable.** The draft rule, "called by a dispatcher", is not
+enough: Symfony's `HttpKernel::handleRaw` also calls `filterResponse()`,
+constructs `ControllerEvent` and friends, and calls the event dispatcher, and
+with only that rule each of them was an entrypoint (seen on a Symfony 6.4
+application). What sets the controller apart is the call site: the dispatcher
+calls a callable it resolved at runtime. While a call is being made, the
+caller frame's `opline` is the `DO_*CALL` opcode; walking back to the `INIT`
+opcode that opened it (counting nested calls in the arguments) tells how the
+target was named: `INIT_DYNAMIC_CALL` (`$controller(...$args)`, Symfony 4.4+,
+Laravel's closure routes), `INIT_USER_CALL` (`call_user_func`), and
+`INIT_METHOD_CALL` or `INIT_STATIC_METHOD_CALL` with a non-constant name
+(`$controller->{$method}()`, Laravel 11+ without `callAction`) are dynamic;
+`INIT_FCALL*`, constant method names and `NEW` are not. A call through a
+skipped internal frame or passthrough counts as through a callable. If the
+caller's `opline` is not a call opcode at all, the function was entered from
+the middle of an opcode (autoloading during `new`, a destructor, an error
+handler) and is not an entrypoint. The walk runs only when the caller is a
+dispatcher: a few times per request. The opcodes involved exist unchanged from
+7.0 to 8.6; 8.4's `INIT_PARENT_PROPERTY_HOOK_CALL` pairs with a `DO_FCALL` too.
+
+**Frames.** An entrypoint that is observed as a function keeps its function
+series and also gets `PP_FR_ENTRY`: its start is always taken (whatever
+`sample_rate`), and at its end the full duration, CPU time
+(`entrypoint_cpu`: the thread CPU clock at start and end) and memory peak go
+to its entrypoint slot. An entrypoint that is not observed (excluded, such as
+Symfony's `ErrorController` under `functions = app`) gets a transparent
+frame: entrypoint series only, and no one's parent, so `find_parent` looks
+past it and self time, leaf status and memory propagate to the observed
+caller exactly as without entrypoints. With the Observer API, such a function
+gets entrypoint-only handlers when its first call of the request comes from a
+dispatcher; the `execute` backend checks every call. Each frame records the
+entrypoint it runs in (inherited from the nearest open frame of any kind), for
+labels and for the entrypoint's memory peak.
+
+**Storage.** An entrypoint has its own slot, `kind = ENTRY`, apart from the
+same function's slot, so inclusive and self time never share a counter. The
+draft put these slots in the `max_functions` table; in a debug-mode Symfony
+application with `functions = all` the table was full before the first
+controller ran, and every entrypoint became `other`. Entrypoints therefore
+have their own region, `max_entrypoints` (default 256) slots after the
+function slots, with their own hidden `other` and retired slots and their own
+recycling (4.3, per region). With `entrypoint_label_categories`, a function of
+those categories is counted in a `kind = LABELED` slot per (function,
+entrypoint), named `function<0x1f>entrypoint` and written with an `entrypoint`
+label; those are in `max_functions`, and overflow to the category's `other`
+as functions do. Their name-cache key mixes the function's key with the
+entrypoint's name hash, so a recycled entrypoint slot never maps a pair to
+another entrypoint.
+
+**Cost** (`bench/`, PHP 8.3, 2 CPUs): with `entrypoint_callers` set, about
+8 ns more per observed call (10 ns when every call's caller is a dispatcher);
+per request, about 0.1 µs per entrypoint, plus 0.4 µs for its CPU time. With
+`entrypoint_callers` empty, one branch per call.
+
 ## 4. Shared memory layout
 
 One `MAP_SHARED|MAP_ANONYMOUS` mapping created at MINIT. Sizes at default
@@ -398,7 +470,9 @@ settings (`max_functions = 1024`):
 | header | magic, layout version, slot size, max_functions, bucket bounds (ns), mode, collectors, category names, runtime counters (errors, gc, autoload, untimed calls, recycled slots), 1024 pid entries | 8 KiB |
 | hidden "other" slots | one per category (32): calls of functions without their own series | 16 KiB |
 | hidden "retired" slots | one per category (32): what recycled slots had counted (4.3) | 16 KiB |
+| hidden entrypoint slots | `entrypoint="other"`, and what recycled entrypoint slots had counted (3.8) | 1 KiB |
 | named slots | `max_functions` × 512 B | 512 KiB |
+| entrypoint slots | `max_entrypoints` × 512 B, only with `entrypoint_callers` set (3.8) | 128 KiB when on |
 | **total** | | **552 KiB** (565,248 bytes, measured; 528 KiB before 0.0.5) |
 
 At `max_functions = 4096` the total is ~2.05 MiB, and at the maximum 16384 it is ~8 MiB.
@@ -858,6 +932,12 @@ the setting and uses the default.
 | `php_prometheus.duration_histogram` | `0` | bool |
 | `php_prometheus.category_histogram` | `0` | bool |
 | `php_prometheus.zero_series` | `0` | bool: write series whose value is 0 too |
+| `php_prometheus.entrypoint_callers` | empty (off) | comma-separated globs on display names (3.8) |
+| `php_prometheus.entrypoint_passthrough` | empty | same |
+| `php_prometheus.entrypoint_cpu` | `1` | bool; only with `entrypoint_callers` set |
+| `php_prometheus.entrypoint_histogram` | `0` | bool |
+| `php_prometheus.entrypoint_label_categories` | empty | categories whose functions get an `entrypoint` label |
+| `php_prometheus.max_entrypoints` | `256` | 16 to 4096; its own region, only with `entrypoint_callers` set |
 
 Port 9970 is not yet registered on Prometheus's default-port-allocations
 wiki page; registering it is a follow-up after 0.0.1.
@@ -892,6 +972,17 @@ last-value gauge and the histogram carries a `_histogram` suffix. That also
 keeps the counter `…_duration_seconds_total` and the histogram in different
 metric families, which strict OpenMetrics parsers require.
 
+Entrypoint level (with `entrypoint_callers`, 3.8; always inclusive, every
+call timed): `php_entrypoint_calls_total{entrypoint,status}`,
+`php_entrypoint_duration_seconds_total{entrypoint}`, the last-value gauge
+`php_entrypoint_duration_seconds{entrypoint}`,
+`php_entrypoint_duration_seconds_histogram{entrypoint}`
+(`entrypoint_histogram`, off), `php_entrypoint_cpu_seconds_total{entrypoint}`
+(`entrypoint_cpu`, on) and `php_entrypoint_memory_peak_bytes_total{entrypoint}`
+(`collect_memory`). `entrypoint="other"` is the hidden slot. With
+`entrypoint_label_categories`, function series of those categories carry an
+`entrypoint` label too (`""` outside any entrypoint).
+
 Category: `php_category_calls_total{category}`,
 `php_category_duration_seconds_total{category}`, and
 `php_category_duration_seconds_histogram{category}` (`category_histogram`, off).
@@ -901,7 +992,8 @@ Runtime: `php_errors_total{level}`, `php_gc_runs_total`,
 `php_autoload_seconds_total`.
 
 About the extension itself: `php_prometheus_functions_tracked`,
-`php_prometheus_max_functions`, `php_prometheus_overflow_calls_total`,
+`php_prometheus_max_functions`, `php_prometheus_entrypoints_tracked` and
+`php_prometheus_max_entrypoints` (with entrypoints on), `php_prometheus_overflow_calls_total`,
 `php_prometheus_sampled_calls_total`, `php_prometheus_untimed_calls_total`,
 `php_prometheus_workers` (processes that ran code and are still alive, so an
 fpm master that never serves a request is not counted),
@@ -961,6 +1053,8 @@ count sampled calls only. With `sample_rate=1` the two agree.
 | `php_function_alloc_bytes_total` (net growth) | `memory_peak_bytes_total` and `memory_retained_bytes_total` | what a call needs while working, and what it leaves behind (5) |
 | configurable listener limits | fixed: 4 KiB head, 5 s read, 10 s write, 16 connections | no deployment needs them as settings yet; easy to expose later |
 | histogram on by default (0.0.1) | last-value gauge with expiry and a total-time counter; histograms opt-in; no zero series (0.0.2) | scrape size: about 3 series per active function instead of 21, like nginx-prometheus-module |
+| an entrypoint is a function its dispatcher calls (draft, 0.3.0) | called through a callable: a dynamic call site, an internal frame or a passthrough in between (3.8) | otherwise every helper, event and constructor a kernel calls was an entrypoint |
+| entrypoint slots in `max_functions` (draft, 0.3.0) | their own region, `max_entrypoints` | functions filled the table before the first controller ran |
 | every function observed, `leaf` mode, memory and size collectors off (0.0.4) | the application's own functions and categorized built-ins, `self` mode, memory and size collectors on (0.0.5) | the series people read are the application's; about a third of the overhead on a request-shaped workload |
 
 ## 15. Platforms
