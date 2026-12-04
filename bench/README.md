@@ -49,6 +49,25 @@ function under `vendor/` (0.0.6, where the regex isn't observed by default;
 bench/app.sh php modules/php_prometheus.so
 ```
 
+`entrypoints.sh` measures what an entrypoint adds to a request
+(`entrypoint.php`: per iteration, a dispatcher calls a controller through a
+callable, and the controller makes 10 calls). On the same VM, 0.3.0, PHP 8.3.6:
+
+```bash
+bench/entrypoints.sh php modules/php_prometheus.so     # 200,000 requests, median of 7 runs
+```
+
+| configuration | ns per request | added ns per request |
+|---|---:|---:|
+| default, no entrypoints | 1516 | +0 |
+| entrypoints, entrypoint_cpu=0 | 1636 | +120 |
+| entrypoints, entrypoint_cpu=1 (the default) | 2072 | +556 |
+
+`run.sh`'s last two rows (0.3.0) are the per-call cost of looking for a
+dispatcher with `entrypoint_callers` set: 95.9 ns per call where the default
+measured 87.5 in the same run, and 97.5 when every call's caller is a
+dispatcher, so its call site is read too.
+
 `app.sh` needs PHP 8 (its workload uses `str_contains`); `run.sh` needs 7.3 or
 newer (`hrtime`), and on 7.4 the default configuration added 105.6 ns per call
 on this machine.

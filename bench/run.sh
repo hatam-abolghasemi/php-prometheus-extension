@@ -31,6 +31,8 @@ declare -a NAMES=(
   "leaf + collect_memory"
   "leaf + collect_sizes"
   "inclusive + histograms + all collectors"
+  "default + entrypoint_callers set, no dispatcher in the workload"
+  "default + entrypoint_callers=parent_fn (every user call's caller is a dispatcher)"
 )
 declare -a FLAGS=(
   ""
@@ -45,6 +47,8 @@ declare -a FLAGS=(
   "$LEAF -d php_prometheus.collect_memory=1"
   "$LEAF -d php_prometheus.collect_sizes=1"
   "$LEAF -d php_prometheus.mode=inclusive -d php_prometheus.duration_histogram=1 -d php_prometheus.category_histogram=1 -d php_prometheus.collect_cpu=1 -d php_prometheus.collect_memory=1 -d php_prometheus.collect_sizes=1"
+  "$EXT -d php_prometheus.entrypoint_callers=Nothing::matches"
+  "$EXT -d php_prometheus.entrypoint_callers=parent_fn"
 )
 
 echo "PHP: $("$PHP" -n -r 'echo PHP_VERSION, PHP_ZTS ? " ZTS" : " NTS";'), $(nproc) CPUs, $N iterations x 4 calls, median of $RUNS runs${PHP_ARGS:+, $PHP_ARGS}"
