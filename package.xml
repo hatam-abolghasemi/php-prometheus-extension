@@ -43,6 +43,7 @@
     <file name="php_prometheus.c" role="src"/>
     <file name="php_prometheus.h" role="src"/>
     <file name="pp.h" role="src"/>
+    <file name="pp_conn.c" role="src"/>
     <file name="pp_hooks.c" role="src"/>
     <file name="pp_http.c" role="src"/>
     <file name="pp_names.c" role="src"/>
@@ -93,7 +94,13 @@
     <file name="039-entrypoint-overflow.phpt" role="test"/>
     <file name="040-entrypoints-off.phpt" role="test"/>
     <file name="041-cpu-min-duration.phpt" role="test"/>
+    <file name="042-connections-socket.phpt" role="test"/>
+    <file name="043-connections-targets.phpt" role="test"/>
+    <file name="044-connections-curl.phpt" role="test"/>
+    <file name="045-connections-settings.phpt" role="test"/>
+    <file name="046-connections-off.phpt" role="test"/>
     <dir name="fixtures">
+     <file name="keepalive.php" role="test"/>
      <dir name="vendor">
       <dir name="acme">
        <file name="lib.php" role="test"/>

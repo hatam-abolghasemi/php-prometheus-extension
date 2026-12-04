@@ -276,6 +276,9 @@ static uint32_t entry_slot(pp_centry *e, const zend_function *f)
  */
 static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 {
+	if (UNEXPECTED(PPG(quiet))) {
+		return; /* the extension's own calls (curl_getinfo, ...) */
+	}
 	/* a call starting means execution goes on: no bailout in progress */
 	PPG(bailing) = false;
 
@@ -480,6 +483,10 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 	uint32_t d = PPG(depth);
 	int32_t i = -1;
 
+	if (UNEXPECTED(PPG(quiet))) {
+		return;
+	}
+
 	for (uint32_t k = d; k > 0; k--) {
 		if (fr[k - 1].ex == ex && !(fr[k - 1].flags & PP_FR_DEAD)) {
 			i = (int32_t) (k - 1);
@@ -601,6 +608,12 @@ void pp_abort_all(void)
 		}
 		pp_end_fn(top->ex, top->func, NULL, (top->flags & PP_FR_TRANSPARENT) != 0); /* pops it */
 	}
+	/* open connect calls (a timeout during a connect): failed connects. The
+	 * observer ends them itself (zend_observer_fcall_end_all) */
+	while (pp_cfg.hook == PP_HOOK_EXECUTE && PPG(cdepth) > 0) {
+		zend_execute_data *ex = (zend_execute_data *) PPG(conns)[PPG(cdepth) - 1].ex;
+		pp_conn_end(ex, ex->func, NULL, PPG(cache) ? pp_resolve(ex->func)->conn : 0);
+	}
 }
 
 #if PHP_VERSION_ID >= 80000
@@ -617,6 +630,29 @@ static void pp_end_ep(zend_execute_data *ex, zval *retval)
 	pp_end_fn(ex, ex->func, retval, true);
 }
 
+/* connect functions and curl transfer ends: _c when not observed as a function */
+static void pp_begin_c(zend_execute_data *ex)
+{
+	pp_conn_begin(ex);
+}
+
+static void pp_end_c(zend_execute_data *ex, zval *retval)
+{
+	pp_conn_end(ex, ex->func, retval, pp_resolve(ex->func)->conn);
+}
+
+static void pp_begin_cx(zend_execute_data *ex)
+{
+	pp_conn_begin(ex);
+	pp_begin(ex);
+}
+
+static void pp_end_cx(zend_execute_data *ex, zval *retval)
+{
+	pp_end(ex, retval);
+	pp_conn_end(ex, ex->func, retval, pp_resolve(ex->func)->conn);
+}
+
 /* Called once per function per request (the engine clears the install state
  * at every request start); the answer itself comes from the process cache. */
 static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
@@ -630,7 +666,12 @@ static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
 	if (!PPG(cache)) {
 		return none;
 	}
-	if (pp_resolve(f)->flags & PP_CE_EXCLUDED) {
+	const pp_centry *e = pp_resolve(f);
+	if (UNEXPECTED(e->conn)) {
+		return (e->flags & PP_CE_EXCLUDED) ? (zend_observer_fcall_handlers){pp_begin_c, pp_end_c}
+			: (zend_observer_fcall_handlers){pp_begin_cx, pp_end_cx};
+	}
+	if (e->flags & PP_CE_EXCLUDED) {
 		/* not observed, but an entrypoint (a controller outside the app's
 		 * code, an error controller): handlers for its entrypoint series only.
 		 * Decided at its first call in the request, like every handler. */
@@ -703,7 +744,29 @@ static void (*prev_execute_internal)(zend_execute_data *ex, zval *rv);
 
 static void pp_execute_internal(zend_execute_data *ex, zval *rv)
 {
-	if (!PPG(cache) || (pp_resolve(ex->func)->flags & PP_CE_EXCLUDED)) {
+	if (!PPG(cache)) {
+		goto passthrough;
+	}
+	const pp_centry *e = pp_resolve(ex->func);
+	uint8_t conn = e->conn;
+	if (UNEXPECTED(conn)) {
+		bool observed = !(e->flags & PP_CE_EXCLUDED);
+		pp_conn_begin(ex);
+		if (observed) {
+			pp_begin(ex);
+		}
+		if (prev_execute_internal) {
+			prev_execute_internal(ex, rv);
+		} else {
+			execute_internal(ex, rv);
+		}
+		if (observed) {
+			pp_end(ex, rv);
+		}
+		pp_conn_end(ex, ex->func, rv, conn);
+		return;
+	}
+	if (e->flags & PP_CE_EXCLUDED) {
 		goto passthrough;
 	}
 	pp_begin(ex);

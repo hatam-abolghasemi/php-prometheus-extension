@@ -594,6 +594,9 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	} else {
 		r.slot = PP_SLOT_PENDING; /* leaf mode must not spend slots on non-leaves */
 	}
+	if (pp_cfg.connections && f->type == ZEND_INTERNAL_FUNCTION) {
+		r.conn = pp_conn_kind(name, len);
+	}
 	if (pp_cfg.entrypoints) {
 		if (glob_any(&pp_cfg.entry_callers, name, len)) {
 			r.flags |= PP_CE_DISPATCHER;

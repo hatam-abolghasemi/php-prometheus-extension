@@ -50,7 +50,7 @@ static size_t round_up(size_t v, size_t a)
 
 int pp_shm_create(void)
 {
-	uint32_t nslots = PP_FIRST_NAMED + pp_cfg.max_functions + pp_cfg.max_entrypoints;
+	uint32_t nslots = PP_FIRST_NAMED + pp_cfg.max_functions + pp_cfg.max_entrypoints + pp_cfg.max_targets;
 	size_t head = round_up(sizeof(pp_header), 4096);
 	size_t size = round_up(head + (size_t) nslots * sizeof(pp_slot), 4096);
 
@@ -68,6 +68,7 @@ int pp_shm_create(void)
 	pp_hdr->slot_size = sizeof(pp_slot);
 	pp_hdr->max_functions = pp_cfg.max_functions;
 	pp_hdr->max_entrypoints = pp_cfg.max_entrypoints;
+	pp_hdr->max_targets = pp_cfg.max_targets;
 	pp_hdr->nslots = nslots;
 	pp_hdr->nbounds = pp_cfg.nbounds;
 	pp_hdr->mode = pp_cfg.mode;
@@ -80,7 +81,9 @@ int pp_shm_create(void)
 		| (pp_cfg.zero_series ? PP_F_ZERO : 0)
 		| (pp_cfg.entrypoints ? PP_F_EP : 0)
 		| (pp_cfg.entrypoints && pp_cfg.entry_histogram ? PP_F_EP_HIST : 0)
-		| (pp_cfg.entrypoints && pp_cfg.entry_cpu ? PP_F_EP_CPU : 0);
+		| (pp_cfg.entrypoints && pp_cfg.entry_cpu ? PP_F_EP_CPU : 0)
+		| (pp_cfg.connections ? PP_F_CONN : 0)
+		| (pp_cfg.connections && pp_cfg.connection_histogram ? PP_F_CONN_HIST : 0);
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
 	pp_hdr->ncats = pp_cfg.ncats;
@@ -101,6 +104,19 @@ int pp_shm_create(void)
 	pp_slots[PP_EP_OTHER].state = PP_SLOT_READY;
 	pp_slots[PP_EP_RETIRED].kind = PP_KIND_ENTRY;
 	pp_slots[PP_EP_RETIRED].state = PP_SLOT_READY;
+	/* target="other": named like the target slots, so the listener writes them the same way */
+	for (uint8_t t = 1; t < PP_CT_END; t++) {
+		for (int p = 0; p < 2; p++) {
+			pp_slot *s = &pp_slots[PP_TG_OTHER + t * 2 + p];
+			s->name_len = (uint16_t) snprintf(s->name, sizeof(s->name), "%s\x1fother\x1f%d", pp_conn_type_name(t), p);
+			s->kind = PP_KIND_CONN;
+			s->state = PP_SLOT_READY;
+		}
+	}
+	memcpy(pp_slots[PP_HTTP_OTHER].name, "other", 6);
+	pp_slots[PP_HTTP_OTHER].name_len = 5;
+	pp_slots[PP_HTTP_OTHER].kind = PP_KIND_HTTP;
+	pp_slots[PP_HTTP_OTHER].state = PP_SLOT_READY;
 	return SUCCESS;
 }
 
@@ -157,10 +173,15 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint8_t wa
 	/* one name can have a function slot and an entrypoint slot: they are
 	 * different slots, so start them at different places in the probe order */
 	uint64_t h = pp_fnv1a(name, len) ^ ((uint64_t) want * UINT64_C(0x9e3779b97f4a7c14));
-	/* entrypoints have a region of their own: functions never crowd them out */
-	bool ep = (want & PP_KIND_ENTRY) != 0;
-	uint32_t base = ep ? PP_FIRST_NAMED + pp_hdr->max_functions : PP_FIRST_NAMED;
-	uint32_t n = ep ? pp_hdr->max_entrypoints : pp_hdr->max_functions;
+	/* entrypoints and targets have regions of their own: functions never crowd them out */
+	uint32_t base = PP_FIRST_NAMED, n = pp_hdr->max_functions;
+	if (want & PP_KIND_TARGET) {
+		base += pp_hdr->max_functions + pp_hdr->max_entrypoints;
+		n = pp_hdr->max_targets;
+	} else if (want & PP_KIND_ENTRY) {
+		base += pp_hdr->max_functions;
+		n = pp_hdr->max_entrypoints;
+	}
 	uint8_t kind = want;
 
 	for (int attempt = 0; attempt < 4; attempt++) {
@@ -225,7 +246,8 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint8_t wa
 			break;
 		}
 	}
-	/* full: the hidden slot, exported as name="other" (or entrypoint="other") */
+	/* full: the hidden slot, exported as name="other" (or entrypoint="other");
+	 * a target's caller passes its hidden slot as the category */
 	return (want & PP_KIND_ENTRY) ? PP_EP_OTHER : category;
 }
 

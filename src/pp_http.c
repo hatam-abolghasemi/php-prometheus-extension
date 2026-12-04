@@ -188,6 +188,7 @@ enum { C_FREE, C_READ, C_WRITE };
 enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
 	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_CPU,
+	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_HTTP_REQ, F_HTTP_PHASE,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
 };
 
@@ -208,7 +209,7 @@ typedef struct {
 	/* computed once at the start of a scrape */
 	agg_t    cats[PP_MAX_CATS];
 	snap_t   other;
-	uint64_t tracked, ep_tracked, sampled, workers;
+	uint64_t tracked, ep_tracked, tg_tracked, sampled, workers;
 	uint32_t naliases;
 	uint32_t alias_from[MAX_ALIASES], alias_to[MAX_ALIASES];
 } conn_t;
@@ -371,13 +372,39 @@ static bool active(const conn_t *c, uint32_t idx)
 	return expiry == 0 || !seen || c->now_ms - seen[idx].changed_ms <= expiry * 1000u;
 }
 
+/*
+ * A slot claimed after skipping a stuck claim may share its name with another
+ * slot: merge it into that one, so no series is duplicated. True when slot i
+ * is such an alias.
+ */
+static bool find_alias(conn_t *c, uint32_t i, const pp_slot *s)
+{
+	uint32_t ns = pp_hdr->nslots;
+	if (!(s->kind & PP_KIND_AFTER_SKIP) || c->naliases >= MAX_ALIASES) {
+		return false;
+	}
+	for (uint32_t j = PP_FIRST_NAMED; j < ns; j++) {
+		const pp_slot *t = &pp_slots[j];
+		if (j != i && live(__atomic_load_n(&t->state, __ATOMIC_ACQUIRE))
+				&& t->hash == s->hash && t->name_len == s->name_len
+				&& (t->kind & PP_KIND_MASK) == (s->kind & PP_KIND_MASK)
+				&& memcmp(t->name, s->name, s->name_len) == 0
+				&& !((t->kind & PP_KIND_AFTER_SKIP) && j > i)) {
+			c->alias_from[c->naliases] = i;
+			c->alias_to[c->naliases++] = j;
+			return true;
+		}
+	}
+	return false;
+}
+
 static void scrape_prepare(conn_t *c)
 {
 	uint32_t nb = pp_hdr->nbounds, ns = pp_hdr->nslots;
 
 	memset(c->cats, 0, sizeof(c->cats));
 	memset(&c->other, 0, sizeof(c->other));
-	c->tracked = c->ep_tracked = c->sampled = c->workers = 0;
+	c->tracked = c->ep_tracked = c->tg_tracked = c->sampled = c->workers = 0;
 	c->naliases = 0;
 	c->t0 = mono_ns();
 	c->now_ms = c->t0 / 1000000u;
@@ -395,6 +422,14 @@ static void scrape_prepare(conn_t *c)
 		}
 		if (s->kind & PP_KIND_ENTRY) {
 			c->ep_tracked++;
+			continue;
+		}
+		if (s->kind & PP_KIND_TARGET) {
+			/* connects and transfers: no category totals, and no "tracked"
+			 * count for the hidden target="other" slots */
+			if (i >= PP_FIRST_NAMED && !find_alias(c, i, s)) {
+				c->tg_tracked++;
+			}
 			continue;
 		}
 		snap_t v;
@@ -416,24 +451,7 @@ static void scrape_prepare(conn_t *c)
 		if (i < PP_FIRST_NAMED) {
 			continue; /* retired: counted in its category only */
 		}
-		c->tracked++;
-		/* a slot claimed after skipping a stuck claim may share its name with
-		 * another slot: merge it into that one, so no series is duplicated */
-		if ((s->kind & PP_KIND_AFTER_SKIP) && c->naliases < MAX_ALIASES) {
-			for (uint32_t j = PP_FIRST_NAMED; j < ns; j++) {
-				const pp_slot *t = &pp_slots[j];
-				if (j != i && live(__atomic_load_n(&t->state, __ATOMIC_ACQUIRE))
-						&& t->hash == s->hash && t->name_len == s->name_len
-						&& (t->kind & PP_KIND_MASK) == (s->kind & PP_KIND_MASK)
-						&& memcmp(t->name, s->name, s->name_len) == 0
-						&& !((t->kind & PP_KIND_AFTER_SKIP) && j > i)) {
-					c->alias_from[c->naliases] = i;
-					c->alias_to[c->naliases++] = j;
-					c->tracked--;
-					break;
-				}
-			}
-		}
+		c->tracked += !find_alias(c, i, s);
 	}
 	for (uint32_t i = 0; i < PP_MAX_PIDS; i++) {
 		int32_t pid = __atomic_load_n(&pp_hdr->pids[i], __ATOMIC_RELAXED);
@@ -492,10 +510,36 @@ static void o_name_label(out_t *o, const char *metric, const char *suffix,
 	o_fn_labels(o, name, len, cat, true);
 }
 
+/* type="...",target="...",persistent="..." of a connect slot, named
+ * "type<0x1f>target<0x1f>0|1"; the last quote left open when close is false */
+static void o_cn_labels(out_t *o, const char *name, size_t len, bool close)
+{
+	const char *a = memchr(name, PP_LABEL_SEP, len);
+	const char *b = a ? memchr(a + 1, PP_LABEL_SEP, len - (size_t) (a + 1 - name)) : NULL;
+	if (!a || !b) {
+		a = b = name; /* never written that way */
+	}
+	o_str(o, "type=\"");
+	o_label(o, name, (size_t) (a - name));
+	o_str(o, "\",target=\"");
+	o_label(o, a + 1, b > a ? (size_t) (b - a - 1) : 0);
+	o_str(o, "\",persistent=\"");
+	o_str(o, b + 1 < name + len && b[1] == '1' ? "true" : "false");
+	if (close) {
+		o_str(o, "\"");
+	}
+}
+
+#define HIST_CONN (-2) /* o_hist: labels of a connect slot */
+
 /* lname="lval", or for function histograms (cat >= 0) the function's labels;
  * the caller closes the last quote */
 static void o_hist_labels(out_t *o, const char *lname, const char *lval, size_t lval_len, int cat)
 {
+	if (cat == HIST_CONN) {
+		o_cn_labels(o, lval, lval_len, false);
+		return;
+	}
 	if (cat >= 0) {
 		o_fn_labels(o, lval, lval_len, (uint8_t) cat, false);
 		return;
@@ -661,6 +705,97 @@ static const struct { const char *name, *type, *help; uint32_t need; } ep_fams[]
 	 "(I/O, sleep, locks). Under coroutines, an upper bound: other coroutines on the thread count too.", PP_F_EP_CPU},
 };
 
+static const struct { const char *name, *type, *help; uint32_t need; } cn_fams[] = {
+	{"php_connections_opened_total", "counter",
+	 "Connects by type (the client: pdo, mysqli, pgsql, redis, amqp, socket, swoole, http for curl), "
+	 "target (host:port, unix:<path> or localhost, read from the connect call's arguments, never user, "
+	 "password or database), persistent and status (ok, or error: false returned, an exception, or a timeout). "
+	 "A persistent connect call that reuses the process's connection counts too. target=\"other\": "
+	 "targets over php_prometheus.max_targets or outside php_prometheus.connection_targets.", 0},
+	{"php_connection_connect_seconds_total", "counter",
+	 "Total wall time of connect calls, failed ones included; curl: the time to the connection "
+	 "(DNS, TCP and TLS) of transfers that made one. Divide by php_connections_opened_total for the average.", 0},
+	{"php_connection_connect_seconds", "gauge",
+	 "Duration of the most recent connect to each target, in any worker; left out once the target has had "
+	 "no connect for php_prometheus.gauge_expiry seconds.", PP_F_LAST},
+	{"php_connection_connect_seconds_histogram", "histogram",
+	 "Durations of connect calls.", PP_F_CONN_HIST},
+	{"php_http_requests_total", "counter",
+	 "curl transfers by target (scheme://host:port of the effective URL) and connection: new when the "
+	 "transfer opened a connection, reused when it used one from libcurl's cache. Transfers that failed "
+	 "to connect are in php_connections_opened_total{type=\"http\",status=\"error\"} instead.", 0},
+	{"php_http_phase_seconds_total", "counter",
+	 "Total time of curl transfers by phase: dns, connect (TCP) and tls on new connections, ttfb "
+	 "(request sent to first response byte) on every transfer. Divide by php_http_requests_total.", 0},
+};
+
+/* One connection slot's lines for one family. hidden: a target="other" slot */
+static void o_cn_family(out_t *o, int fam, const pp_slot *s, const snap_t *v, bool is_active, bool hidden)
+{
+	const char *m = cn_fams[fam - F_CN_OPENED].name;
+	bool z = zeros();
+
+	if (fam == F_HTTP_REQ || fam == F_HTTP_PHASE) {
+		static const char *conn[2] = {"new", "reused"};
+		static const char *phase[4] = {"dns", "connect", "tls", "ttfb"};
+		uint64_t ph[4] = {v->cpu, v->peak, v->retained, v->in};
+		if (!(v->calls[0] + v->calls[1]) && !z) {
+			return;
+		}
+		for (int k = 0; k < (fam == F_HTTP_REQ ? 2 : 4); k++) {
+			uint64_t x = fam == F_HTTP_REQ ? v->calls[k] : ph[k];
+			if (fam == F_HTTP_REQ && !x && !z) {
+				continue;
+			}
+			o_str(o, m);
+			o_str(o, "{target=\"");
+			o_label(o, s->name, s->name_len);
+			o_str(o, fam == F_HTTP_REQ ? "\",connection=\"" : "\",phase=\"");
+			o_str(o, fam == F_HTTP_REQ ? conn[k] : phase[k]);
+			o_str(o, "\"} ");
+			if (fam == F_HTTP_REQ) {
+				o_u64(o, x);
+			} else {
+				o_secs(o, x);
+			}
+			o_str(o, "\n");
+		}
+		return;
+	}
+	if (fam == F_CN_OPENED) {
+		static const char *st[2] = {"ok", "error"};
+		for (int k = 0; k < 2; k++) {
+			if (v->calls[k] || z) {
+				o_str(o, m);
+				o_str(o, "{");
+				o_cn_labels(o, s->name, s->name_len, true);
+				o_str(o, ",status=\"");
+				o_str(o, st[k]);
+				o_str(o, "\"} ");
+				o_u64(o, v->calls[k]);
+				o_str(o, "\n");
+			}
+		}
+		return;
+	}
+	if (!v->timed && !z) {
+		return;
+	}
+	if (fam == F_CN_LAST && (hidden || !v->timed || !is_active)) {
+		return;
+	}
+	if (fam == F_CN_HIST) {
+		o_hist(o, m, "", s->name, s->name_len, HIST_CONN, v->b, v->sum);
+		return;
+	}
+	o_str(o, m);
+	o_str(o, "{");
+	o_cn_labels(o, s->name, s->name_len, true);
+	o_str(o, "} ");
+	o_secs(o, fam == F_CN_TIME ? v->sum : v->last);
+	o_str(o, "\n");
+}
+
 /* One entrypoint's lines for one family; the same zero rules as functions. */
 static void o_ep_family(out_t *o, int fam, const char *name, size_t len, const snap_t *v, bool is_active)
 {
@@ -738,7 +873,7 @@ static bool scrape_step(conn_t *c, out_t *o)
 			while (c->idx < ns) {
 				uint32_t i = c->idx++;
 				const pp_slot *s = &pp_slots[i];
-				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || (s->kind & PP_KIND_ENTRY)
+				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || (s->kind & PP_KIND_NOT_FN)
 						|| is_alias(c, i)) {
 					continue;
 				}
@@ -818,6 +953,52 @@ static bool scrape_step(conn_t *c, out_t *o)
 			c->idx = 0;
 			return true;
 		}
+		if (c->fam <= F_HTTP_PHASE) {
+			uint32_t need = cn_fams[c->fam - F_CN_OPENED].need;
+			if (!(pp_hdr->flags & PP_F_CONN) || (need && !(pp_hdr->flags & need))) {
+				c->fam++;
+				c->idx = 0;
+				continue;
+			}
+			bool http = c->fam >= F_HTTP_REQ;
+			if (c->idx == 0) {
+				const int k = c->fam - F_CN_OPENED;
+				o_family(o, cn_fams[k].name, cn_fams[k].type, cn_fams[k].help);
+				c->idx = PP_TG_OTHER;
+			}
+			while (c->idx < ns) {
+				uint32_t i = c->idx++;
+				const pp_slot *s = &pp_slots[i];
+				if (i == PP_FIRST_NAMED) {
+					/* past the hidden slots: on to the target region */
+					c->idx = i = PP_FIRST_NAMED + pp_hdr->max_functions + pp_hdr->max_entrypoints;
+					if (i >= ns) {
+						break;
+					}
+					c->idx++;
+					s = &pp_slots[i];
+				}
+				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE))
+						|| !(s->kind & (http ? PP_KIND_HTTP : PP_KIND_CONN)) || is_alias(c, i)) {
+					continue;
+				}
+				snap_t v;
+				memset(&v, 0, sizeof(v));
+				snap_add(&v, s, nb);
+				bool act = active(c, i);
+				for (uint32_t a = 0; a < c->naliases; a++) {
+					if (c->alias_to[a] == i) {
+						snap_add(&v, &pp_slots[c->alias_from[a]], nb);
+						act = act || active(c, c->alias_from[a]);
+					}
+				}
+				o_cn_family(o, c->fam, s, &v, act, i < PP_FIRST_NAMED);
+				return true;
+			}
+			c->fam++;
+			c->idx = 0;
+			return true;
+		}
 		if (c->fam == F_CAT_CALLS || c->fam == F_CAT_TIME) {
 			bool calls = c->fam == F_CAT_CALLS;
 			const char *m = calls ? "php_category_calls_total" : "php_category_duration_seconds_total";
@@ -890,6 +1071,16 @@ static bool scrape_step(conn_t *c, out_t *o)
 				o_simple(o, "php_prometheus_max_entrypoints", "gauge",
 					"php_prometheus.max_entrypoints: entrypoints that can have their own series.",
 					pp_hdr->max_entrypoints, false);
+			}
+			if (pp_hdr->flags & PP_F_CONN) {
+				o_simple(o, "php_prometheus_targets_tracked", "gauge",
+					"Target slots in use: one per type, target and persistence, and one more per curl target for its requests.", c->tg_tracked, false);
+				o_simple(o, "php_prometheus_max_targets", "gauge",
+					"php_prometheus.max_targets: connection targets that can have their own series.",
+					pp_hdr->max_targets, false);
+				o_simple(o, "php_prometheus_targets_overflow_total", "counter",
+					"Connects and curl transfers counted under target=\"other\" because every target slot was taken.",
+					__atomic_load_n(&pp_hdr->targets_overflow, __ATOMIC_RELAXED), false);
 			}
 			o_simple(o, "php_prometheus_overflow_calls_total", "counter",
 				"Calls counted under name=\"other\": functions over max_functions or outside include.",

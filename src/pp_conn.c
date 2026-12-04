@@ -1,0 +1,956 @@
+/*
+ * Connections: connect calls and curl transfers, by target.
+ *
+ * A connect function (PDO::__construct, Redis::connect, stream_socket_client,
+ * ...) is timed from its begin to its end, whether or not it is observed as a
+ * function. At its end the target is read from its arguments: host and port
+ * only (or a unix socket path), never user, password, database, path or
+ * query. DSNs carry passwords. A curl transfer is read at its end from
+ * curl_getinfo(): new or reused connection, and the time of each phase.
+ *
+ * Everything here runs on connect calls and transfer ends only, never on the
+ * hot path of ordinary calls. See docs/design.md, section 3.9.
+ */
+#include "pp.h"
+
+#include <ctype.h>
+#include <string.h>
+#include <time.h>
+
+#include "Zend/zend_exceptions.h"
+#include "Zend/zend_constants.h"
+
+#define TARGET_MAX 128
+
+/* what to read at the end of a call */
+enum {
+	PP_CN_NONE = 0,
+	PP_CN_PDO,            /* PDO::__construct, PDO::connect: (dsn, user, password, options) */
+	PP_CN_MYSQLI,         /* mysqli::__construct, mysqli::connect, mysqli_connect: (host, user, pw, db, port, socket) */
+	PP_CN_MYSQLI_REAL,    /* mysqli::real_connect: the same arguments */
+	PP_CN_MYSQLI_REAL_FN, /* mysqli_real_connect: the link first */
+	PP_CN_PG, PP_CN_PGP,  /* pg_connect, pg_pconnect: (connection string) */
+	PP_CN_REDIS, PP_CN_REDISP, /* Redis::connect/open, pconnect/popen: (host, port) */
+	PP_CN_REDIS_CLUSTER,  /* RedisCluster::__construct: (name, seeds, ..., persistent) */
+	PP_CN_AMQP, PP_CN_AMQPP, /* AMQPConnection::connect/reconnect, pconnect/preconnect: properties */
+	PP_CN_SSC,            /* stream_socket_client: (remote, errno, errstr, timeout, flags) */
+	PP_CN_FSOCK, PP_CN_PFSOCK, /* fsockopen, pfsockopen: (hostname, port) */
+	PP_CN_SOCKET,         /* socket_connect: (socket, address, port) */
+	PP_CN_SW_CLIENT,      /* Swoole\Coroutine\Client::connect, Swoole\Coroutine\Redis::connect: (host, port) */
+	PP_CN_SW_MYSQL,       /* Swoole\Coroutine\MySQL::connect: (array server) */
+	PP_CN_CURL_EXEC,      /* curl_exec: (handle) */
+	PP_CN_CURL_INFO,      /* curl_multi_info_read: a finished handle in its result */
+};
+
+static const struct { const char *name; uint8_t kind; } connect_fns[] = {
+	{"PDO::__construct", PP_CN_PDO},
+	{"PDO::connect", PP_CN_PDO},
+	{"mysqli::__construct", PP_CN_MYSQLI},
+	{"mysqli::connect", PP_CN_MYSQLI},
+	{"mysqli_connect", PP_CN_MYSQLI},
+	{"mysqli::real_connect", PP_CN_MYSQLI_REAL},
+	{"mysqli_real_connect", PP_CN_MYSQLI_REAL_FN},
+	{"pg_connect", PP_CN_PG},
+	{"pg_pconnect", PP_CN_PGP},
+	{"Redis::connect", PP_CN_REDIS},
+	{"Redis::open", PP_CN_REDIS},
+	{"Redis::pconnect", PP_CN_REDISP},
+	{"Redis::popen", PP_CN_REDISP},
+	{"RedisCluster::__construct", PP_CN_REDIS_CLUSTER},
+	{"AMQPConnection::connect", PP_CN_AMQP},
+	{"AMQPConnection::reconnect", PP_CN_AMQP},
+	{"AMQPConnection::pconnect", PP_CN_AMQPP},
+	{"AMQPConnection::preconnect", PP_CN_AMQPP},
+	{"stream_socket_client", PP_CN_SSC},
+	{"fsockopen", PP_CN_FSOCK},
+	{"pfsockopen", PP_CN_PFSOCK},
+	{"socket_connect", PP_CN_SOCKET},
+	{"Swoole\\Coroutine\\Client::connect", PP_CN_SW_CLIENT},
+	{"Swoole\\Coroutine\\Redis::connect", PP_CN_SW_CLIENT},
+	{"Swoole\\Coroutine\\MySQL::connect", PP_CN_SW_MYSQL},
+	{"curl_exec", PP_CN_CURL_EXEC},
+	{"curl_multi_info_read", PP_CN_CURL_INFO},
+};
+
+static const char *type_names[PP_CT_END] = {
+	"", "pdo", "mysqli", "pgsql", "redis", "amqp", "socket", "swoole", "http",
+};
+
+const char *pp_conn_type_name(uint8_t type)
+{
+	return type < PP_CT_END ? type_names[type] : "";
+}
+
+uint8_t pp_conn_kind(const char *name, size_t len)
+{
+	for (size_t i = 0; i < sizeof(connect_fns) / sizeof(connect_fns[0]); i++) {
+		if (strlen(connect_fns[i].name) == len && !strncasecmp(connect_fns[i].name, name, len)) {
+			return connect_fns[i].kind;
+		}
+	}
+	return PP_CN_NONE;
+}
+
+int pp_conn_config(const char *targets)
+{
+	pp_globs *g = &pp_cfg.connection_targets;
+	g->n = 0;
+	for (const char *p = targets; *p;) {
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t) (end - p) : strlen(p);
+		while (len && isspace((unsigned char) *p)) {
+			p++;
+			len--;
+		}
+		while (len && isspace((unsigned char) p[len - 1])) {
+			len--;
+		}
+		if (len >= PP_GLOB_LEN || g->n == PP_MAX_GLOBS) {
+			g->n = 0;
+			return FAILURE;
+		}
+		if (len) {
+			for (size_t i = 0; i < len; i++) {
+				g->p[g->n][i] = (char) tolower((unsigned char) p[i]);
+			}
+			g->p[g->n++][len] = '\0';
+		}
+		if (!end) {
+			break;
+		}
+		p = end + 1;
+	}
+	return SUCCESS;
+}
+
+/*
+ * A decimal port number, stopping at the first non-digit; 0 when there is
+ * none or it is over 65535. Not strtol(): built against glibc 2.38 or newer,
+ * it links to __isoc23_strtol@GLIBC_2.38, and the module must load with glibc
+ * 2.17 (build.sh checks).
+ */
+static zend_long port_num(const char *s)
+{
+	zend_long v = 0;
+	while (*s == ' ' || *s == '\t') {
+		s++;
+	}
+	for (; *s >= '0' && *s <= '9'; s++) {
+		v = v * 10 + (*s - '0');
+		if (v > 65535) {
+			return 0;
+		}
+	}
+	return v;
+}
+
+static uint64_t mono_ns(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
+}
+
+/* ---------------------------------------------------------------- open calls */
+
+void pp_conn_begin(const zend_execute_data *ex)
+{
+	uint32_t d = PPG(cdepth);
+	if (PPG(quiet) || d == sizeof(PPG(conns)) / sizeof(PPG(conns)[0])) {
+		return; /* counted at the end without a time */
+	}
+	PPG(conns)[d].ex = ex;
+	PPG(conns)[d].start_ns = mono_ns();
+	PPG(cdepth) = d + 1;
+}
+
+/* the call's duration, or UINT64_MAX when its begin wasn't seen; pops it */
+static uint64_t conn_pop(const zend_execute_data *ex)
+{
+	uint32_t d = PPG(cdepth);
+	for (uint32_t k = d; k > 0; k--) {
+		if (PPG(conns)[k - 1].ex == ex) {
+			uint64_t ns = mono_ns() - PPG(conns)[k - 1].start_ns;
+			/* coroutines can end calls out of order: close the gap */
+			memmove(&PPG(conns)[k - 1], &PPG(conns)[k], (d - k) * sizeof(PPG(conns)[0]));
+			PPG(cdepth) = d - 1;
+			return ns;
+		}
+	}
+	return UINT64_MAX;
+}
+
+/* ---------------------------------------------------------------- recording */
+
+static bool target_allowed(const char *t, size_t len)
+{
+	const pp_globs *g = &pp_cfg.connection_targets;
+	if (!g->n) {
+		return true;
+	}
+	for (uint32_t i = 0; i < g->n; i++) {
+		if (pp_glob(g->p[i], t, len)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* the target's slot, or its hidden target="other" slot */
+static pp_slot *target_slot(const char *name, size_t len, const char *target, size_t tlen,
+	uint8_t kind, uint32_t other)
+{
+	if (!target_allowed(target, tlen)) {
+		return &pp_slots[other];
+	}
+	uint32_t idx = pp_shm_claim(name, len, (uint8_t) other, kind);
+	if (idx == other) {
+		pp_add(&pp_hdr->targets_overflow, 1);
+	}
+	return &pp_slots[idx];
+}
+
+static void observe_connect(pp_slot *s, uint64_t ns)
+{
+	pp_add(&s->timed, 1);
+	pp_add(&s->sum_ns, ns);
+	if (pp_cfg.last_duration) {
+		__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
+	}
+	if (pp_cfg.connection_histogram) {
+		uint32_t b = 0;
+		while (b < pp_cfg.nbounds && ns > pp_cfg.bounds_ns[b]) {
+			b++;
+		}
+		pp_add(&s->buckets[b], 1);
+	}
+}
+
+/* n connects of one type to one target; ns = UINT64_MAX: not timed */
+static void record_connect(uint8_t type, const char *target, size_t tlen, bool persistent, bool ok,
+	uint64_t n, uint64_t ns)
+{
+	char name[PP_NAME_MAX + 1];
+	size_t tl = strlen(type_names[type]);
+	if (tlen > TARGET_MAX) {
+		tlen = TARGET_MAX;
+	}
+	memcpy(name, type_names[type], tl);
+	name[tl] = PP_LABEL_SEP;
+	memcpy(name + tl + 1, target, tlen);
+	name[tl + 1 + tlen] = PP_LABEL_SEP;
+	name[tl + 2 + tlen] = persistent ? '1' : '0';
+	size_t len = tl + 3 + tlen;
+
+	pp_slot *s = target_slot(name, len, target, tlen, PP_KIND_CONN, PP_TG_OTHER + type * 2u + persistent);
+	pp_add(&s->calls[ok ? 0 : 1], n);
+	if (ns != UINT64_MAX) {
+		observe_connect(s, ns);
+	}
+}
+
+/* ---------------------------------------------------------------- targets */
+
+typedef struct {
+	char   b[TARGET_MAX + 1];
+	size_t n;
+} tgt_t;
+
+static void t_put(tgt_t *t, const char *s, size_t len, bool lower)
+{
+	for (size_t i = 0; i < len && t->n < TARGET_MAX; i++) {
+		unsigned char c = (unsigned char) s[i];
+		/* control bytes never reach a label */
+		t->b[t->n++] = c < 0x20 || c == 0x7f ? '?' : (char) (lower ? tolower(c) : c);
+	}
+	t->b[t->n] = '\0';
+}
+
+static void t_str(tgt_t *t, const char *s)
+{
+	t_put(t, s, strlen(s), false);
+}
+
+/* host:port, [v6]:port, localhost (a unix socket for MySQL and PostgreSQL
+ * clients), or unix:<path> when the host is a path */
+static void t_host(tgt_t *t, const char *host, size_t hlen, zend_long port, bool local_is_socket)
+{
+	while (hlen && isspace((unsigned char) *host)) {
+		host++;
+		hlen--;
+	}
+	while (hlen && isspace((unsigned char) host[hlen - 1])) {
+		hlen--;
+	}
+	if (!hlen) {
+		host = "localhost";
+		hlen = 9;
+	}
+	if (host[0] == '/') {
+		t_str(t, "unix:");
+		t_put(t, host, hlen, false);
+		return;
+	}
+	if (local_is_socket && hlen == 9 && !strncasecmp(host, "localhost", 9)) {
+		t_str(t, "localhost");
+		return;
+	}
+	bool v6 = memchr(host, ':', hlen) && host[0] != '[';
+	if (v6) {
+		t_str(t, "[");
+	}
+	t_put(t, host, hlen, true);
+	if (v6) {
+		t_str(t, "]");
+	}
+	if (port > 0) {
+		char p[24];
+		snprintf(p, sizeof(p), ":" ZEND_LONG_FMT, port);
+		t_str(t, p);
+	}
+}
+
+/* "host:port" or "[v6]:port" with an optional port: splits it */
+static void split_host_port(const char *s, size_t len, const char **h, size_t *hl, zend_long *port)
+{
+	const char *colon = NULL;
+	if (len && s[0] == '[') {
+		const char *close = memchr(s, ']', len);
+		if (close) {
+			*h = s + 1;
+			*hl = (size_t) (close - s - 1);
+			if ((size_t) (close - s + 1) < len && close[1] == ':') {
+				*port = port_num(close + 2);
+			}
+			return;
+		}
+	}
+	for (size_t i = 0; i < len; i++) {
+		if (s[i] == ':') {
+			if (colon) { /* a bare IPv6 address: no port */
+				colon = NULL;
+				break;
+			}
+			colon = s + i;
+		}
+	}
+	*h = s;
+	*hl = colon ? (size_t) (colon - s) : len;
+	if (colon) {
+		char buf[16];
+		size_t pl = len - (size_t) (colon + 1 - s);
+		pl = pl < sizeof(buf) - 1 ? pl : sizeof(buf) - 1;
+		memcpy(buf, colon + 1, pl);
+		buf[pl] = '\0';
+		*port = port_num(buf);
+	}
+}
+
+static zval *arg(zend_execute_data *ex, uint32_t n)
+{
+	if (n > ZEND_CALL_NUM_ARGS(ex)) {
+		return NULL;
+	}
+	zval *z = ZEND_CALL_ARG(ex, n);
+	ZVAL_DEREF(z);
+	return Z_TYPE_P(z) == IS_UNDEF ? NULL : z;
+}
+
+static bool arg_str(zend_execute_data *ex, uint32_t n, const char **s, size_t *len)
+{
+	zval *z = arg(ex, n);
+	if (!z || Z_TYPE_P(z) != IS_STRING) {
+		return false;
+	}
+	*s = Z_STRVAL_P(z);
+	*len = Z_STRLEN_P(z);
+	return true;
+}
+
+static zend_long arg_long(zend_execute_data *ex, uint32_t n, zend_long dflt)
+{
+	zval *z = arg(ex, n);
+	if (!z || Z_TYPE_P(z) == IS_NULL) {
+		return dflt;
+	}
+	if (Z_TYPE_P(z) == IS_LONG) {
+		return Z_LVAL_P(z);
+	}
+	if (Z_TYPE_P(z) == IS_STRING) {
+		return port_num(Z_STRVAL_P(z));
+	}
+	return dflt;
+}
+
+/* the value of key in "k=v;k=v" (PDO) or "k=v k='v'" (libpq) */
+static bool kv_find(const char *s, size_t len, const char *key, bool spaces, const char **v, size_t *vl)
+{
+	size_t kl = strlen(key), i = 0;
+	while (i < len) {
+		while (i < len && (s[i] == ';' || (spaces && isspace((unsigned char) s[i])))) {
+			i++;
+		}
+		size_t ks = i;
+		while (i < len && s[i] != '=' && s[i] != ';' && !(spaces && isspace((unsigned char) s[i]))) {
+			i++;
+		}
+		size_t ke = i;
+		while (spaces && i < len && isspace((unsigned char) s[i])) {
+			i++;
+		}
+		if (i >= len || s[i] != '=') {
+			continue;
+		}
+		i++;
+		while (spaces && i < len && isspace((unsigned char) s[i])) {
+			i++;
+		}
+		size_t vs = i, ve;
+		if (spaces && i < len && s[i] == '\'') {
+			vs = ++i;
+			while (i < len && s[i] != '\'') {
+				i += s[i] == '\\' ? 2 : 1;
+			}
+			ve = i < len ? i : len;
+			i++;
+		} else {
+			while (i < len && s[i] != ';' && !(spaces && isspace((unsigned char) s[i]))) {
+				i++;
+			}
+			ve = i;
+		}
+		if (ke - ks == kl && !strncasecmp(s + ks, key, kl)) {
+			*v = s + vs;
+			*vl = ve - vs;
+			return true;
+		}
+	}
+	return false;
+}
+
+/* first entry of a comma-separated list (libpq: several hosts) */
+static size_t first_of(const char *s, size_t len)
+{
+	const char *c = memchr(s, ',', len);
+	return c ? (size_t) (c - s) : len;
+}
+
+static void pg_target(tgt_t *t, const char *s, size_t len)
+{
+	const char *h = "", *p = NULL;
+	size_t hl = 0, pl = 0;
+	zend_long port = 5432;
+
+	if ((len > 11 && !strncasecmp(s, "postgresql://", 13)) || (len > 10 && !strncasecmp(s, "postgres://", 11))) {
+		const char *a = memchr(s, '/', len) + 2, *end = s + len;
+		const char *stop = a;
+		while (stop < end && *stop != '/' && *stop != '?' && *stop != '#') {
+			stop++;
+		}
+		const char *at = NULL;
+		for (const char *q = a; q < stop; q++) {
+			if (*q == '@') {
+				at = q;
+			}
+		}
+		if (at) {
+			a = at + 1;
+		}
+		size_t al = first_of(a, (size_t) (stop - a));
+		split_host_port(a, al, &h, &hl, &port);
+		if (port <= 0) {
+			port = 5432;
+		}
+		if (!hl) {
+			t_str(t, "localhost");
+			return;
+		}
+		t_host(t, h, hl, port, false);
+		return;
+	}
+	if (!kv_find(s, len, "host", true, &h, &hl) || !hl) {
+		kv_find(s, len, "hostaddr", true, &h, &hl);
+	}
+	hl = first_of(h, hl);
+	if (kv_find(s, len, "port", true, &p, &pl) && pl) {
+		char buf[16];
+		pl = first_of(p, pl);
+		pl = pl < sizeof(buf) - 1 ? pl : sizeof(buf) - 1;
+		memcpy(buf, p, pl);
+		buf[pl] = '\0';
+		port = port_num(buf);
+	}
+	if (!hl) {
+		t_str(t, "localhost"); /* libpq's default: the unix socket */
+		return;
+	}
+	t_host(t, h, hl, h[0] == '/' ? 0 : port, false);
+}
+
+/* "driver:k=v;k=v": host and port only; sqlite is a file, no connection */
+static bool pdo_target(tgt_t *t, const char *dsn, size_t len)
+{
+	const char *colon = memchr(dsn, ':', len);
+	if (!colon) {
+		return false;
+	}
+	size_t dl = (size_t) (colon - dsn);
+	const char *s = colon + 1;
+	size_t sl = len - dl - 1;
+	const char *v;
+	size_t vl;
+
+	if ((dl == 6 || dl == 7) && !strncasecmp(dsn, "sqlite", 6)) {
+		return false;
+	}
+	if (dl == 5 && !strncasecmp(dsn, "mysql", 5)) {
+		if (kv_find(s, sl, "unix_socket", false, &v, &vl) && vl) {
+			t_str(t, "unix:");
+			t_put(t, v, vl, false);
+			return true;
+		}
+		const char *h = "";
+		size_t hl = 0;
+		kv_find(s, sl, "host", false, &h, &hl);
+		zend_long port = 3306;
+		if (kv_find(s, sl, "port", false, &v, &vl) && vl) {
+			char buf[16];
+			vl = vl < sizeof(buf) - 1 ? vl : sizeof(buf) - 1;
+			memcpy(buf, v, vl);
+			buf[vl] = '\0';
+			port = port_num(buf);
+		}
+		t_host(t, h, hl, port, true);
+		return true;
+	}
+	if (dl == 5 && !strncasecmp(dsn, "pgsql", 5)) {
+		pg_target(t, s, sl); /* PDO turns ';' into spaces for libpq */
+		return true;
+	}
+	if ((dl == 6 && !strncasecmp(dsn, "sqlsrv", 6)) || (dl == 5 && !strncasecmp(dsn, "dblib", 5))) {
+		const char *h = "";
+		size_t hl = 0;
+		zend_long port = 1433;
+		if (!kv_find(s, sl, "server", false, &h, &hl)) {
+			kv_find(s, sl, "host", false, &h, &hl);
+		}
+		if (hl > 4 && !strncasecmp(h, "tcp:", 4)) {
+			h += 4;
+			hl -= 4;
+		}
+		const char *sep = memchr(h, ',', hl);
+		if (!sep) {
+			sep = memchr(h, ':', hl);
+		}
+		if (sep) {
+			char buf[16];
+			size_t pl = hl - (size_t) (sep + 1 - h);
+			pl = pl < sizeof(buf) - 1 ? pl : sizeof(buf) - 1;
+			memcpy(buf, sep + 1, pl);
+			buf[pl] = '\0';
+			port = port_num(buf);
+			hl = (size_t) (sep - h);
+		}
+		const char *inst = memchr(h, '\\', hl); /* host\instance: the host */
+		if (inst) {
+			hl = (size_t) (inst - h);
+		}
+		t_host(t, h, hl, port, false);
+		return true;
+	}
+	/* other drivers (odbc, oci, firebird, ...): the driver only */
+	t_put(t, dsn, dl, true);
+	t_str(t, ":");
+	return true;
+}
+
+/* tcp://host:port, tls://..., unix:///path, or host:port */
+static void url_like_target(tgt_t *t, const char *s, size_t len, zend_long port)
+{
+	const char *sep = len > 3 ? strstr(s, "://") : NULL;
+	if (sep && (size_t) (sep - s) < len) {
+		size_t sl = (size_t) (sep - s);
+		const char *rest = sep + 3;
+		size_t rl = len - sl - 3;
+		if ((sl == 4 && !strncasecmp(s, "unix", 4)) || (sl == 3 && !strncasecmp(s, "udg", 3))) {
+			t_str(t, "unix:");
+			t_put(t, rest, rl, false);
+			return;
+		}
+		s = rest;
+		len = rl;
+	}
+	if (len && s[0] == '/') {
+		t_host(t, s, len, 0, false);
+		return;
+	}
+	const char *h;
+	size_t hl;
+	zend_long p = 0;
+	split_host_port(s, len, &h, &hl, &p);
+	t_host(t, h, hl, p > 0 ? p : port, false);
+}
+
+/* ---------------------------------------------------------------- PHP calls */
+
+/* call a function without observing it; false when it failed or threw */
+static bool call(const char *fn, uint32_t argc, zval *argv, zval *ret)
+{
+	zval name;
+	ZVAL_STRING(&name, fn);
+	ZVAL_UNDEF(ret);
+	PPG(quiet) = true;
+	int r = call_user_function(CG(function_table), NULL, &name, ret, argc, argv);
+	PPG(quiet) = false;
+	zval_ptr_dtor(&name);
+	if (EG(exception)) {
+		zend_clear_exception();
+		r = FAILURE;
+	}
+	if (r != SUCCESS) {
+		zval_ptr_dtor(ret);
+		ZVAL_UNDEF(ret);
+		return false;
+	}
+	return true;
+}
+
+static zval *read_prop(zval *obj, const char *name, size_t len, zval *rv)
+{
+#if PHP_VERSION_ID >= 80000
+	zval *z = zend_read_property(Z_OBJCE_P(obj), Z_OBJ_P(obj), name, len, 1, rv);
+#else
+	zval *z = zend_read_property(Z_OBJCE_P(obj), obj, name, len, 1, rv);
+#endif
+	if (z) {
+		ZVAL_DEREF(z);
+	}
+	return z;
+}
+
+/* ---------------------------------------------------------------- curl */
+
+static double num(HashTable *h, const char *key)
+{
+	zval *z = zend_hash_str_find(h, key, strlen(key));
+	if (!z) {
+		return 0;
+	}
+	return Z_TYPE_P(z) == IS_DOUBLE ? Z_DVAL_P(z) : Z_TYPE_P(z) == IS_LONG ? (double) Z_LVAL_P(z) : 0;
+}
+
+static uint64_t secs_ns(double s)
+{
+	return s > 0 ? (uint64_t) (s * 1e9) : 0;
+}
+
+/* scheme://host:port of a URL, without user, path or query */
+static void http_target(tgt_t *t, const char *u, size_t len)
+{
+	const char *sep = strstr(u, "://");
+	if (!sep || (size_t) (sep - u) > 16) {
+		t_str(t, "unknown");
+		return;
+	}
+	size_t sl = (size_t) (sep - u);
+	const char *a = sep + 3, *end = u + len, *stop = a;
+	while (stop < end && *stop != '/' && *stop != '?' && *stop != '#') {
+		stop++;
+	}
+	for (const char *q = a; q < stop; q++) {
+		if (*q == '@') {
+			a = q + 1;
+		}
+	}
+	const char *h;
+	size_t hl;
+	zend_long port = 0;
+	split_host_port(a, (size_t) (stop - a), &h, &hl, &port);
+	if (port <= 0) {
+		port = (sl == 5 && !strncasecmp(u, "https", 5)) ? 443 : (sl == 4 && !strncasecmp(u, "http", 4)) ? 80 : 0;
+	}
+	t_put(t, u, sl, true);
+	t_str(t, "://");
+	t_host(t, h, hl, port, false);
+}
+
+static zend_long curl_const(const char *name)
+{
+	zval *c = zend_get_constant_str(name, strlen(name));
+	return c && Z_TYPE_P(c) == IS_LONG ? Z_LVAL_P(c) : -1;
+}
+
+/*
+ * One finished transfer: libcurl's own numbers. errcode is curl_errno(), or
+ * the result of curl_multi_info_read(). A transfer that failed to connect
+ * (resolve, connect, TLS handshake, or a timeout before connecting) is a
+ * failed connect, not a request.
+ */
+static void record_transfer(zval *handle, zend_long errcode, bool have_err)
+{
+	zval rv, args[2];
+	if (!have_err) {
+		ZVAL_COPY_VALUE(&args[0], handle);
+		if (!call("curl_errno", 1, args, &rv)) {
+			return;
+		}
+		errcode = Z_TYPE(rv) == IS_LONG ? Z_LVAL(rv) : 0;
+		zval_ptr_dtor(&rv);
+	}
+	ZVAL_COPY_VALUE(&args[0], handle);
+	if (!call("curl_getinfo", 1, args, &rv) || Z_TYPE(rv) != IS_ARRAY) {
+		zval_ptr_dtor(&rv);
+		return;
+	}
+	HashTable *h = Z_ARRVAL(rv);
+	zval *url = zend_hash_str_find(h, "url", 3);
+	tgt_t t = {{0}, 0};
+	if (url && Z_TYPE_P(url) == IS_STRING) {
+		http_target(&t, Z_STRVAL_P(url), Z_STRLEN_P(url));
+	} else {
+		t_str(&t, "unknown");
+	}
+	double dns = num(h, "namelookup_time"), conn = num(h, "connect_time");
+	double pre = num(h, "pretransfer_time"), start = num(h, "starttransfer_time");
+	double app = num(h, "appconnect_time_us") / 1e6; /* PHP 7.3+ */
+	zval_ptr_dtor(&rv);
+
+	zend_long connects = -1;
+	static zend_long num_connects = -2;
+	if (num_connects == -2) {
+		num_connects = curl_const("CURLINFO_NUM_CONNECTS");
+	}
+	if (num_connects >= 0) {
+		ZVAL_COPY_VALUE(&args[0], handle);
+		ZVAL_LONG(&args[1], num_connects);
+		if (call("curl_getinfo", 2, args, &rv)) {
+			connects = Z_TYPE(rv) == IS_LONG ? Z_LVAL(rv) : -1;
+			zval_ptr_dtor(&rv);
+		}
+	}
+	if (connects < 0) {
+		connects = conn > 0;
+	}
+
+	/* 6 resolve, 7 connect, 35 TLS handshake, 60 peer certificate, 28 timeout before connecting */
+	if (errcode == 6 || errcode == 7 || errcode == 35 || errcode == 60 || (errcode == 28 && conn <= 0)) {
+		record_connect(PP_CT_HTTP, t.b, t.n, false, false, 1, UINT64_MAX);
+		return;
+	}
+	if (connects > 0) {
+		record_connect(PP_CT_HTTP, t.b, t.n, false, true, (uint64_t) connects, secs_ns(app > 0 ? app : conn));
+	}
+
+	pp_slot *s = target_slot(t.b, t.n, t.b, t.n, PP_KIND_HTTP, PP_HTTP_OTHER);
+	pp_add(&s->calls[connects > 0 ? 0 : 1], 1);
+	/* phases: cpu_ns dns, mem_peak connect, mem_retained tls, in_bytes ttfb */
+	if (connects > 0) {
+		pp_add(&s->cpu_ns, secs_ns(dns));
+		pp_add(&s->mem_peak, secs_ns(conn - dns));
+		pp_add(&s->mem_retained, app > 0 ? secs_ns(app - conn) : 0);
+	}
+	if (start > 0) {
+		pp_add(&s->in_bytes, secs_ns(start - pre));
+	}
+}
+
+/* ---------------------------------------------------------------- the end of a call */
+
+static bool truthy(zval *z)
+{
+	return z && zend_is_true(z);
+}
+
+void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, uint8_t kind)
+{
+	uint64_t ns = conn_pop(ex);
+	if (PPG(quiet)) {
+		return;
+	}
+
+	if (kind == PP_CN_CURL_EXEC || kind == PP_CN_CURL_INFO) {
+		if (PPG(bailing) || EG(exception)) {
+			return;
+		}
+		if (kind == PP_CN_CURL_EXEC) {
+			zval *h = arg(ex, 1);
+			if (h) {
+				record_transfer(h, 0, false);
+			}
+			return;
+		}
+		if (retval && Z_TYPE_P(retval) == IS_ARRAY) {
+			zval *h = zend_hash_str_find(Z_ARRVAL_P(retval), "handle", 6);
+			zval *r = zend_hash_str_find(Z_ARRVAL_P(retval), "result", 6);
+			if (h) {
+				record_transfer(h, r && Z_TYPE_P(r) == IS_LONG ? Z_LVAL_P(r) : 0, true);
+			}
+		}
+		return;
+	}
+
+	bool ok = !EG(exception) && !PPG(bailing) && !(retval && Z_TYPE_P(retval) == IS_FALSE);
+	bool persistent = false;
+	uint8_t type = 0;
+	tgt_t t = {{0}, 0};
+	const char *s;
+	size_t len;
+
+	switch (kind) {
+	case PP_CN_PDO: {
+		type = PP_CT_PDO;
+		if (!arg_str(ex, 1, &s, &len) || !pdo_target(&t, s, len)) {
+			return; /* sqlite, or no DSN: not a connection */
+		}
+		zval *o = arg(ex, 4);
+		if (o && Z_TYPE_P(o) == IS_ARRAY) {
+			persistent = truthy(zend_hash_index_find(Z_ARRVAL_P(o), 12)); /* PDO::ATTR_PERSISTENT */
+		}
+		break;
+	}
+	case PP_CN_MYSQLI:
+	case PP_CN_MYSQLI_REAL:
+	case PP_CN_MYSQLI_REAL_FN: {
+		uint32_t o = kind == PP_CN_MYSQLI_REAL_FN;
+		type = PP_CT_MYSQLI;
+		if (kind == PP_CN_MYSQLI && ZEND_CALL_NUM_ARGS(ex) == 0 && f->common.scope) {
+			return; /* new mysqli() without arguments only initializes */
+		}
+		if (!arg_str(ex, 1 + o, &s, &len)) {
+			s = "";
+			len = 0;
+		}
+		if (len > 2 && s[0] == 'p' && s[1] == ':') {
+			persistent = true;
+			s += 2;
+			len -= 2;
+		}
+		const char *sock;
+		size_t sl;
+		if ((!len || (len == 9 && !strncasecmp(s, "localhost", 9))) && arg_str(ex, 6 + o, &sock, &sl) && sl) {
+			t_str(&t, "unix:");
+			t_put(&t, sock, sl, false);
+		} else {
+			zend_long port = arg_long(ex, 5 + o, 0);
+			t_host(&t, s, len, port > 0 ? port : 3306, true);
+		}
+		if (ok && kind == PP_CN_MYSQLI && f->common.scope) {
+			/* the constructor returns nothing: without exceptions, ask */
+			zval rv;
+			if (call("mysqli_connect_errno", 0, NULL, &rv)) {
+				ok = Z_TYPE(rv) != IS_LONG || Z_LVAL(rv) == 0;
+				zval_ptr_dtor(&rv);
+			}
+		}
+		break;
+	}
+	case PP_CN_PG:
+	case PP_CN_PGP:
+		type = PP_CT_PGSQL;
+		persistent = kind == PP_CN_PGP;
+		if (!arg_str(ex, 1, &s, &len)) {
+			return;
+		}
+		pg_target(&t, s, len);
+		break;
+	case PP_CN_REDIS:
+	case PP_CN_REDISP:
+	case PP_CN_SW_CLIENT: {
+		type = kind == PP_CN_SW_CLIENT ? PP_CT_SWOOLE : PP_CT_REDIS;
+		persistent = kind == PP_CN_REDISP;
+		if (!arg_str(ex, 1, &s, &len)) {
+			return;
+		}
+		zend_long port = arg_long(ex, 2, kind == PP_CN_SW_CLIENT ? 0 : 6379);
+		if (len && s[0] != '/' && port <= 0 && kind != PP_CN_SW_CLIENT) {
+			port = 6379;
+		}
+		url_like_target(&t, s, len, port);
+		break;
+	}
+	case PP_CN_REDIS_CLUSTER: {
+		type = PP_CT_REDIS;
+		persistent = truthy(arg(ex, 5));
+		zval *seeds = arg(ex, 2);
+		zval *first = NULL;
+		if (seeds && Z_TYPE_P(seeds) == IS_ARRAY) {
+			ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(seeds), first) {
+				break;
+			} ZEND_HASH_FOREACH_END();
+		}
+		if (first && Z_TYPE_P(first) == IS_STRING) {
+			url_like_target(&t, Z_STRVAL_P(first), Z_STRLEN_P(first), 6379);
+		} else if (arg_str(ex, 1, &s, &len)) {
+			t_str(&t, "cluster:"); /* seeds from redis.clusters.seeds, by name */
+			t_put(&t, s, len, false);
+		} else {
+			t_str(&t, "unknown");
+		}
+		break;
+	}
+	case PP_CN_AMQP:
+	case PP_CN_AMQPP: {
+		type = PP_CT_AMQP;
+		persistent = kind == PP_CN_AMQPP;
+		zval *obj = Z_TYPE(ex->This) == IS_OBJECT ? &ex->This : NULL;
+		zval hrv, prv, *host = obj ? read_prop(obj, "host", 4, &hrv) : NULL;
+		zval *port = obj ? read_prop(obj, "port", 4, &prv) : NULL;
+		if (host && Z_TYPE_P(host) == IS_STRING) {
+			t_host(&t, Z_STRVAL_P(host), Z_STRLEN_P(host),
+				port && Z_TYPE_P(port) == IS_LONG ? Z_LVAL_P(port) : 5672, false);
+		} else {
+			t_str(&t, "unknown");
+		}
+		if (host == &hrv) {
+			zval_ptr_dtor(&hrv);
+		}
+		if (port == &prv) {
+			zval_ptr_dtor(&prv);
+		}
+		break;
+	}
+	case PP_CN_SSC:
+		type = PP_CT_SOCKET;
+		persistent = (arg_long(ex, 5, 0) & 1) != 0; /* STREAM_CLIENT_PERSISTENT */
+		if (!arg_str(ex, 1, &s, &len)) {
+			return;
+		}
+		url_like_target(&t, s, len, 0);
+		break;
+	case PP_CN_FSOCK:
+	case PP_CN_PFSOCK:
+		type = PP_CT_SOCKET;
+		persistent = kind == PP_CN_PFSOCK;
+		if (!arg_str(ex, 1, &s, &len)) {
+			return;
+		}
+		url_like_target(&t, s, len, arg_long(ex, 2, -1));
+		break;
+	case PP_CN_SOCKET:
+		type = PP_CT_SOCKET;
+		if (!arg_str(ex, 2, &s, &len)) {
+			return;
+		}
+		url_like_target(&t, s, len, arg_long(ex, 3, 0));
+		break;
+	case PP_CN_SW_MYSQL: {
+		type = PP_CT_SWOOLE;
+		zval *cfg = arg(ex, 1);
+		zval *h = cfg && Z_TYPE_P(cfg) == IS_ARRAY ? zend_hash_str_find(Z_ARRVAL_P(cfg), "host", 4) : NULL;
+		zval *p = cfg && Z_TYPE_P(cfg) == IS_ARRAY ? zend_hash_str_find(Z_ARRVAL_P(cfg), "port", 4) : NULL;
+		if (h && Z_TYPE_P(h) == IS_STRING) {
+			zend_long port = p ? zval_get_long(p) : 0;
+			t_host(&t, Z_STRVAL_P(h), Z_STRLEN_P(h), port > 0 ? port : 3306, false);
+		} else {
+			t_str(&t, "unknown");
+		}
+		break;
+	}
+	default:
+		return;
+	}
+	if (!t.n) {
+		t_str(&t, "unknown");
+	}
+	record_connect(type, t.b, t.n, persistent, ok, 1, ns);
+}

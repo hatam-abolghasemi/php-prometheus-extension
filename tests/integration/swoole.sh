@@ -13,6 +13,9 @@ for mode in self inclusive; do
     || fail "coroutines in $mode mode"
 done
 
+echo "== coroutine connects"
+$PHP $EXT -d php_prometheus.listen=127.0.0.1:19963 swoole-connect.php 19963 || fail "coroutine connects"
+
 echo "== http server, 2 workers"
 $PHP $EXT -d php_prometheus.listen=127.0.0.1:19961 -d php_prometheus.mode=inclusive swoole-server.php 19962 &
 SERVER=$!; trap 'kill $SERVER 2>/dev/null || true' EXIT

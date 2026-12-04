@@ -71,6 +71,10 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", "",  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_entrypoints",        "256",    PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.cpu_min_duration",       "0.001",  PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.connections",            "1",      PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.max_targets",            "256",    PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.connection_targets",     "",       PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.connection_histogram",   "0",      PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
 /*
@@ -454,6 +458,14 @@ static void parse_config(void)
 	pp_cfg.entry_cpu = ini_bool("php_prometheus.entrypoint_cpu", true);
 	pp_cfg.max_entrypoints = pp_cfg.entrypoints
 		? ini_uint("php_prometheus.max_entrypoints", 16, 4096, 256) : 0; /* no region when off */
+	pp_cfg.connections = ini_bool("php_prometheus.connections", true);
+	pp_cfg.connection_histogram = ini_bool("php_prometheus.connection_histogram", false);
+	pp_cfg.max_targets = pp_cfg.connections
+		? ini_uint("php_prometheus.max_targets", 16, 4096, 256) : 0; /* no region when off */
+	if (pp_conn_config(ini("php_prometheus.connection_targets")) == FAILURE) {
+		bad("php_prometheus.connection_targets", ini("php_prometheus.connection_targets"),
+			"at most 64 comma-separated globs of up to 127 bytes", "every target");
+	}
 	parse_hook();
 	if (pp_cfg.listen && !(read_token() && resolve_user())) {
 		pp_cfg.listen = false;
@@ -564,6 +576,8 @@ static PHP_RINIT_FUNCTION(php_prometheus)
 	}
 	PPG(depth) = 0;
 	PPG(bailing) = false;
+	PPG(cdepth) = 0;
+	PPG(quiet) = false;
 	return SUCCESS;
 }
 
@@ -575,6 +589,8 @@ static PHP_RSHUTDOWN_FUNCTION(php_prometheus)
 	 * abandoned coroutine are dropped here */
 	PPG(depth) = 0;
 	PPG(bailing) = false;
+	PPG(cdepth) = 0;
+	PPG(quiet) = false;
 	return SUCCESS;
 }
 

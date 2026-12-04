@@ -30,16 +30,23 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   4
+#define PP_SHM_VERSION   5
+
+/* connection types (php_connections_opened_total{type}); 0 is not a type */
+enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_SOCKET, PP_CT_SWOOLE,
+	PP_CT_HTTP, PP_CT_END };
 
 /* slot index ranges: per category a hidden "other" slot, then per category a
  * hidden "retired" slot holding what recycled slots counted, then the same two
  * for entrypoints (entrypoint="other", and what recycled entrypoint slots
- * counted), then named slots */
+ * counted), then target="other" per connection type and persistence, and for
+ * HTTP requests, then named slots: functions, entrypoints, targets */
 #define PP_RETIRED_BASE  PP_MAX_CATS
 #define PP_EP_OTHER      (2 * PP_MAX_CATS)
 #define PP_EP_RETIRED    (2 * PP_MAX_CATS + 1)
-#define PP_FIRST_NAMED   (2 * PP_MAX_CATS + 2)
+#define PP_TG_OTHER      (2 * PP_MAX_CATS + 2)           /* + type * 2 + persistent */
+#define PP_HTTP_OTHER    (PP_TG_OTHER + 2 * PP_CT_END)
+#define PP_FIRST_NAMED   (PP_HTTP_OTHER + 1)
 
 enum { PP_MODE_LEAF = 0, PP_MODE_SELF = 1, PP_MODE_INCLUSIVE = 2 };
 /* how calls are seen: the Observer API (8.x), or wrapping zend_execute_ex and
@@ -54,7 +61,11 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 #define PP_KIND_AFTER_SKIP 1  /* claimed after skipping a slot still being claimed: may duplicate a name */
 #define PP_KIND_ENTRY      2  /* an entrypoint's own counters (php_entrypoint_*), inclusive */
 #define PP_KIND_LABELED    4  /* a function inside one entrypoint: name is "function\x1fentrypoint" */
-#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED) /* what makes two slots of one name different */
+#define PP_KIND_CONN       8  /* connects to one target: name is "type\x1ftarget\x1f0|1" (persistent) */
+#define PP_KIND_HTTP       16 /* curl transfers to one target: name is "scheme://host:port" */
+#define PP_KIND_TARGET     (PP_KIND_CONN | PP_KIND_HTTP)
+#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET) /* slots that are not php_function_* series */
+#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET) /* what makes two slots of one name different */
 #define PP_LABEL_SEP       '\x1f'
 
 /* ---- shared memory ---- */
@@ -99,6 +110,7 @@ typedef struct {
 	uint32_t slot_size;
 	uint32_t max_functions;  /* named function slots; the hidden slots come first */
 	uint32_t max_entrypoints; /* named entrypoint slots, after the function slots */
+	uint32_t max_targets;    /* named target slots, after the entrypoint slots */
 	uint32_t nslots;
 	uint32_t nbounds;
 	uint32_t mode;
@@ -118,6 +130,7 @@ typedef struct {
 	uint64_t autoload_ns;
 	uint64_t untimed_calls;
 	uint64_t recycled_slots; /* written by the listener only */
+	uint64_t targets_overflow; /* connects and transfers counted under target="other": over max_targets */
 
 	int32_t  pids[PP_MAX_PIDS] __attribute__((aligned(64)));
 } pp_header;
@@ -132,6 +145,8 @@ typedef struct {
 #define PP_F_EP       128u /* php_entrypoint_* */
 #define PP_F_EP_HIST  256u /* php_entrypoint_duration_seconds_histogram */
 #define PP_F_EP_CPU   512u /* php_entrypoint_cpu_seconds_total */
+#define PP_F_CONN     1024u /* php_connection*_ and php_http_* */
+#define PP_F_CONN_HIST 2048u /* php_connection_connect_seconds_histogram */
 
 extern pp_header *pp_hdr;
 extern pp_slot   *pp_slots;
@@ -195,6 +210,11 @@ typedef struct {
 	pp_globs entry_callers, entry_passthrough;
 	bool     entry_histogram, entry_cpu;
 	uint32_t entry_label_cats; /* bit per category whose functions get an entrypoint label */
+	/* connections: connect calls and curl transfers, by target */
+	bool     connections;
+	bool     connection_histogram;
+	uint32_t max_targets;
+	pp_globs connection_targets;
 	pp_rule  rules[PP_MAX_RULES];
 	uint32_t ncats;
 	char     cat_names[PP_MAX_CATS][PP_CAT_LEN + 1];
@@ -254,6 +274,7 @@ typedef struct {
 	uint16_t gen;   /* low 16 bits of the slot's gen when it was resolved */
 	uint32_t eslot; /* its entrypoint slot, PP_SLOT_PENDING until it is one */
 	uint16_t egen;
+	uint8_t  conn;  /* PP_CN_*: a connect function or a curl transfer end, with connections on */
 } pp_centry;
 
 #define PP_CE_EXCLUDED    1u
@@ -271,6 +292,9 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	uint32_t   rng;
 	uint32_t   calls_since_pid_check;
 	bool       bailing;
+	bool       quiet;       /* the extension itself is calling PHP functions: observe nothing */
+	uint32_t   cdepth;      /* open connect calls, matched by frame like pp_frame */
+	struct { const zend_execute_data *ex; uint64_t start_ns; } conns[8];
 ZEND_END_MODULE_GLOBALS(php_prometheus)
 
 ZEND_EXTERN_MODULE_GLOBALS(php_prometheus)
@@ -307,6 +331,14 @@ static zend_always_inline pp_centry *pp_resolve(const zend_function *f)
 	}
 	return pp_resolve_slow(f, key);
 }
+
+/* ---- connections (pp_conn.c) ---- */
+
+uint8_t pp_conn_kind(const char *name, size_t len); /* PP_CN_* for a function's display name, or 0 */
+void    pp_conn_begin(const zend_execute_data *ex);
+void    pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, uint8_t kind);
+int     pp_conn_config(const char *targets);
+const char *pp_conn_type_name(uint8_t type);
 
 /* ---- hooks (pp_hooks.c) ---- */
 
