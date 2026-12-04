@@ -63,7 +63,32 @@ bench/entrypoints.sh php modules/php_prometheus.so     # 200,000 requests, media
 | entrypoints, entrypoint_cpu=0 | 1636 | +120 |
 | entrypoints, entrypoint_cpu=1 (the default) | 2072 | +556 |
 
-`run.sh`'s last two rows (0.3.0) are the per-call cost of looking for a
+`run.sh`'s `collect_cpu` rows (0.4.0, same VM): every call in the workload
+is fast, so with the default `cpu_min_duration` the CPU clock is never read
+and `collect_cpu` costs nothing more; with `cpu_min_duration=0` it reads the
+clock on every call, as 0.3.0 did:
+
+| configuration | ns per call | added ns per call |
+|---|---:|---:|
+| leaf, functions=all, no collectors | 96.9 | +85.3 |
+| leaf + collect_cpu (cpu_min_duration=0.001) | 93.0 | +81.4 |
+| leaf + collect_cpu, cpu_min_duration=0 | 452.7 | +441.1 |
+
+`connections.sh` measures what the connection hooks add to a connect
+(`connect.php`: local TCP connects and accepts). Same VM, 0.4.0; rows vary by
+about ±1 µs between runs:
+
+```bash
+bench/connections.sh php modules/php_prometheus.so      # 20,000 connects, median of 7 runs
+```
+
+| configuration | ns per connect | added ns per connect |
+|---|---:|---:|
+| baseline (no extension) | 12598 | +0 |
+| default, connections=0 | 11910 | -688 |
+| default (connections=1) | 13571 | +973 |
+
+`run.sh`'s entrypoint rows (0.3.0) are the per-call cost of looking for a
 dispatcher with `entrypoint_callers` set: 95.9 ns per call where the default
 measured 87.5 in the same run, and 97.5 when every call's caller is a
 dispatcher, so its call site is read too.
@@ -100,15 +125,16 @@ on this machine.
   bookkeeping. The clock is the floor: reading the CPU's timestamp counter
   directly could halve it, but needs calibration and per-machine checks. That
   is left for a later version, if measurements on real hardware call for it.
-- **`collect_cpu` costs about 350 ns more per sampled call**, because the
-  thread CPU clock is not in the vDSO: two real syscalls. Use it with
-  `sample_rate`.
+- **Reading the CPU clock costs about 350 ns per call**, because the thread
+  CPU clock is not in the vDSO: two real syscalls. Since 0.4.0 `collect_cpu`
+  reads it only for functions averaging `cpu_min_duration` (1 ms), where it is
+  under 0.05% of the call.
 - **`collect_memory` and `collect_sizes` cost about 10 ns each**, which is why
   they are on by default now that far fewer calls are observed; **a histogram
   about 16 ns** (one more atomic add and the bucket search), and 17 series per
   function, which is why it stays off.
 - **Memory**: about 300 KiB of RSS for one process (the per-thread call stack
-  and name cache), plus the 552 KiB shared block, which is shared by every
+  and name cache), plus the 692 KiB shared block (0.4.0), which is shared by every
   worker.
 - **`enable=0` costs nothing**: no hook is registered, so the engine runs its
   normal, non-observer code paths.
