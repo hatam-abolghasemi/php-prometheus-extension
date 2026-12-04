@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 1.0.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 1.1.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -23,6 +23,12 @@ FrankenPHP must all work because of how the pieces are built, not because of
 special cases. Where a runtime behaves differently (for example, a worker that
 never ends its "request"), the design is chosen so the metric stays true
 anyway, or the metric is left out.
+
+One exception, about choosing a hook and never about what is measured: since
+1.1.0 `function_hook = auto` picks `execute` when the `swoole` extension is
+loaded without `swoole.enable_fiber_mock`, because the Observer API then
+loses calls and can crash (3.2). It sits next to the PHP 8.1.0 to 8.1.2 check
+(3.7), which names an engine bug the same way.
 
 Consequence for scope: the request-lifecycle metrics from the original catalogue
 (`php_requests_total`, `php_request_duration_seconds`,
@@ -455,6 +461,13 @@ as functions do. Their name-cache key mixes the function's key with the
 entrypoint's name hash, so a recycled entrypoint slot never maps a pair to
 another entrypoint.
 
+**Errors per entrypoint** (`entrypoint_errors`, 1.1.0). The error callback
+(3.5) finds the innermost open frame and its entrypoint slot, and adds 1 to a
+slot named `level\x1fentrypoint` (kind `EP_ERR`) in the function region,
+claimed like any slot: one probe of the shared table per error, never on the
+call path. These slots are not functions: no category totals, never
+recycled (folding them would add errors to a category's calls).
+
 **Cost** (`bench/`, PHP 8.3, 2 CPUs): with `entrypoint_callers` set, about
 8 ns more per observed call (10 ns when every call's caller is a dispatcher);
 per request, about 0.1 µs per entrypoint, plus 0.4 µs for its CPU time. With
@@ -519,6 +532,25 @@ phase.
 **Cost** (`bench/connections.sh`, PHP 8.3, 2 CPUs): about 1 µs per connect
 against 12 µs for a local TCP connect; nothing on any other call.
 
+
+**Open connections** (`connection_lifetime`, 1.1.0). A successful connect
+takes an entry of a shared table (`PP_MAX_OPEN` = 4096 entries of 16 bytes:
+pid, target slot, opened at) with a CAS on its pid, and the thread remembers
+the object or resource that holds the connection (up to 256). Closing is not
+hooked: wrapping other extensions' `free_obj` handlers would mean swapping the
+handlers of objects those extensions may check by pointer. Instead the
+thread's list is checked against `EG(objects_store)` (same pointer at the same
+handle, valid, same class, free not called) and `EG(regular_list)` (same
+resource, same type) at each request end and, in workers whose request never
+ends, on the hot path once a second, only when it holds connections. After a
+request (post-deactivate) every object of it is gone, so the whole list is
+freed. Explicit closes that leave the object alive (`mysqli::close`,
+`Redis::close`, `pg_close`, `socket_close`, ...) are hooked like connects and
+free at once. The listener frees the entries of dead pids at each scrape, and
+a fork's child drops its copy of the list at its first call. The entry is
+freed with a CAS from the taker's pid, so a late free never clears an entry
+another process took since.
+
 ## 4. Shared memory layout
 
 One `MAP_SHARED|MAP_ANONYMOUS` mapping created at MINIT. Sizes at default
@@ -534,6 +566,7 @@ settings (`max_functions = 1024`):
 | named slots | `max_functions` × 512 B | 512 KiB |
 | entrypoint slots | `max_entrypoints` × 512 B, only with `entrypoint_callers` set (3.8) | 128 KiB when on |
 | target slots | `max_targets` × 512 B, with `connections` on (the default) (3.9) | 128 KiB |
+| open connections | 4096 × 16 B, only with `connection_lifetime` (3.9) | 64 KiB when on |
 | **total** | | **692 KiB** (708,608 bytes, measured; 552 KiB in 0.3.0) |
 
 At `max_functions = 4096` the total is ~2.05 MiB, and at the maximum 16384 it is ~8 MiB.
