@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 0.4.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 1.0.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and

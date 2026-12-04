@@ -50,8 +50,12 @@ php_category_duration_seconds_total{category="db"} 1204.5
   observed than before: on a request-shaped workload the added time is about
   a seventh of 0.0.4's (see [bench/](bench/README.md)); no allocation, lock or
   syscall on the hot path; 692 KiB of shared memory at default settings.
+  Each worker adds up its own counts and adds them to the shared ones at
+  request end, so workers on several cores don't slow each other down.
 - **Never in the way**: metrics are served by a separate process that reads
   shared memory, so a scrape can't slow a request, and PHP never waits for it.
+- **Stable**: since 1.0.0, metric names, labels, settings and defaults
+  follow semantic versioning ([Stability](#stability)).
 - **Runs for months**: in a long-lived process group, the slot of a function
   idle for an hour is recycled once the table is nearly full, so new
   functions keep getting their own series.
@@ -92,10 +96,11 @@ EXPOSE 9970
 
 Then point Prometheus at port `9970` and import the
 [Grafana dashboard](#grafana-dashboard). On Symfony or Laravel, add the
-framework's generated code to `exclude_paths` ([below](#what-is-tracked)).
-The defaults are meant to be kept; [Settings](#settings) has the rest.
+framework's generated code to `exclude_paths` ([below](#what-is-tracked)),
+and name its dispatcher in `entrypoint_callers` for per-endpoint metrics
+([Entrypoints](#entrypoints)). The defaults are meant to be kept; [Settings](#settings) has the rest.
 
-`install.sh` takes `VERSION=0.3.0` for a given release, `PHP=/usr/bin/php8.2`
+`install.sh` takes `VERSION=1.0.0` for a given release, `PHP=/usr/bin/php8.2`
 for another PHP on the same machine, and `ENABLE=0` to copy the `.so` without
 writing an ini file.
 
@@ -177,7 +182,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default:
 
 ```
-php_prometheus 0.4.0: PHP 8.1.2, function_hook=execute (auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430), listen=127.0.0.1:9970 (default), functions=app (default), mode=self (default), exclude_paths="*/vendor/*" (default), max_functions=1024 (default), max_stack=512 (default), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw"
+php_prometheus 1.0.0: PHP 8.1.2, function_hook=execute (auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430), listen=127.0.0.1:9970 (default), functions=app (default), mode=self (default), exclude_paths="*/vendor/*" (default), max_functions=1024 (default), max_stack=512 (default), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw"
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
