@@ -121,7 +121,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__rate_interval]))",
+                        "expr": "sum(rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "__auto",
                         "range": true
                       }
@@ -207,7 +207,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__rate_interval]))",
+                        "expr": "sum(rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "__auto",
                         "range": true
                       }
@@ -293,7 +293,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", status=\"exception\"}[$__range])) / (sum(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range])) > 0)",
+                        "expr": "sum(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", status=\"exception\"}[$__range])) / (sum(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range])) > 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -389,7 +389,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", status=\"abort\"}[$__range]))",
+                        "expr": "sum(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", status=\"abort\"}[$__range]))",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -721,7 +721,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]))",
+                        "expr": "sum by (pod) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -745,7 +745,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]))",
+                        "expr": "sum by (pod) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -769,7 +769,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", status=\"exception\"}[$__range]))",
+                        "expr": "sum by (pod) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", status=\"exception\"}[$__range]))",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -817,7 +817,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (increase(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range])) / (sum by (pod) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range])) > 0)",
+                        "expr": "sum by (pod) (increase(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range])) / (sum by (pod) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range])) > 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -1498,7 +1498,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (category) (rate(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__rate_interval]))",
+                        "expr": "sum by (category) (rate(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "{{category}}",
                         "range": true
                       }
@@ -1625,7 +1625,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (category) (rate(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__rate_interval]))",
+                        "expr": "sum by (category) (rate(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "{{category}}",
                         "range": true
                       }
@@ -1752,7 +1752,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (status) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__rate_interval]))",
+                        "expr": "sum by (status) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "{{status}}",
                         "range": true
                       }
@@ -2055,7 +2055,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__rate_interval]))",
+                        "expr": "sum by (pod) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -2188,7 +2188,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__rate_interval]))",
+                        "expr": "sum by (pod) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__rate_interval]))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -2847,7 +2847,7 @@
         "spec": {
           "id": 20,
           "title": "Functions",
-          "description": "Every function called in the time range: calls, total time, average per call, its share of all function time, exceptions and aborts, and the last call's duration (gone once the function has been idle for php_prometheus.gauge_expiry). Time is as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call. Click a function to focus on it.",
+          "description": "Every function called in the time range: calls, total time, average per call, its share of all function time, exceptions and aborts, and the last call's duration (gone once the function has been idle for php_prometheus.gauge_expiry). Time is as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call. Click a function to focus on it. calls / request: calls divided by entrypoint calls (requests) in the range, empty without php_prometheus.entrypoint_callers.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -2874,6 +2874,30 @@
                       }
                     },
                     "refId": "calls",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (name) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / on () group_left () (sum(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range])) > 0)",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "perreq",
                     "hidden": false
                   }
                 },
@@ -3061,6 +3085,7 @@
                         "names": [
                           "name",
                           "Value #calls",
+                          "Value #perreq",
                           "Value #time",
                           "Value #avg",
                           "Value #share",
@@ -3082,12 +3107,13 @@
                       "indexByName": {
                         "name": 0,
                         "Value #calls": 1,
-                        "Value #time": 2,
-                        "Value #avg": 3,
-                        "Value #share": 4,
-                        "Value #exc": 5,
-                        "Value #abort": 6,
-                        "Value #last": 7
+                        "Value #perreq": 2,
+                        "Value #time": 3,
+                        "Value #avg": 4,
+                        "Value #share": 5,
+                        "Value #exc": 6,
+                        "Value #abort": 7,
+                        "Value #last": 8
                       },
                       "renameByName": {
                         "Value #calls": "calls",
@@ -3096,7 +3122,8 @@
                         "Value #share": "share",
                         "Value #exc": "exceptions",
                         "Value #abort": "aborts",
-                        "Value #last": "last"
+                        "Value #last": "last",
+                        "Value #perreq": "calls / request"
                       }
                     }
                   }
@@ -3227,6 +3254,48 @@
                       {
                         "id": "noValue",
                         "value": "0"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "calls / request"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 120
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#9b759b",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "unit",
+                        "value": "short"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 2
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
                       }
                     ]
                   },
@@ -3519,8 +3588,8 @@
         "kind": "Panel",
         "spec": {
           "id": 21,
-          "title": "Function Time, Top $top",
-          "description": "Seconds per second spent in the $top busiest functions at each moment, as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call. Click a function to focus on it.",
+          "title": "Function Time, Top 10",
+          "description": "Seconds per second spent in the 10 busiest functions at each moment, as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call. Click a function to focus on it.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -3538,7 +3607,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -3652,8 +3721,8 @@
         "kind": "Panel",
         "spec": {
           "id": 22,
-          "title": "Average Call Duration, Top $top by Time",
-          "description": "Average duration per call of the $top functions with the most time at each moment.",
+          "title": "Average Call Duration, Top 10 by Time",
+          "description": "Average duration per call of the 10 functions with the most time at each moment.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -3671,7 +3740,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))\nand on (name) topk($top, sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
+                        "expr": "(sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))\nand on (name) topk(10, sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -3785,8 +3854,8 @@
         "kind": "Panel",
         "spec": {
           "id": 23,
-          "title": "Last Call Duration, Top $top Slowest",
-          "description": "Duration of each function's most recent call (in any process), for the $top slowest right now. A line stops once its function has been idle for php_prometheus.gauge_expiry.",
+          "title": "Last Call Duration, Top 10 Slowest",
+          "description": "Duration of each function's most recent call (in any process), for the 10 slowest right now. A line stops once its function has been idle for php_prometheus.gauge_expiry.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -3804,7 +3873,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, max by (name) (php_function_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}))",
+                        "expr": "topk(10, max by (name) (php_function_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -3918,8 +3987,8 @@
         "kind": "Panel",
         "spec": {
           "id": 24,
-          "title": "Calls per Second, Top $top",
-          "description": "Calls per second of the $top most called functions at each moment.",
+          "title": "Calls per Second, Top 10",
+          "description": "Calls per second of the 10 most called functions at each moment.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -3937,7 +4006,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -4051,8 +4120,8 @@
         "kind": "Panel",
         "spec": {
           "id": 25,
-          "title": "Exceptions by Function, Top $top",
-          "description": "Calls per second that ended by throwing an exception, for the $top functions with the most.",
+          "title": "Exceptions by Function, Top 10",
+          "description": "Calls per second that ended by throwing an exception, for the 10 functions with the most.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -4070,7 +4139,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\", status=\"exception\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\", status=\"exception\"}[$__rate_interval])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -4184,8 +4253,8 @@
         "kind": "Panel",
         "spec": {
           "id": 26,
-          "title": "Aborts by Function, Top $top",
-          "description": "Calls per second ended by exit(), a fatal error or a timeout, for the $top functions with the most.",
+          "title": "Aborts by Function, Top 10",
+          "description": "Calls per second ended by exit(), a fatal error or a timeout, for the 10 functions with the most.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -4203,7 +4272,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\", status=\"abort\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\", status=\"abort\"}[$__rate_interval])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -4317,8 +4386,8 @@
         "kind": "Panel",
         "spec": {
           "id": 27,
-          "title": "p95, Top $top by Time (last 5 minutes)",
-          "description": "95th percentile call duration over the last 5 minutes, for the $top functions with the most time.",
+          "title": "p95, Top 10 by Time (last 5 minutes)",
+          "description": "95th percentile call duration over the last 5 minutes, for the 10 functions with the most time.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -4336,7 +4405,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.95, sum by (name, le) (rate(php_function_duration_seconds_histogram_bucket{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[5m])))\nand on (name) topk($top, sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[5m])))",
+                        "expr": "histogram_quantile(0.95, sum by (name, le) (rate(php_function_duration_seconds_histogram_bucket{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[5m])))\nand on (name) topk(10, sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[5m])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -4450,8 +4519,8 @@
         "kind": "Panel",
         "spec": {
           "id": 28,
-          "title": "p99, Top $top by Time (last 5 minutes)",
-          "description": "99th percentile call duration over the last 5 minutes, for the $top functions with the most time.",
+          "title": "p99, Top 10 by Time (last 5 minutes)",
+          "description": "99th percentile call duration over the last 5 minutes, for the 10 functions with the most time.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -4469,7 +4538,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "histogram_quantile(0.99, sum by (name, le) (rate(php_function_duration_seconds_histogram_bucket{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[5m])))\nand on (name) topk($top, sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[5m])))",
+                        "expr": "histogram_quantile(0.99, sum by (name, le) (rate(php_function_duration_seconds_histogram_bucket{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[5m])))\nand on (name) topk(10, sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[5m])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -6182,7 +6251,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(increase(php_function_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / (sum(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]) and increase(php_function_cpu_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]) > 0) > 0)",
+                        "expr": "clamp_max(sum(increase(php_function_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / (sum(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]) and increase(php_function_cpu_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]) > 0) > 0), 1)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -6270,7 +6339,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "1 - sum(increase(php_function_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / (sum(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]) and increase(php_function_cpu_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]) > 0) > 0)",
+                        "expr": "clamp_min(1 - sum(increase(php_function_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / (sum(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]) and increase(php_function_cpu_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]) > 0) > 0), 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -6515,8 +6584,8 @@
         "kind": "Panel",
         "spec": {
           "id": 45,
-          "title": "Memory Left Behind",
-          "description": "PHP heap the selected functions' timed calls left behind in the time range: memory at the end minus at the start, 0 when negative. Growing in a long-running worker means something keeps references.",
+          "title": "Peak Memory per Request",
+          "description": "Average PHP heap peak of a request, from its entrypoint: what memory_limit has to cover. Per-function memory nests (a controller, its service and the query under it count the same bytes), so it is not summed here. Needs php_prometheus.entrypoint_callers.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -6534,7 +6603,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(increase(php_function_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]))",
+                        "expr": "sum(increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range])) / (sum(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range])) > 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -6590,7 +6659,7 @@
                   "color": {
                     "mode": "thresholds"
                   },
-                  "noValue": "Needs php_prometheus.collect_memory = 1"
+                  "noValue": "Needs php_prometheus.entrypoint_callers"
                 },
                 "overrides": []
               }
@@ -6691,8 +6760,8 @@
         "kind": "Panel",
         "spec": {
           "id": 47,
-          "title": "CPU Time per Function, Top $top",
-          "description": "CPU seconds per second of the $top functions using the most CPU.",
+          "title": "CPU Time per Function, Top 10",
+          "description": "CPU seconds per second of the 10 functions using the most CPU.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -6710,7 +6779,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -6824,8 +6893,8 @@
         "kind": "Panel",
         "spec": {
           "id": 48,
-          "title": "Waiting Time per Function, Top $top",
-          "description": "Seconds per second the $top most waiting functions spent off the CPU (wall time minus CPU time): I/O, network, locks, sleep. Over the functions whose CPU is measured: with php_prometheus.collect_cpu, those averaging php_prometheus.cpu_min_duration (1 ms by default).",
+          "title": "Waiting Time per Function, Top 10",
+          "description": "Seconds per second the 10 most waiting functions spent off the CPU (wall time minus CPU time): I/O, network, locks, sleep. Over the functions whose CPU is measured: with php_prometheus.collect_cpu, those averaging php_prometheus.cpu_min_duration (1 ms by default).",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -6843,7 +6912,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, (sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) - sum by (name) (rate(php_function_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval]))) and sum by (name) (rate(php_function_cpu_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0)",
+                        "expr": "clamp_min(topk(10, (sum by (name) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) - sum by (name) (rate(php_function_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval]))) and sum by (name) (rate(php_function_cpu_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0), 0)",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -6957,8 +7026,8 @@
         "kind": "Panel",
         "spec": {
           "id": 49,
-          "title": "Peak Memory per Call, Top $top",
-          "description": "Average highest PHP heap growth during a call, for the $top functions needing the most. Seen at function boundaries; memory a C library allocates itself is not counted.",
+          "title": "Peak Memory per Call, Top 10",
+          "description": "Average highest PHP heap growth during a call, for the 10 functions needing the most. Seen at function boundaries; memory a C library allocates itself is not counted.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -6976,7 +7045,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -7090,8 +7159,8 @@
         "kind": "Panel",
         "spec": {
           "id": 50,
-          "title": "Memory Left Behind per Second, Top $top",
-          "description": "PHP heap left behind per second by the $top functions that leave the most: memory at the end of a call minus at its start, 0 when negative.",
+          "title": "Memory Left Behind per Second, Top 10",
+          "description": "PHP heap left behind per second by the 10 functions that leave the most: memory at the end of a call minus at its start, 0 when negative. Numbers nest: a function's retained memory includes what the functions it called left behind.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -7109,7 +7178,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -7223,8 +7292,8 @@
         "kind": "Panel",
         "spec": {
           "id": 51,
-          "title": "Argument Size per Call, Top $top",
-          "description": "Average size of the first 16 arguments per call (string length or array element count), for the $top largest.",
+          "title": "Argument Size per Call, Top 10",
+          "description": "Average size of the first 16 arguments per call (string length or array element count), for the 10 largest.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -7242,7 +7311,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_input_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_input_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -7356,8 +7425,8 @@
         "kind": "Panel",
         "spec": {
           "id": 52,
-          "title": "Return Size per Call, Top $top",
-          "description": "Average size of the return value per call (string length or array element count), for the $top largest.",
+          "title": "Return Size per Call, Top 10",
+          "description": "Average size of the return value per call (string length or array element count), for the 10 largest.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -7375,7 +7444,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (name) (rate(php_function_output_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_output_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -9478,7 +9547,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (entrypoint) (increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) - sum by (entrypoint) (increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]))) / (sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) > 0)",
+                        "expr": "clamp_min((sum by (entrypoint) (increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) - sum by (entrypoint) (increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]))) / (sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) > 0), 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -10174,8 +10243,8 @@
         "kind": "Panel",
         "spec": {
           "id": 70,
-          "title": "Entrypoint Time, Top $top",
-          "description": "Seconds per second spent in the $top busiest entrypoints, inclusive of everything they called. Click an entrypoint to focus on it.",
+          "title": "Entrypoint Time, Top 10",
+          "description": "Seconds per second spent in the 10 busiest entrypoints, inclusive of everything they called. Click an entrypoint to focus on it.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -10193,7 +10262,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])))",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -10307,8 +10376,8 @@
         "kind": "Panel",
         "spec": {
           "id": 71,
-          "title": "Entrypoint Calls, Top $top",
-          "description": "Calls per second of the $top most called entrypoints, all outcomes.",
+          "title": "Entrypoint Calls, Top 10",
+          "description": "Calls per second of the 10 most called entrypoints, all outcomes.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -10326,7 +10395,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (entrypoint) (rate(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (entrypoint) (rate(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])))",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -10440,8 +10509,8 @@
         "kind": "Panel",
         "spec": {
           "id": 72,
-          "title": "Average Duration per Entrypoint, Top $top",
-          "description": "Average inclusive time per call of the $top slowest entrypoints.",
+          "title": "Average Duration per Entrypoint, Top 10",
+          "description": "Average inclusive time per call of the 10 slowest entrypoints.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -10459,7 +10528,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) / (sum by (entrypoint) (rate(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) > 0))",
+                        "expr": "topk(10, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) / (sum by (entrypoint) (rate(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) > 0))",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -10573,8 +10642,8 @@
         "kind": "Panel",
         "spec": {
           "id": 73,
-          "title": "Waiting Share per Entrypoint, Top $top",
-          "description": "Share of each entrypoint's time not spent on the CPU (I/O, sleep, locks), for the $top busiest. Needs php_prometheus.entrypoint_cpu. Under coroutines CPU time is an upper bound, so waiting is a lower bound.",
+          "title": "Waiting Share per Entrypoint, Top 10",
+          "description": "Share of each entrypoint's time not spent on the CPU (I/O, sleep, locks), for the 10 busiest. Needs php_prometheus.entrypoint_cpu. Under coroutines CPU time is an upper bound, so waiting is a lower bound.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -10592,7 +10661,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "1 - (sum by (entrypoint) (rate(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) / (topk($top, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) > 0))",
+                        "expr": "clamp_min(1 - (sum by (entrypoint) (rate(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) / (topk(10, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) > 0)), 0)",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -10858,7 +10927,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, target, persistent) (increase(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"ok\"}[$__range]))",
+                        "expr": "sum by (type, target, persistent) (increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"ok\"}[$__range]))",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -10882,7 +10951,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, target, persistent) (increase(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range]))",
+                        "expr": "sum by (type, target, persistent) (increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range]))",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -10906,7 +10975,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, target, persistent) (increase(php_connection_connect_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__range])) / (sum by (type, target, persistent) (increase(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__range])) > 0)",
+                        "expr": "sum by (type, target, persistent) (increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__range])) / (sum by (type, target, persistent) (increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__range])) > 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -10930,7 +10999,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (type, target, persistent) (php_connection_connect_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"})",
+                        "expr": "max by (type, target, persistent) (php_connection_connect_seconds{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"})",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -11340,8 +11409,8 @@
         "kind": "Panel",
         "spec": {
           "id": 76,
-          "title": "Connects per Second, Top $top",
-          "description": "Connects per second to the $top busiest targets, ok and failed. Under php-fpm without persistent connections every request reconnects; with persistent connections, Octane or Swoole it should stay near 0, and a spike is a reconnect storm. Click a target to focus on it.",
+          "title": "Connects per Second, Top 10",
+          "description": "Connects per second to the 10 busiest targets, ok and failed. Under php-fpm without persistent connections every request reconnects; with persistent connections, Octane or Swoole it should stay near 0, and a spike is a reconnect storm. Click a target to focus on it.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -11359,7 +11428,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk($top, sum by (type, target) (rate(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])))",
+                        "expr": "topk(10, sum by (type, target) (rate(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])))",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -11492,7 +11561,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, target) (rate(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (type, target) (rate(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -11625,7 +11694,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, target) (rate(php_connection_connect_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / (sum by (type, target) (rate(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) > 0)",
+                        "expr": "sum by (type, target) (rate(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / (sum by (type, target) (rate(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) > 0)",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -11987,6 +12056,671 @@
                     }
                   },
                   "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-81": {
+        "kind": "Panel",
+        "spec": {
+          "id": 81,
+          "title": "p95 per Entrypoint, Top 10 by Time (last 5 minutes)",
+          "description": "95th percentile request duration over the last 5 minutes, for the 10 entrypoints with the most time.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "histogram_quantile(0.95, sum by (entrypoint, le) (rate(php_entrypoint_duration_seconds_histogram_bucket{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[5m])))\nand on (entrypoint) topk(10, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[5m])))",
+                        "legendFormat": "{{entrypoint}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.entrypoint_histogram = 1",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter entrypoint to ${__field.labels.entrypoint}",
+                      "url": "${__url.path}${__url.params:exclude:var-entrypoint}&var-entrypoint=${__field.labels.entrypoint}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-82": {
+        "kind": "Panel",
+        "spec": {
+          "id": 82,
+          "title": "p99 per Entrypoint, Top 10 by Time (last 5 minutes)",
+          "description": "99th percentile request duration over the last 5 minutes, for the 10 entrypoints with the most time.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "histogram_quantile(0.99, sum by (entrypoint, le) (rate(php_entrypoint_duration_seconds_histogram_bucket{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[5m])))\nand on (entrypoint) topk(10, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[5m])))",
+                        "legendFormat": "{{entrypoint}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.entrypoint_histogram = 1",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter entrypoint to ${__field.labels.entrypoint}",
+                      "url": "${__url.path}${__url.params:exclude:var-entrypoint}&var-entrypoint=${__field.labels.entrypoint}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-83": {
+        "kind": "Panel",
+        "spec": {
+          "id": 83,
+          "title": "Time per Request by Category, Top 10 Entrypoints",
+          "description": "Where a request of each entrypoint spends its time: database, cache, HTTP and the other categories named in php_prometheus.entrypoint_label_categories, per request.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (entrypoint, category) (rate(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", entrypoint!=\"\"}[$__rate_interval]))\n/ on (entrypoint) group_left () (sum by (entrypoint) (rate(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) > 0)\nand on (entrypoint) topk(10, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])))",
+                        "legendFormat": "{{entrypoint}} · {{category}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.entrypoint_label_categories",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter entrypoint to ${__field.labels.entrypoint}",
+                      "url": "${__url.path}${__url.params:exclude:var-entrypoint}&var-entrypoint=${__field.labels.entrypoint}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-84": {
+        "kind": "Panel",
+        "spec": {
+          "id": 84,
+          "title": "p95 Connect Time per Target (last 5 minutes)",
+          "description": "95th percentile connect time over the last 5 minutes, per client type and target.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "histogram_quantile(0.95, sum by (type, target, le) (rate(php_connection_connect_seconds_histogram_bucket{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[5m])))",
+                        "legendFormat": "{{type}} {{target}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.connection_histogram = 1",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter target to ${__field.labels.target}",
+                      "url": "${__url.path}${__url.params:exclude:var-target}&var-target=${__field.labels.target}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-85": {
+        "kind": "Panel",
+        "spec": {
+          "id": 85,
+          "title": "p99 Connect Time per Target (last 5 minutes)",
+          "description": "99th percentile connect time over the last 5 minutes, per client type and target.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "histogram_quantile(0.99, sum by (type, target, le) (rate(php_connection_connect_seconds_histogram_bucket{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[5m])))",
+                        "legendFormat": "{{type}} {{target}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.connection_histogram = 1",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter target to ${__field.labels.target}",
+                      "url": "${__url.path}${__url.params:exclude:var-target}&var-target=${__field.labels.target}"
+                    }
+                  ]
                 },
                 "overrides": []
               }
@@ -12456,7 +13190,87 @@
                     }
                   ]
                 }
-              }
+              },
+              "variables": [
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "category",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Category",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Categories on every tab: db, cache, http and the others from PHP's extension APIs, plus php_prometheus.categories; \"other\" is the application's own code. Function series carry their category from php-prometheus-extension 0.0.6 on.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, category)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, category)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                },
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "function",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Function",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Functions on the Functions and Resources tabs. Click a function anywhere to pick it.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}, name)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}, name)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                }
+              ]
             }
           },
           {
@@ -12553,6 +13367,59 @@
                                     "name": "panel-74"
                                   }
                                 }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 40,
+                                  "width": 24,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-83"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "kind": "RowsLayoutRow",
+                      "spec": {
+                        "title": "Percentiles",
+                        "collapse": true,
+                        "layout": {
+                          "kind": "GridLayout",
+                          "spec": {
+                            "items": [
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-81"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 0,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-82"
+                                  }
+                                }
                               }
                             ]
                           }
@@ -12561,7 +13428,48 @@
                     }
                   ]
                 }
-              }
+              },
+              "variables": [
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "entrypoint",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Entrypoint",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Entrypoints on the Entrypoints tab (needs php_prometheus.entrypoint_callers). Click an entrypoint anywhere to pick it.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, entrypoint)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, entrypoint)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                }
+              ]
             }
           },
           {
@@ -12663,10 +13571,130 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "kind": "RowsLayoutRow",
+                      "spec": {
+                        "title": "Percentiles",
+                        "collapse": true,
+                        "layout": {
+                          "kind": "GridLayout",
+                          "spec": {
+                            "items": [
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-84"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 0,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-85"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
                     }
                   ]
                 }
-              }
+              },
+              "variables": [
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "type",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Type",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Client type: pdo, mysqli, pgsql, redis, amqp, socket, stream, http, ...",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, type)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, type)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                },
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "target",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Target",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Connection targets on the Connections tab (php_prometheus.connections, on by default). Click a target anywhere to pick it.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", type=~\"$type\"}, target)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", type=~\"$type\"}, target)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                }
+              ]
             }
           },
           {
@@ -12850,7 +13878,48 @@
                     }
                   ]
                 }
-              }
+              },
+              "variables": [
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "category",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Category",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Categories on every tab: db, cache, http and the others from PHP's extension APIs, plus php_prometheus.categories; \"other\" is the application's own code. Function series carry their category from php-prometheus-extension 0.0.6 on.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, category)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, category)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                }
+              ]
             }
           },
           {
@@ -13075,7 +14144,87 @@
                     }
                   ]
                 }
-              }
+              },
+              "variables": [
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "category",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Category",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Categories on every tab: db, cache, http and the others from PHP's extension APIs, plus php_prometheus.categories; \"other\" is the application's own code. Function series carry their category from php-prometheus-extension 0.0.6 on.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, category)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, category)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                },
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "function",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Function",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Functions on the Functions and Resources tabs. Click a function anywhere to pick it.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}, name)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}, name)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                }
+              ]
             }
           },
           {
@@ -13436,14 +14585,14 @@
         "spec": {
           "name": "namespace",
           "current": {
-            "text": "All",
-            "value": "$__all"
+            "text": "",
+            "value": ""
           },
           "label": "Namespace",
           "hide": "dontHide",
           "refresh": "onTimeRangeChanged",
           "skipUrlSync": false,
-          "description": "Namespaces running the extension.",
+          "description": "Namespace running the extension. One at a time.",
           "query": {
             "kind": "DataQuery",
             "group": "prometheus",
@@ -13462,10 +14611,48 @@
           "sort": "alphabeticalAsc",
           "definition": "label_values(php_prometheus_info{k8s_source_cluster=~\"$cluster\"}, namespace)",
           "options": [],
+          "multi": false,
+          "includeAll": false,
+          "allowCustomValue": false
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "name": "component",
+          "current": {
+            "text": "All",
+            "value": [
+              "$__all"
+            ]
+          },
+          "label": "Component",
+          "hide": "dontHide",
+          "refresh": "onTimeRangeChanged",
+          "skipUrlSync": false,
+          "description": "Deployment / StatefulSet / DaemonSet / CronJob. Narrows pods on every tab. Read from the pod name, so it needs nothing but the extension's own metrics.",
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "${datasource}"
+            },
+            "spec": {
+              "qryType": 3,
+              "query": "query_result(count by (component) (label_replace(php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\"}, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")))",
+              "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            }
+          },
+          "regex": "/component=\"([^\"]+)\"/",
+          "regexApplyTo": "value",
+          "sort": "alphabeticalAsc",
+          "definition": "query_result(count by (component) (label_replace(php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\"}, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")))",
+          "options": [],
           "multi": true,
           "includeAll": true,
-          "allValue": ".*",
-          "allowCustomValue": true
+          "allowCustomValue": true,
+          "allValue": ".*"
         }
       },
       {
@@ -13480,7 +14667,7 @@
           "hide": "dontHide",
           "refresh": "onTimeRangeChanged",
           "skipUrlSync": false,
-          "description": "Pods running the extension. Click a pod anywhere to pick it.",
+          "description": "Pods of the selected components.",
           "query": {
             "kind": "DataQuery",
             "group": "prometheus",
@@ -13490,207 +14677,18 @@
             },
             "spec": {
               "qryType": 1,
-              "query": "label_values(php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\"}, pod)",
+              "query": "label_values(php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"(${component:regex})-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\"}, pod)",
               "refId": "PrometheusVariableQueryEditor-VariableQuery"
             }
           },
           "regex": "",
           "regexApplyTo": "value",
           "sort": "alphabeticalAsc",
-          "definition": "label_values(php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\"}, pod)",
+          "definition": "label_values(php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"(${component:regex})-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\"}, pod)",
           "options": [],
           "multi": true,
           "includeAll": true,
-          "allValue": ".*",
           "allowCustomValue": true
-        }
-      },
-      {
-        "kind": "QueryVariable",
-        "spec": {
-          "name": "category",
-          "current": {
-            "text": "All",
-            "value": "$__all"
-          },
-          "label": "Category",
-          "hide": "dontHide",
-          "refresh": "onTimeRangeChanged",
-          "skipUrlSync": false,
-          "description": "Categories on every tab: db, cache, http and the others from PHP's extension APIs, plus php_prometheus.categories; \"other\" is the application's own code. Function series carry their category from php-prometheus-extension 0.0.6 on.",
-          "query": {
-            "kind": "DataQuery",
-            "group": "prometheus",
-            "version": "v0",
-            "datasource": {
-              "name": "${datasource}"
-            },
-            "spec": {
-              "qryType": 1,
-              "query": "label_values(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, category)",
-              "refId": "PrometheusVariableQueryEditor-VariableQuery"
-            }
-          },
-          "regex": "",
-          "regexApplyTo": "value",
-          "sort": "alphabeticalAsc",
-          "definition": "label_values(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, category)",
-          "options": [],
-          "multi": true,
-          "includeAll": true,
-          "allValue": ".*",
-          "allowCustomValue": true
-        }
-      },
-      {
-        "kind": "QueryVariable",
-        "spec": {
-          "name": "function",
-          "current": {
-            "text": "All",
-            "value": "$__all"
-          },
-          "label": "Function",
-          "hide": "dontHide",
-          "refresh": "onTimeRangeChanged",
-          "skipUrlSync": false,
-          "description": "Functions on the Functions and Resources tabs. Click a function anywhere to pick it.",
-          "query": {
-            "kind": "DataQuery",
-            "group": "prometheus",
-            "version": "v0",
-            "datasource": {
-              "name": "${datasource}"
-            },
-            "spec": {
-              "qryType": 1,
-              "query": "label_values(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}, name)",
-              "refId": "PrometheusVariableQueryEditor-VariableQuery"
-            }
-          },
-          "regex": "",
-          "regexApplyTo": "value",
-          "sort": "alphabeticalAsc",
-          "definition": "label_values(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}, name)",
-          "options": [],
-          "multi": true,
-          "includeAll": true,
-          "allValue": ".*",
-          "allowCustomValue": true
-        }
-      },
-      {
-        "kind": "QueryVariable",
-        "spec": {
-          "name": "entrypoint",
-          "current": {
-            "text": "All",
-            "value": "$__all"
-          },
-          "label": "Entrypoint",
-          "hide": "dontHide",
-          "refresh": "onTimeRangeChanged",
-          "skipUrlSync": false,
-          "description": "Entrypoints on the Entrypoints tab (needs php_prometheus.entrypoint_callers). Click an entrypoint anywhere to pick it.",
-          "query": {
-            "kind": "DataQuery",
-            "group": "prometheus",
-            "version": "v0",
-            "datasource": {
-              "name": "${datasource}"
-            },
-            "spec": {
-              "qryType": 1,
-              "query": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, entrypoint)",
-              "refId": "PrometheusVariableQueryEditor-VariableQuery"
-            }
-          },
-          "regex": "",
-          "regexApplyTo": "value",
-          "sort": "alphabeticalAsc",
-          "definition": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, entrypoint)",
-          "options": [],
-          "multi": true,
-          "includeAll": true,
-          "allValue": ".*",
-          "allowCustomValue": true
-        }
-      },
-      {
-        "kind": "QueryVariable",
-        "spec": {
-          "name": "target",
-          "current": {
-            "text": "All",
-            "value": "$__all"
-          },
-          "label": "Target",
-          "hide": "dontHide",
-          "refresh": "onTimeRangeChanged",
-          "skipUrlSync": false,
-          "description": "Connection targets on the Connections tab (php_prometheus.connections, on by default). Click a target anywhere to pick it.",
-          "query": {
-            "kind": "DataQuery",
-            "group": "prometheus",
-            "version": "v0",
-            "datasource": {
-              "name": "${datasource}"
-            },
-            "spec": {
-              "qryType": 1,
-              "query": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, target)",
-              "refId": "PrometheusVariableQueryEditor-VariableQuery"
-            }
-          },
-          "regex": "",
-          "regexApplyTo": "value",
-          "sort": "alphabeticalAsc",
-          "definition": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}, target)",
-          "options": [],
-          "multi": true,
-          "includeAll": true,
-          "allValue": ".*",
-          "allowCustomValue": true
-        }
-      },
-      {
-        "kind": "CustomVariable",
-        "spec": {
-          "name": "top",
-          "label": "Top N",
-          "description": "How many functions the top-N panels show.",
-          "query": "5,10,20,50",
-          "current": {
-            "text": "10",
-            "value": "10"
-          },
-          "options": [
-            {
-              "text": "5",
-              "value": "5",
-              "selected": false
-            },
-            {
-              "text": "10",
-              "value": "10",
-              "selected": true
-            },
-            {
-              "text": "20",
-              "value": "20",
-              "selected": false
-            },
-            {
-              "text": "50",
-              "value": "50",
-              "selected": false
-            }
-          ],
-          "multi": false,
-          "includeAll": false,
-          "allowCustomValue": false,
-          "hide": "dontHide",
-          "skipUrlSync": false
         }
       }
     ]
