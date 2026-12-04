@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- **`php_prometheus.flush_interval`: per-worker accumulation, against
+  contention between workers.** Every worker adds to the same counters of a
+  function, so with several busy workers on several cores the counters' cache
+  line moves between cores on every call. Measured on a 2-CPU VM
+  (`bench/contention.sh`): one worker paid 129 ns per call, two workers on the
+  same function 402 ns each; under php-fpm (`bench/contention-fpm.sh`, two
+  workers, a request making 5,000 calls of one function) p50 was 1.8 to
+  2.2 ms against 0.1 ms without the extension. With `flush_interval = 1000`
+  each worker (each thread under ZTS) adds to a private copy with plain adds,
+  holds the last-value gauge there too, and adds the copy to the shared
+  counters at each request end and at most `flush_interval` ms apart in
+  workers whose requests never end: two workers then paid 140 ns per call,
+  and the php-fpm p50 was 0.5 to 0.7 ms. Off by default (`0`, the 0.4
+  behaviour). With it on, a long-running worker's counts reach a scrape up to
+  one interval late, an idle one's last counts wait for its next call, and a
+  worker killed mid-request loses that request's counts. A recycled slot
+  never receives another function's held counts, and a fork's child drops
+  the copy it inherited instead of adding its parent's counts again.
+  Connects and curl transfers are still counted directly.
+- **`bench/contention.sh` and `bench/contention-fpm.sh`**: ns per call with N
+  forked workers, and p50, p99 and worker CPU per request under php-fpm, each
+  with `flush_interval` off and on.
+
+### Changed
+
+- **`bench/app/app.php` runs on PHP 7.3 and 7.4**: `strncmp` and `strpos`
+  instead of `str_starts_with` and `str_contains`.
+- **CI runs the php-fpm integration test a second time with
+  `flush_interval = 1000`**, on every PHP version of the matrix.
+
 ## 0.4.1
 
 ### Fixed
