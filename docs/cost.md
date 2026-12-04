@@ -107,16 +107,22 @@ In order of effect:
    `last_duration`.
 5. **`enable = 0`** where you don't want it (one-shot CLI commands): zero
    cost.
+6. **`flush_interval = 1000`** with several busy workers on several cores:
+   counts are added privately and flushed at request end, so workers stop
+   fighting over the same counters (two workers on one function: 140 ns per
+   call instead of 402).
 
 ## Trade-offs, chosen on purpose
 
 - **Metrics, not traces.** Nothing is kept per request, so memory stays fixed
   and nothing grows with traffic, but "this slow call happened inside that
   request" is not answered. A tracer or a profiler is for that.
-- **Shared counters, not per-worker ones.** Every worker adds to one slot per
-  function, so a scrape is a plain read and memory doesn't grow with the
-  worker count. The price is contention on very hot functions (estimate
-  above).
+- **Shared counters, added to per call or per request.** Every worker adds to
+  one slot per function, so a scrape is a plain read and memory doesn't grow
+  with the worker count. With `flush_interval = 0` each call adds with
+  atomics, which costs contention on hot functions under several workers;
+  with it on, each worker adds privately and flushes at request end, which
+  costs freshness in long-running workers.
 - **Memory peak sampled at function boundaries.** An exact per-call peak would
   break the application's own `memory_get_peak_usage()` or cost far more than
   the budget, so the peak is a lower bound. Retained memory is exact.

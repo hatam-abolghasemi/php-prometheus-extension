@@ -668,11 +668,31 @@ end:   clock_gettime -> find entry -> parent.child_ns += d -> cache lookup (slot
   VM). The design estimate was 60 to 90 ns; a faster machine lands closer to
   it.
 - **Contention, the honest cost:** every worker adds to the same slot of a hot
-  function, so its cache line moves between CPU cores. Under many busy workers
-  an atomic add on a contended line costs about 50 to 200 ns instead of 5. The
-  mitigations, in order: default excludes for tiny functions, `sample_rate`, and
-  `include` lists. Per-worker striping would remove the problem at N times the
-  memory; it stays a v2 option if the benchmark shows a need.
+  function, so its cache line moves between CPU cores. Measured
+  (`bench/contention.sh`, 0.5.0, a 2-CPU VM): one worker 129 ns per call, two
+  workers 402 ns each. The mitigations: default excludes for tiny functions,
+  `sample_rate`, `include` lists, and `flush_interval` below.
+- **`flush_interval` (0.5.0): per-worker accumulation.** Each thread keeps a
+  private copy of the slot table (`deltas`, calloc'd, so only touched pages
+  cost memory) and a list of the slots it touched. The hot path adds to the
+  copy with plain adds, and holds the last-value gauge there too (a store per
+  call to a shared line moves it as much as an add does). `pp_flush()` adds
+  each touched slot's counters to the shared one with the same atomics as
+  before and stores the gauge, at every request end (RSHUTDOWN, which every
+  SAPI has: the one rule holds), at thread end (GSHUTDOWN, ZTS), and on the
+  hot path once `flush_interval` has passed since the last flush, checked
+  against the monotonic clock the call's end already read: workers whose
+  request never ends. With two workers the same function cost 140 ns per call
+  (98.9 with one: plain adds are cheaper than atomic ones even alone).
+  - A slot recycled since the copy's first count (an idle long-running
+    worker): the copy holds the slot's gen at its first count, and a flush
+    into a slot of another gen drops the counts instead of giving them to
+    another function.
+  - Fork: a child inherits its parent's copy. The first call in a new
+    process (the WIPEONFORK flag) drops it, and every flush compares the
+    copy's pid with `getpid()` and drops it on a mismatch (the fallback
+    without WIPEONFORK), so no count is added twice.
+  - Target slots (connections) stay direct atomics: one write per connect.
 
 Registering an observer at all switches the VM to its observer-aware handlers,
 which costs a little even for unobserved calls. So `enable=0` means the

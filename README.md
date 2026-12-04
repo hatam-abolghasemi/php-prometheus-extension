@@ -182,6 +182,7 @@ empty there is no listener and no line.
 | `php_prometheus.user` | `nobody` | user the listener switches to when PHP starts as root |
 | `php_prometheus.collect_cpu` | `0` | thread CPU time per call (two syscalls per measured call), for functions averaging `cpu_min_duration` |
 | `php_prometheus.cpu_min_duration` | `0.001` | with `collect_cpu`, the CPU clock is read only for functions whose average timed duration is at least this many seconds; `0`: every timed call |
+| `php_prometheus.flush_interval` | `0` (off) | milliseconds (10 to 60000): each worker adds up its counts privately and adds them to the shared counters at each request end and at most this long apart, instead of an atomic add per counter per call ([below](#many-workers-flush_interval)) |
 | `php_prometheus.collect_memory` | `1` | memory peak and retained per call |
 | `php_prometheus.collect_sizes` | `1` | argument and return value sizes per call |
 | `php_prometheus.categories` | empty | extra categories: `queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\*`; a match is observed even outside the app's code |
@@ -450,6 +451,38 @@ Each worker is its own process group with its own listener. Give
 `listen` a port range (`0.0.0.0:9970-9999`): each worker takes the first free
 port, and Prometheus scrapes the range.
 
+### Many workers: flush_interval
+
+Every worker adds to the same counters of a function, so under several busy
+workers on several cores the counters' cache line moves between cores on each
+call: on a 2-CPU VM, two workers calling one small function paid about 400 ns
+per call instead of 130, and a php-fpm request making 5,000 such calls took
+4 times as long ([bench](bench/README.md#contention-between-workers)).
+
+```ini
+php_prometheus.flush_interval = 1000
+```
+
+With it, each worker (each thread under ZTS) adds to a private copy with plain
+adds and adds that to the shared counters at each request end, and at most
+`flush_interval` ms apart in workers whose requests never end (Swoole,
+RoadRunner, FrankenPHP's worker mode, a long CLI script). The cost:
+
+- A scrape sees a long-running worker's counts up to one interval late, and
+  an idle long-running worker keeps its last counts until its next call or
+  its exit. php-fpm, Apache and classic FrankenPHP add them at every request
+  end.
+- A worker killed mid-request (SIGKILL, `request_terminate_timeout`) loses the
+  counts of that request, or of the interval; with 0 it loses only the open
+  call.
+- `cpu_min_duration` decides from the shared averages, so it learns one
+  flush later.
+- Memory: a private copy of the slot table per worker, of which only the
+  slots it counts in are touched (512 bytes each).
+
+Connects and curl transfers are counted directly either way: one each per
+connect is not where contention comes from.
+
 ## Metrics
 
 | Metric | Type | Labels | Default |
@@ -685,6 +718,8 @@ depend on how the application runs.
   function around it is not.
 - With `sample_rate` above 1, the average is `duration_seconds_total` divided
   by `calls_total / sample_rate`.
+- With `flush_interval` on, a long-running worker's counts reach a scrape up
+  to one interval late, and an idle one's last counts wait for its next call.
 
 ## Development
 
