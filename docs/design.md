@@ -752,7 +752,7 @@ Details:
   sampled, all its descendants are timed. `leaf` and `inclusive` sample each
   call independently. Every call is still counted in `php_function_calls_total`.
 - Categories in `inclusive` mode can nest (a `db` call inside an `http` call is
-  counted in both); in `leaf` mode they partition time cleanly. The README says
+  counted in both); in `leaf` mode they partition time cleanly. The [configuration](configuration.md#modes) page says
   which question each mode's category view answers.
 
 ## 7. The listener
@@ -815,7 +815,7 @@ another process, which reaches the SAPI's error log in most setups, and keeps
 retrying, backing off from 1 to 30 seconds. It never fails a request: the
 application runs the same with or without a listener.
 
-The listener also writes the startup line (README, Settings): the effective
+The listener also writes the startup line ([configuration](configuration.md#settings)): the effective
 settings, the chosen function hook and why, once the group has lived 10
 seconds. The line is built at MINIT, before the fork, and the listener only
 writes it, so it stays free of engine calls after the fork. Starting the
@@ -830,9 +830,9 @@ fpm, Apache and Swoole the group is the whole server. RoadRunner starts each
 PHP worker as a separate CLI process, so each worker is its own group and
 needs its own port. The extension supports this without special code:
 `listen` accepts a port range (`127.0.0.1:9970-9999`) and takes the first free
-port. Pairing it with Prometheus service discovery is documented in the README.
+port. Pairing it with Prometheus service discovery is documented in [runtimes](runtimes.md#roadrunner-and-other-one-process-per-worker-runtimes).
 Short-lived CLI scripts (composer, crons) also start a listener; that is
-harmless but wasteful, so the README recommends `php_prometheus.enable=0` in the
+harmless but wasteful, so [runtimes](runtimes.md#short-lived-cli-commands) recommends `php_prometheus.enable=0` in the
 CLI ini, or `-d php_prometheus.enable=0`, where the CLI is not a long-running worker.
 
 ### 7.5 HTTP
@@ -923,7 +923,7 @@ defaults, and 4,803 (326 KiB) with zero series and both histograms on.
 
 `php_prometheus_overflow_calls_total` shows when `max_functions` is too small;
 then raise it, add generated code to `exclude_paths`, or narrow `include`.
-Recommendation, in the README: start with the defaults, look at
+Recommendation ([metrics](metrics.md#cardinality)): start with the defaults, look at
 `php_prometheus_functions_tracked`, then add your framework's generated code
 to `exclude_paths` and, if `other` still grows, write an `include` list for
 the namespaces you own.

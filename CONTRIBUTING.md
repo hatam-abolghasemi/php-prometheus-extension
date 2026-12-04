@@ -37,7 +37,7 @@ bench/run.sh php modules/php_prometheus.so
 - The listener uses raw syscalls only: it may run after a fork from a multi-threaded process.
 - Every metric means exactly what its `# HELP` line says; a new label never takes unbounded values.
 - Every setting is a `php_prometheus.*` ini entry with a documented default; an invalid value warns and falls back, never fails PHP startup.
-- Nothing the README's [Stability](README.md#stability) section keeps changes in a 1.x release: no renamed or removed metric, label or setting, no changed default.
+- Nothing [docs/stability.md](docs/stability.md) keeps changes in a 1.x release: no renamed or removed metric, label or setting, no changed default.
 
 ## Pull requests
 

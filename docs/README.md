@@ -1,0 +1,15 @@
+# Documentation
+
+- [Install](install.md): builds, `install.sh`, from source, and what it runs on
+- [Configuration](configuration.md): every setting, what is observed, modes, per-worker counting
+- [Entrypoints](entrypoints.md): per-endpoint metrics, framework presets, errors per endpoint
+- [Connections](connections.md): connects, curl transfers and open connections by target
+- [Metrics](metrics.md): every metric and label, and how many series to expect
+- [PromQL starters](promql.md): queries for the first questions
+- [Grafana dashboard](grafana.md): the dashboard's tabs and filters
+- [Runtimes](runtimes.md): PHP 7, PHP 8.1.0 to 8.1.2, Swoole, RoadRunner, short CLI commands
+- [Troubleshooting](troubleshooting.md): what to send when PHP crashes, and limits worth knowing
+- [Cost](cost.md): what it costs, and how it differs from a profiler
+- [Design](design.md): how it works, and why
+- [Stability](stability.md): what 1.x keeps compatible
+- [Decisions](decisions/): records of the larger choices

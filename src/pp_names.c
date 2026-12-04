@@ -293,7 +293,7 @@ static void warn_match_all(const pp_globs *g, const char *setting)
 		if (*c == '\0' && star) {
 			php_error_docref(NULL, E_WARNING,
 				"%s: \"%s\" matches every function, so every function called through a callable "
-				"counts; name the framework's dispatchers instead (see the README's presets)",
+				"counts; name the framework's dispatchers instead (presets: docs/entrypoints.md)",
 				setting, g->p[i]);
 			return;
 		}

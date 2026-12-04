@@ -1,0 +1,22 @@
+# Grafana dashboard
+
+The dashboard in `grafana/`: tabs, filters and what each needs.
+
+[`grafana/php-dashboard.json`](../grafana/php-dashboard.json) is a Grafana 13
+dashboard (schema v2) with seven tabs: Overview, Functions, Entrypoints,
+Connections, Categories, Resources and Runtime. Import it under Dashboards → New → Import.
+
+The bar at the top filters every tab: cluster (`k8s_source_cluster`), one
+namespace, component and pod, the labels a Kubernetes scrape usually adds.
+Component is the Deployment, StatefulSet, DaemonSet or CronJob, read from the
+pod name, so it needs no kube-state-metrics. Each tab adds its own filters:
+category and function on Functions and Resources, category on Categories,
+entrypoint on Entrypoints, client type and target on Connections. Top panels
+show 10. Where your scrapes carry no cluster label, the Cluster filter stays
+empty and every panel still works. Panels for settings that are off
+(`duration_histogram`, `category_histogram`, `entrypoint_histogram`,
+`connection_histogram`, `connection_lifetime`, `entrypoint_callers`, `entrypoint_errors`,
+`entrypoint_label_categories`,
+`collect_cpu`, and `collect_memory` or `collect_sizes` if you turn them off)
+say which setting they need.
+Per-call averages assume `sample_rate = 1`.

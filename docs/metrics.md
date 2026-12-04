@@ -1,0 +1,81 @@
+# Metrics
+
+Every metric, its labels and what it counts, and how many series to expect.
+
+## Metrics
+
+| Metric | Type | Labels | Default |
+|---|---|---|---|
+| `php_function_calls_total` | counter | `name`, `category`, `status` | on |
+| `php_function_duration_seconds_total` | counter | `name`, `category` | on |
+| `php_function_duration_seconds` | gauge, last value | `name`, `category` | `last_duration`; expires after `gauge_expiry` |
+| `php_function_duration_seconds_histogram` | histogram | `name`, `category` | `duration_histogram` |
+| `php_function_cpu_seconds_total` | counter | `name`, `category` | `collect_cpu` |
+| `php_function_memory_peak_bytes_total` | counter | `name`, `category` | on (`collect_memory`) |
+| `php_function_memory_retained_bytes_total` | counter | `name`, `category` | on (`collect_memory`) |
+| `php_function_input_size_total` | counter | `name`, `category` | on (`collect_sizes`) |
+| `php_function_output_size_total` | counter | `name`, `category` | on (`collect_sizes`) |
+| `php_entrypoint_calls_total` | counter | `entrypoint`, `status` | `entrypoint_callers` |
+| `php_entrypoint_duration_seconds_total` | counter | `entrypoint` | `entrypoint_callers` |
+| `php_entrypoint_duration_seconds` | gauge, last value | `entrypoint` | `entrypoint_callers`; expires after `gauge_expiry` |
+| `php_entrypoint_duration_seconds_histogram` | histogram | `entrypoint` | `entrypoint_histogram` |
+| `php_entrypoint_cpu_seconds_total` | counter | `entrypoint` | `entrypoint_callers` (`entrypoint_cpu`) |
+| `php_entrypoint_memory_peak_bytes_total` | counter | `entrypoint` | `entrypoint_callers` (`collect_memory`) |
+| `php_entrypoint_errors_total` | counter | `entrypoint`, `level` | `entrypoint_errors` |
+| `php_function_cpu_calls_total` | counter | `name`, `category` | `collect_cpu` |
+| `php_connections_opened_total` | counter | `type`, `target`, `persistent`, `status` | on (`connections`) |
+| `php_connection_connect_seconds_total` | counter | `type`, `target`, `persistent` | on (`connections`) |
+| `php_connection_connect_seconds` | gauge, last value | `type`, `target`, `persistent` | `last_duration`; expires after `gauge_expiry` |
+| `php_connection_connect_seconds_histogram` | histogram | `type`, `target`, `persistent` | `connection_histogram` |
+| `php_connections_open` | gauge | `type`, `target`, `persistent` | `connection_lifetime` |
+| `php_connection_age_seconds_max` | gauge | `type`, `target`, `persistent` | `connection_lifetime` |
+| `php_http_client_requests_total` | counter | `target`, `connection` | on (`connections`) |
+| `php_http_client_phase_seconds_total` | counter | `target`, `phase` | on (`connections`) |
+| `php_category_calls_total` | counter | `category` | on |
+| `php_category_duration_seconds_total` | counter | `category` | on |
+| `php_category_duration_seconds_histogram` | histogram | `category` | `category_histogram` |
+| `php_errors_total` | counter | `level` | on |
+| `php_gc_runs_total`, `php_gc_collected_total` | counter | | on |
+| `php_autoload_calls_total`, `php_autoload_seconds_total` | counter | | on |
+| `php_prometheus_*` | | | about the extension itself |
+
+Each metric's `# HELP` line says exactly what it counts. In short:
+
+- `status="abort"` means the call never returned or threw: `exit()`, a fatal
+  error or a timeout ended it.
+- Gauges by default, like nginx-prometheus-module: a histogram multiplies
+  every function by its bucket count (17 series where a gauge is one). The
+  last-value gauge is left out of a scrape once its function has had no call
+  for `gauge_expiry` seconds. Counters stay, since a counter that comes and
+  goes loses increments in `rate()`, but a counter series is written only once
+  it is above 0.
+- Per-function labels are the function's name and its category (`other`:
+  your own code and anything uncategorized); a function has one category, so
+  the category adds no series. `name="other"` is one series per category.
+  Functions of `entrypoint_label_categories` also carry `entrypoint`.
+  Argument values never become labels.
+- Entrypoint series are inclusive whatever `mode` is, and every call is
+  timed, whatever `sample_rate` is.
+- Memory peak is the highest PHP heap usage seen at observed function
+  boundaries during the call, minus usage at its start: a lower bound, closer
+  the more calls are observed. Retained is usage at the end minus at
+  the start. Both count PHP-managed memory only. Divide by calls for averages.
+- Sizes are shallow: string length, array element count, other types 0.
+- CPU time is measured only for functions averaging `cpu_min_duration`:
+  `php_function_cpu_seconds_total` covers the calls counted in
+  `php_function_cpu_calls_total`. Divide by that, not by all calls.
+- `php_errors_total` counts errors raised, before `error_reporting`, `@` and
+  error handlers apply.
+
+## Cardinality
+
+At default settings an active function has about 7 series: its `ok` calls,
+its total time, its gauge (gone once it is idle), and memory peak, retained
+memory, input and output sizes. Each outcome that happened adds one. Since
+only your functions and categorized built-ins are observed, there are far
+fewer functions than with `functions = all`, where most of a framework
+application's functions are the framework's and PHP's own. With `zero_series`,
+both histograms and every collector on it is 27 per function. Start with the
+defaults, watch `php_prometheus_functions_tracked` and
+`php_prometheus_overflow_calls_total`, then set `include` to the namespaces you
+own if `other` grows.

@@ -1,0 +1,84 @@
+# Entrypoints
+
+Per-endpoint metrics: which controller or route is slow, and what it spends its time on.
+
+Function metrics say which code is slow; entrypoint metrics say which
+endpoint, as the application sees it. An entrypoint is a function a
+dispatcher calls through a callable, like the controller a framework's kernel
+resolved for a request. Its series are always inclusive (everything it called,
+whatever `mode` is) and every call is timed: calls by outcome, total time, the
+last call's duration, memory peak and CPU time. With the nginx or ingress
+latency next to it, `sidecar latency - entrypoint latency` is time spent
+before PHP ran the controller: queueing, bootstrap, too few workers.
+
+It is off until you name the dispatchers. Nothing in the extension knows a
+framework: these are settings, checked against the frameworks' own source.
+
+```ini
+; Symfony 2.8 to 7.4
+php_prometheus.entrypoint_callers = "Symfony\Component\HttpKernel\HttpKernel::handleRaw"
+
+; Laravel 5.1 to 12: controllers, and closure routes before and after 9.x
+php_prometheus.entrypoint_callers = "Illuminate\Routing\ControllerDispatcher::dispatch,Illuminate\Routing\Route::runCallable,Illuminate\Routing\CallableDispatcher::dispatch"
+php_prometheus.entrypoint_passthrough = "*::callAction"
+```
+
+How a call is recognized: walking up from the called function, internal
+frames (`call_user_func_array`) and `entrypoint_passthrough` frames are
+skipped; the first remaining frame must match `entrypoint_callers` and be
+calling through a callable decided at runtime (`$controller(...$args)`,
+`call_user_func_array()`, `$controller->{$method}()`), or through one of the
+skipped frames. That is what tells the controller apart from the dispatcher's
+own calls: `handleRaw` also calls `filterResponse()`, constructs events and
+calls the event dispatcher, and none of those is an entrypoint.
+
+- A controller outside the app's code (Symfony's `ErrorController`, a
+  bundle's controller) is still an entrypoint, without function series of its
+  own. With the Observer API it is seen when its first call in a request comes
+  from a dispatcher, which is how controllers are called.
+- Sub-requests (`forward()`, error rendering) are entrypoints of their own;
+  the outer one keeps its inclusive time.
+- Octane (Swoole, RoadRunner, FrankenPHP) goes through the same kernel and
+  router: the presets work unchanged.
+- Closure routes are named `{closure}@<file>:<line>`, one series each.
+- Entrypoints have their own `max_entrypoints` table: functions over
+  `max_functions` never take their place. Beyond it, `entrypoint="other"`.
+- `entrypoint_label_categories = "db,cache,http"` answers "which endpoint is
+  hammering the database" without traces: functions of those categories get
+  an `entrypoint` label (`""` outside any entrypoint). That is one series per
+  pair, in `max_functions`.
+- CPU time is the thread's CPU clock, read at the start and end of each
+  entrypoint call, inside the wall clock window, so it never exceeds the
+  duration and `duration - cpu` (waiting) is never negative. Under
+  coroutines (Swoole) every coroutine that ran on the thread in between
+  counts too: an upper bound there.
+- `entrypoint_callers = "*"` (or any glob of only wildcards) makes every
+  function called through a callable an entrypoint: event listeners,
+  container factories, autoloaders. The extension warns at startup; use the
+  presets above.
+
+Cost: about 8 ns per observed call for the check with `entrypoint_callers`
+set, and per request about 0.1 µs per entrypoint plus 0.4 µs for its CPU time
+(`bench/`, [cost](cost.md)).
+
+## Errors per entrypoint
+
+`php_errors_total` says how many deprecations or warnings PHP raised, not
+where. With
+
+```ini
+php_prometheus.entrypoint_errors = 1
+```
+
+each error is also counted by the entrypoint whose call raised it:
+
+```
+php_entrypoint_errors_total{entrypoint="App\\Controller\\OrderController::show",level="user_deprecated"} 3120
+php_entrypoint_errors_total{entrypoint="",level="deprecated"} 41
+```
+
+`entrypoint=""` is outside any entrypoint (bootstrap, a kernel event
+listener before the controller, a CLI command). Errors are counted before
+`error_reporting`, `@` and error handlers apply, as in `php_errors_total`.
+One series per level and entrypoint that raised it, in `max_functions`; when
+that table is full, the error still counts in `php_errors_total`.

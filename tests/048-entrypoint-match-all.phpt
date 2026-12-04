@@ -17,6 +17,6 @@ $m = pp_scrape(19852);
 var_dump(pp_calls($m, 'Controller::index'));
 ?>
 --EXPECTF--
-%Aphp_prometheus.entrypoint_callers: "*" matches every function, so every function called through a callable counts; name the framework's dispatchers instead (see the README's presets)%A
-%Aphp_prometheus.entrypoint_passthrough: "*::*" matches every function, so every function called through a callable counts; name the framework's dispatchers instead (see the README's presets)%A
+%Aphp_prometheus.entrypoint_callers: "*" matches every function, so every function called through a callable counts; name the framework's dispatchers instead (presets: docs/entrypoints.md)%A
+%Aphp_prometheus.entrypoint_passthrough: "*::*" matches every function, so every function called through a callable counts; name the framework's dispatchers instead (presets: docs/entrypoints.md)%A
 int(1)
