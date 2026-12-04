@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+
+- **`php_prometheus.entrypoint_connections`: connections by entrypoint** (off
+  by default, with `entrypoint_callers` set). Which endpoint opens which
+  connections, and what that costs it:
+  `php_entrypoint_connections_opened_total{entrypoint,type,target,persistent,status}`,
+  `php_entrypoint_connection_connect_seconds_total` and
+  `php_entrypoint_http_client_requests_total{entrypoint,target,connection}`,
+  `entrypoint=""` outside any. New metrics rather than a label on the
+  per-target ones, so existing queries keep their series. The pairs share
+  the `max_targets` table, so they never crowd out functions; when it is
+  full, the per-target series still count. Connects only: nothing on
+  ordinary calls.
+- **curl in `connection_lifetime`:** `php_connections_open{type="http"}` and
+  its age now count the connections a live curl handle (the easy handle, or
+  the multi handle) can still reuse, by target. libcurl never reports a
+  close, so a connection stops counting when its handle is freed, after 118 s
+  idle (libcurl's default reuse limit), or when the same easy handle has to
+  connect again (the cached one was dead). On PHP 8.5+ with libcurl 8.2+,
+  `CURLINFO_CONN_ID` makes it exact per connection; before, a new connect
+  adds one and at most 5 count per handle and target (libcurl's default
+  cache). `curl_setopt()` is not hooked: handles with other limits are
+  counted with the defaults.
+- **Grafana:** connects and connect time per request by entrypoint and target
+  on the Entrypoints tab.
+
 ## 1.1.0
 
 ### Added
