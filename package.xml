@@ -15,15 +15,15 @@
  </lead>
  <date>2026-12-04</date>
  <version>
-  <release>0.4.0</release>
-  <api>0.4.0</api>
+  <release>0.4.1</release>
+  <api>0.4.1</api>
  </version>
  <stability>
   <release>alpha</release>
   <api>alpha</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Connections: connects by client type, target (host:port read from the connect call, never credentials), persistence and status, with connect time; for curl, new versus reused connections and time by phase. collect_cpu reads the CPU clock only for functions averaging php_prometheus.cpu_min_duration (1 ms). See CHANGELOG.md.</notes>
+ <notes>CPU time is read inside the wall clock window and capped at the duration, so waiting time is never negative. A startup warning when entrypoint_callers or entrypoint_passthrough matches every function. Grafana: a component filter, filters on their own tabs, calls per request. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>

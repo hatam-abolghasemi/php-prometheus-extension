@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.4.1
+
+### Fixed
+
+- **CPU time could exceed the duration, so "waiting" came out negative.**
+  The thread CPU clock was read before the wall clock at the start of a call
+  and after it at the end, so CPU time also counted the clock syscalls and
+  the bookkeeping around them (`outcome()`, the memory reading, the
+  function's lookup): about 4 to 7 µs per call, a constant, not noise. On
+  short functions and on entrypoints `duration - cpu` went below 0, about
+  -4 µs per call on a Symfony probe. The CPU clock is now read inside the
+  wall clock window (last at the start, first at the end) and capped at the
+  duration, for functions (`collect_cpu`) and entrypoints (`entrypoint_cpu`).
+  Real waits (a database connect) were short by the same few µs. A
+  call that is both an entrypoint and a measured function now reads the CPU
+  clock once at its end instead of twice.
+
+### Added
+
+- **A startup warning for an `entrypoint_callers` or
+  `entrypoint_passthrough` glob of only wildcards** (`*`, `*::*`). As a
+  dispatcher it makes every function called through a callable an
+  entrypoint: event listeners, container factories, autoloaders and the
+  error handler (87 entrypoints on a one-route Symfony app), each with two
+  CPU clock syscalls. The setting is kept as given; the warning names the
+  README's presets.
+- **Grafana: a Component filter**, the Deployment, StatefulSet, DaemonSet or
+  CronJob, read from the pod name (no kube-state-metrics needed). Pod lists
+  the selected components' pods, matched exactly, so `api` does not take
+  `api-worker`'s pods.
+- **Grafana: filters on their own tab.** The top bar keeps cluster,
+  namespace, component and pod; category and function are on Functions and
+  Resources, category on Categories, entrypoint on Entrypoints, and a new
+  client type filter with target on Connections. Overview and Runtime use
+  the top bar only.
+- **Grafana: calls / request** in the Functions table (calls divided by
+  entrypoint calls in the range: "4 errors handled per request" instead of
+  "362"), **time per request by category** for each entrypoint (with
+  `entrypoint_label_categories`), and percentile panels for entrypoints
+  (`entrypoint_histogram`) and connect time (`connection_histogram`).
+
+### Changed
+
+- **Grafana: Namespace is a single value**, without All.
+- **Grafana: Top N removed**; top panels show 10.
+- **Grafana: Memory Left Behind is now Peak Memory per Request**, from the
+  entrypoint. Retained memory nests (a controller, its service and the query
+  under it count the same bytes), so its sum over functions counted one
+  allocation once per level.
+- **Grafana: Pod Status** calls and time per second use the same window as
+  the stats above it, not the average over the range (a pod that lived for
+  part of the range showed 1.3 calls/s next to 5.1).
+- **Grafana: Working and Waiting** are clamped to 0 to 100% for data from
+  versions before this one.
+
 ## 0.4.0
 
 ### Added
