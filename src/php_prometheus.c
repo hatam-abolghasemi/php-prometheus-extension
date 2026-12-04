@@ -64,6 +64,12 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "3600",         PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.zero_series",     "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.function_hook",   "auto",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_callers",     "",       PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_passthrough", "",       PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_histogram",   "0",      PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_cpu",         "1",      PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", "",  PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.max_entrypoints",        "256",    PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
 /*
@@ -429,6 +435,12 @@ static void parse_config(void)
 	pp_names_config(ini("php_prometheus.include"), ini("php_prometheus.exclude"),
 		ini("php_prometheus.exclude_paths"), ini("php_prometheus.categories"),
 		ini("php_prometheus.app_categories"));
+	pp_entry_config(ini("php_prometheus.entrypoint_callers"), ini("php_prometheus.entrypoint_passthrough"),
+		ini("php_prometheus.entrypoint_label_categories"));
+	pp_cfg.entry_histogram = ini_bool("php_prometheus.entrypoint_histogram", false);
+	pp_cfg.entry_cpu = ini_bool("php_prometheus.entrypoint_cpu", true);
+	pp_cfg.max_entrypoints = pp_cfg.entrypoints
+		? ini_uint("php_prometheus.max_entrypoints", 16, 4096, 256) : 0; /* no region when off */
 	parse_hook();
 	if (pp_cfg.listen && !(read_token() && resolve_user())) {
 		pp_cfg.listen = false;
@@ -454,7 +466,8 @@ static void build_startup_line(void)
 	snprintf(ms, sizeof(ms), "%u", pp_cfg.max_stack);
 	snprintf(pp_cfg.startup_line, sizeof(pp_cfg.startup_line),
 		"php_prometheus " PHP_PROMETHEUS_VERSION ": PHP %s, function_hook=%s (%s), listen=%s%s, "
-		"functions=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s\n",
+		"functions=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s, "
+		"entrypoint_callers=\"%s\"%s\n",
 		pp_cfg.php_version,
 		pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer", hook_reason,
 		ini("php_prometheus.listen"), dflt("php_prometheus.listen", DEFAULT_LISTEN),
@@ -462,7 +475,9 @@ static void build_startup_line(void)
 		modes[pp_cfg.mode], dflt("php_prometheus.mode", "self"),
 		ini("php_prometheus.exclude_paths"), dflt("php_prometheus.exclude_paths", DEFAULT_EXCLUDE_PATHS),
 		mf, dflt("php_prometheus.max_functions", "1024"),
-		ms, dflt("php_prometheus.max_stack", "512"));
+		ms, dflt("php_prometheus.max_stack", "512"),
+		pp_cfg.entrypoints ? ini("php_prometheus.entrypoint_callers") : "",
+		dflt("php_prometheus.entrypoint_callers", ""));
 }
 
 static PHP_GINIT_FUNCTION(php_prometheus)

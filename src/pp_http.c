@@ -186,6 +186,7 @@ enum { C_FREE, C_READ, C_WRITE };
 
 enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_PEAK, F_RETAINED, F_IN, F_OUT,
+	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_CPU,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
 };
 
@@ -206,7 +207,7 @@ typedef struct {
 	/* computed once at the start of a scrape */
 	agg_t    cats[PP_MAX_CATS];
 	snap_t   other;
-	uint64_t tracked, sampled, workers;
+	uint64_t tracked, ep_tracked, sampled, workers;
 	uint32_t naliases;
 	uint32_t alias_from[MAX_ALIASES], alias_to[MAX_ALIASES];
 } conn_t;
@@ -257,7 +258,8 @@ static uint64_t take(uint64_t *p)
 static void fold(uint32_t i)
 {
 	pp_slot *s = &pp_slots[i];
-	pp_slot *r = &pp_slots[PP_RETIRED_BASE + (s->category < PP_MAX_CATS ? s->category : 0)];
+	pp_slot *r = (s->kind & PP_KIND_ENTRY) ? &pp_slots[PP_EP_RETIRED]
+		: &pp_slots[PP_RETIRED_BASE + (s->category < PP_MAX_CATS ? s->category : 0)];
 
 	/* a second bump: a cache that resolved the slot while it was being marked
 	 * RETIRING holds the first bump's gen, and must not write here later */
@@ -294,16 +296,13 @@ static void fold(uint32_t i)
  * than a tenth of the named slots are free: a table with room keeps every
  * series.
  */
-static void recycle(uint64_t now_ms)
+/* one region of named slots: [lo, lo + n) */
+static void recycle_region(uint64_t now_ms, uint64_t expiry_ms, uint32_t lo, uint32_t n)
 {
-	uint64_t expiry_ms = (uint64_t) pp_hdr->slot_idle_expiry_s * 1000u;
-	if (!expiry_ms || !seen) {
-		return;
-	}
 	uint64_t grace_ms = expiry_ms < 5000 ? expiry_ms : 5000;
-	uint32_t ns = pp_hdr->nslots, n = pp_hdr->max_functions, used = 0;
+	uint32_t used = 0;
 
-	for (uint32_t i = PP_FIRST_NAMED; i < ns; i++) {
+	for (uint32_t i = lo; i < lo + n; i++) {
 		uint32_t st = __atomic_load_n(&pp_slots[i].state, __ATOMIC_ACQUIRE);
 		if (st == PP_SLOT_RETIRING && now_ms - seen[i].retire_ms >= grace_ms) {
 			fold(i);
@@ -316,7 +315,7 @@ static void recycle(uint64_t now_ms)
 		return;
 	}
 	uint32_t need = want_free - (n - used);
-	for (uint32_t i = PP_FIRST_NAMED; i < ns && need; i++) {
+	for (uint32_t i = lo; i < lo + n && need; i++) {
 		pp_slot *s = &pp_slots[i];
 		uint32_t expected = PP_SLOT_READY;
 		if (seen[i].changed_ms && now_ms - seen[i].changed_ms >= expiry_ms
@@ -326,6 +325,19 @@ static void recycle(uint64_t now_ms)
 			seen[i].retire_ms = now_ms;
 			need--;
 		}
+	}
+}
+
+/* functions and entrypoints each in their own region, each over 90% full */
+static void recycle(uint64_t now_ms)
+{
+	uint64_t expiry_ms = (uint64_t) pp_hdr->slot_idle_expiry_s * 1000u;
+	if (!expiry_ms || !seen) {
+		return;
+	}
+	recycle_region(now_ms, expiry_ms, PP_FIRST_NAMED, pp_hdr->max_functions);
+	if (pp_hdr->max_entrypoints) {
+		recycle_region(now_ms, expiry_ms, PP_FIRST_NAMED + pp_hdr->max_functions, pp_hdr->max_entrypoints);
 	}
 }
 
@@ -363,7 +375,7 @@ static void scrape_prepare(conn_t *c)
 
 	memset(c->cats, 0, sizeof(c->cats));
 	memset(&c->other, 0, sizeof(c->other));
-	c->tracked = c->sampled = c->workers = 0;
+	c->tracked = c->ep_tracked = c->sampled = c->workers = 0;
 	c->naliases = 0;
 	c->t0 = mono_ns();
 	c->now_ms = c->t0 / 1000000u;
@@ -374,6 +386,13 @@ static void scrape_prepare(conn_t *c)
 	for (uint32_t i = 0; i < ns; i++) {
 		const pp_slot *s = &pp_slots[i];
 		if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE))) {
+			continue;
+		}
+		if (i == PP_EP_OTHER || i == PP_EP_RETIRED) {
+			continue; /* entrypoints are not function calls: no category totals */
+		}
+		if (s->kind & PP_KIND_ENTRY) {
+			c->ep_tracked++;
 			continue;
 		}
 		snap_t v;
@@ -403,6 +422,7 @@ static void scrape_prepare(conn_t *c)
 				const pp_slot *t = &pp_slots[j];
 				if (j != i && live(__atomic_load_n(&t->state, __ATOMIC_ACQUIRE))
 						&& t->hash == s->hash && t->name_len == s->name_len
+						&& (t->kind & PP_KIND_MASK) == (s->kind & PP_KIND_MASK)
 						&& memcmp(t->name, s->name, s->name_len) == 0
 						&& !((t->kind & PP_KIND_AFTER_SKIP) && j > i)) {
 					c->alias_from[c->naliases] = i;
@@ -441,29 +461,46 @@ static const char *cat_name(uint8_t cat)
 	return pp_hdr->cat_names[cat < pp_hdr->ncats ? cat : 0];
 }
 
+/* name="...",category="..." and, for a function inside an entrypoint (its
+ * slot name is "function<0x1f>entrypoint"), entrypoint="..."; the last value's
+ * quote left open when close is false */
+static void o_fn_labels(out_t *o, const char *name, size_t len, uint8_t cat, bool close)
+{
+	const char *sep = memchr(name, PP_LABEL_SEP, len);
+	o_str(o, "name=\"");
+	o_label(o, name, sep ? (size_t) (sep - name) : len);
+	o_str(o, "\",category=\"");
+	o_str(o, cat_name(cat));
+	if (sep) {
+		o_str(o, "\",entrypoint=\"");
+		o_label(o, sep + 1, len - (size_t) (sep + 1 - name));
+	}
+	if (close) {
+		o_str(o, "\"");
+	}
+}
+
 /* metric{name="...",category="..." (the caller closes the brace) */
 static void o_name_label(out_t *o, const char *metric, const char *suffix,
 		const char *name, size_t len, uint8_t cat)
 {
 	o_str(o, metric);
 	o_str(o, suffix);
-	o_str(o, "{name=\"");
-	o_label(o, name, len);
-	o_str(o, "\",category=\"");
-	o_str(o, cat_name(cat));
-	o_str(o, "\"");
+	o_str(o, "{");
+	o_fn_labels(o, name, len, cat, true);
 }
 
-/* lname="lval" and, for function histograms (cat >= 0), category="..." */
+/* lname="lval", or for function histograms (cat >= 0) the function's labels;
+ * the caller closes the last quote */
 static void o_hist_labels(out_t *o, const char *lname, const char *lval, size_t lval_len, int cat)
 {
+	if (cat >= 0) {
+		o_fn_labels(o, lval, lval_len, (uint8_t) cat, false);
+		return;
+	}
 	o_str(o, lname);
 	o_str(o, "=\"");
 	o_label(o, lval, lval_len);
-	if (cat >= 0) {
-		o_str(o, "\",category=\"");
-		o_str(o, cat_name((uint8_t) cat));
-	}
 }
 
 static void o_hist(out_t *o, const char *metric, const char *lname, const char *lval,
@@ -597,6 +634,71 @@ static void o_slot_family(out_t *o, int fam, const char *name, size_t len, uint8
 	o_str(o, "\n");
 }
 
+static const struct { const char *name, *type, *help; uint32_t need; } ep_fams[] = {
+	{"php_entrypoint_calls_total", "counter",
+	 "Calls of each entrypoint (a function called by one of php_prometheus.entrypoint_callers) by outcome: "
+	 "ok returned, exception threw, abort ended by exit(), a fatal error or a timeout. "
+	 "entrypoint=\"other\" counts entrypoints over php_prometheus.max_functions.", 0},
+	{"php_entrypoint_duration_seconds_total", "counter",
+	 "Total wall time of entrypoint calls, inclusive of everything they called, whatever php_prometheus.mode is. "
+	 "Every call is timed.", 0},
+	{"php_entrypoint_duration_seconds", "gauge",
+	 "Duration of the most recent call of each entrypoint, in any worker; left out once the entrypoint "
+	 "has had no call for php_prometheus.gauge_expiry seconds.", PP_F_LAST},
+	{"php_entrypoint_duration_seconds_histogram", "histogram",
+	 "Durations of entrypoint calls, inclusive.", PP_F_EP_HIST},
+	{"php_entrypoint_memory_peak_bytes_total", "counter",
+	 "Sum over entrypoint calls of the highest PHP heap usage seen at observed function boundaries during "
+	 "the call, minus usage at its start. Divide by calls for the average.", PP_F_MEMORY},
+	{"php_entrypoint_cpu_seconds_total", "counter",
+	 "Thread CPU time of entrypoint calls, inclusive. duration minus cpu is time spent waiting "
+	 "(I/O, sleep, locks). Under coroutines, an upper bound: other coroutines on the thread count too.", PP_F_EP_CPU},
+};
+
+/* One entrypoint's lines for one family; the same zero rules as functions. */
+static void o_ep_family(out_t *o, int fam, const char *name, size_t len, const snap_t *v, bool is_active)
+{
+	const char *m = ep_fams[fam - F_EP_CALLS].name;
+	bool z = zeros();
+
+	if (fam == F_EP_CALLS) {
+		static const char *st[3] = {"ok", "exception", "abort"};
+		for (int i = 0; i < 3; i++) {
+			if (v->calls[i] || z) {
+				o_str(o, m);
+				o_str(o, "{entrypoint=\"");
+				o_label(o, name, len);
+				o_str(o, "\",status=\"");
+				o_str(o, st[i]);
+				o_str(o, "\"} ");
+				o_u64(o, v->calls[i]);
+				o_str(o, "\n");
+			}
+		}
+		return;
+	}
+	if (!v->timed && !z) {
+		return;
+	}
+	if (fam == F_EP_LAST && !(v->timed && is_active)) {
+		return;
+	}
+	if (fam == F_EP_HIST) {
+		o_hist(o, m, "entrypoint", name, len, -1, v->b, v->sum);
+		return;
+	}
+	o_str(o, m);
+	o_str(o, "{entrypoint=\"");
+	o_label(o, name, len);
+	o_str(o, "\"} ");
+	if (fam == F_EP_PEAK) {
+		o_u64(o, v->peak);
+	} else {
+		o_secs(o, fam == F_EP_TIME ? v->sum : fam == F_EP_CPU ? v->cpu : v->last);
+	}
+	o_str(o, "\n");
+}
+
 static void o_cat_line(out_t *o, const char *metric, const char *cat, uint64_t v, bool secs)
 {
 	o_str(o, metric);
@@ -630,7 +732,8 @@ static bool scrape_step(conn_t *c, out_t *o)
 			while (c->idx < ns) {
 				uint32_t i = c->idx++;
 				const pp_slot *s = &pp_slots[i];
-				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || is_alias(c, i)) {
+				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || (s->kind & PP_KIND_ENTRY)
+						|| is_alias(c, i)) {
 					continue;
 				}
 				snap_t v;
@@ -657,6 +760,53 @@ static bool scrape_step(conn_t *c, out_t *o)
 					o_slot_family(o, c->fam, "other", 5, (uint8_t) k, &v, false);
 					return true;
 				}
+			}
+			c->fam++;
+			c->idx = 0;
+			return true;
+		}
+		if (c->fam <= F_EP_CPU) {
+			uint32_t need = ep_fams[c->fam - F_EP_CALLS].need;
+			if (!(pp_hdr->flags & PP_F_EP) || (need && !(pp_hdr->flags & need))) {
+				c->fam++;
+				c->idx = 0;
+				continue;
+			}
+			if (c->idx == 0) {
+				const int k = c->fam - F_EP_CALLS;
+				o_family(o, ep_fams[k].name, ep_fams[k].type, ep_fams[k].help);
+				c->idx = PP_FIRST_NAMED;
+			}
+			while (c->idx < ns) {
+				uint32_t i = c->idx++;
+				const pp_slot *s = &pp_slots[i];
+				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || !(s->kind & PP_KIND_ENTRY)
+						|| is_alias(c, i)) {
+					continue;
+				}
+				snap_t v;
+				memset(&v, 0, sizeof(v));
+				snap_add(&v, s, nb);
+				bool act = active(c, i);
+				for (uint32_t a = 0; a < c->naliases; a++) {
+					if (c->alias_to[a] == i) {
+						snap_add(&v, &pp_slots[c->alias_from[a]], nb);
+						act = act || active(c, c->alias_from[a]);
+					}
+				}
+				o_ep_family(o, c->fam, s->name, s->name_len, &v, act);
+				return true;
+			}
+			/* entrypoint="other": over max_functions; no last-value gauge */
+			if (c->idx == ns && c->fam != F_EP_LAST) {
+				c->idx++;
+				snap_t v;
+				memset(&v, 0, sizeof(v));
+				snap_add(&v, &pp_slots[PP_EP_OTHER], nb);
+				if (v.calls[0] + v.calls[1] + v.calls[2] || z) {
+					o_ep_family(o, c->fam, "other", 5, &v, false);
+				}
+				return true;
 			}
 			c->fam++;
 			c->idx = 0;
@@ -728,6 +878,13 @@ static bool scrape_step(conn_t *c, out_t *o)
 			o_simple(o, "php_prometheus_max_functions", "gauge",
 				"php_prometheus.max_functions: functions that can have their own name series.",
 				pp_hdr->max_functions, false);
+			if (pp_hdr->flags & PP_F_EP) {
+				o_simple(o, "php_prometheus_entrypoints_tracked", "gauge",
+					"Entrypoints with their own entrypoint series.", c->ep_tracked, false);
+				o_simple(o, "php_prometheus_max_entrypoints", "gauge",
+					"php_prometheus.max_entrypoints: entrypoints that can have their own series.",
+					pp_hdr->max_entrypoints, false);
+			}
 			o_simple(o, "php_prometheus_overflow_calls_total", "counter",
 				"Calls counted under name=\"other\": functions over max_functions or outside include.",
 				c->other.calls[0] + c->other.calls[1] + c->other.calls[2], false);

@@ -94,6 +94,18 @@ function pp_calls(string $text, string $name, string $status = 'ok'): int
     return (int) pp_value($text, "php_function_calls_total{name=\"$name\",status=\"$status\"}");
 }
 
+function pp_ep_calls(string $text, string $entrypoint, string $status = 'ok'): int
+{
+    return (int) pp_value($text, "php_entrypoint_calls_total{entrypoint=\"$entrypoint\",status=\"$status\"}");
+}
+
+/* a php_entrypoint_* series' value, as a float (seconds or bytes) */
+function pp_ep(string $text, string $metric, string $entrypoint)
+{
+    $v = pp_value($text, "php_entrypoint_{$metric}{entrypoint=\"$entrypoint\"}");
+    return $v === null ? null : (float) $v;
+}
+
 /* needs php_prometheus.duration_histogram=1 */
 function pp_count(string $text, string $name): int
 {

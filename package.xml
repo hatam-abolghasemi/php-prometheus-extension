@@ -87,10 +87,16 @@
     <file name="033-function-hook-execute.phpt" role="test"/>
     <file name="034-invalid-ini-more.phpt" role="test"/>
     <file name="035-tiny-limits.phpt" role="test"/>
+    <file name="036-entrypoints.phpt" role="test"/>
+    <file name="037-entrypoint-excluded.phpt" role="test"/>
+    <file name="038-entrypoint-label.phpt" role="test"/>
+    <file name="039-entrypoint-overflow.phpt" role="test"/>
+    <file name="040-entrypoints-off.phpt" role="test"/>
     <dir name="fixtures">
      <dir name="vendor">
       <dir name="acme">
        <file name="lib.php" role="test"/>
+       <file name="controller.php" role="test"/>
       </dir>
      </dir>
     </dir>

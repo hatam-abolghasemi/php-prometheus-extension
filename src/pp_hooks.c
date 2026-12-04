@@ -86,24 +86,130 @@ static uint64_t arg_bytes(const zend_execute_data *ex)
  * Nearest open, observed caller: walk the frame's own prev_execute_data chain,
  * which always belongs to the same coroutine, and match it against the top of
  * the shadow stack. Unobserved frames in between (an included file, an
- * excluded function) are skipped.
+ * excluded function) are skipped, and so are transparent entrypoint frames,
+ * which are no one's parent. *any is the nearest frame of any kind, for the
+ * entrypoint a call runs in.
  */
-static zend_always_inline int32_t find_parent(const zend_execute_data *ex)
+static zend_always_inline int32_t find_parent(const zend_execute_data *ex, int32_t *any)
 {
 	const pp_frame *fr = PPG(frames);
 	uint32_t d = PPG(depth);
 	const zend_execute_data *p = ex->prev_execute_data;
 
+	*any = -1;
 	/* the whole stack is searched: with interleaved coroutines a frame's own
 	 * caller can sit below other coroutines' frames. Normally it is the top. */
 	for (int hop = 0; p && hop < 8; hop++, p = p->prev_execute_data) {
 		for (uint32_t i = d; i > 0; i--) {
 			if (fr[i - 1].ex == p && !(fr[i - 1].flags & PP_FR_DEAD)) {
-				return (int32_t) (i - 1);
+				if (*any < 0) {
+					*any = (int32_t) (i - 1);
+				}
+				if (!(fr[i - 1].flags & PP_FR_TRANSPARENT)) {
+					return (int32_t) (i - 1);
+				}
+				break;
 			}
 		}
 	}
 	return -1;
+}
+
+static zend_always_inline bool is_do_call(zend_uchar op)
+{
+	return op == ZEND_DO_FCALL || op == ZEND_DO_ICALL || op == ZEND_DO_UCALL || op == ZEND_DO_FCALL_BY_NAME;
+}
+
+/*
+ * The dispatcher frame is making a call (its opline is a DO_*CALL): is that
+ * call's target decided at runtime? Walk back to the INIT opcode that opened
+ * it, past nested calls in its arguments. $callable(...), call_user_func(),
+ * $obj->$method() and Class::$method() are dynamic; foo(), $obj->foo(),
+ * new Foo are not. Only for calls whose caller is a dispatcher: a few per
+ * request. Anything else (autoloading during a "new", a destructor or an error
+ * handler run in the middle of an opcode) is not a call site: false.
+ */
+static bool dynamic_call(const zend_execute_data *caller, bool *is_call)
+{
+	const zend_op_array *op = &caller->func->op_array;
+	const zend_op *o = caller->opline;
+
+	*is_call = false;
+	if (!o || o < op->opcodes || o >= op->opcodes + op->last || !is_do_call(o->opcode)) {
+		return false;
+	}
+	*is_call = true;
+	int level = 0;
+	for (const zend_op *q = o - 1; q >= op->opcodes; q--) {
+		switch (q->opcode) {
+			case ZEND_DO_FCALL: case ZEND_DO_ICALL: case ZEND_DO_UCALL: case ZEND_DO_FCALL_BY_NAME:
+				level++;
+				break;
+			case ZEND_INIT_FCALL: case ZEND_INIT_FCALL_BY_NAME: case ZEND_INIT_NS_FCALL_BY_NAME:
+			case ZEND_NEW:
+#ifdef ZEND_INIT_PARENT_PROPERTY_HOOK_CALL
+			case ZEND_INIT_PARENT_PROPERTY_HOOK_CALL:
+#endif
+				if (level-- == 0) {
+					return false;
+				}
+				break;
+			case ZEND_INIT_DYNAMIC_CALL: case ZEND_INIT_USER_CALL:
+				if (level-- == 0) {
+					return true;
+				}
+				break;
+			case ZEND_INIT_METHOD_CALL: case ZEND_INIT_STATIC_METHOD_CALL:
+				if (level-- == 0) {
+					return q->op2_type != IS_CONST;
+				}
+				break;
+		}
+	}
+	return false;
+}
+
+/*
+ * Whether this call is an entrypoint: its caller, the nearest user function
+ * up the chain after skipping internal frames (call_user_func_array and the
+ * like) and entrypoint_passthrough frames, matches entrypoint_callers, and
+ * called it through a callable: the controller a dispatcher resolved, not the
+ * dispatcher's own helpers, events and constructors. A call through an
+ * internal function or a passthrough is through a callable by nature; the
+ * dispatcher must still be making a call there (not autoloading). Two cache
+ * lookups per call in the usual case; only with entrypoint_callers set.
+ */
+static bool entry_call(const zend_execute_data *ex)
+{
+	const zend_function *f = ex->func;
+	if (f->type != ZEND_USER_FUNCTION || (f->common.fn_flags & ZEND_ACC_GENERATOR)
+			|| (pp_resolve(f)->flags & PP_CE_PASSTHROUGH)) {
+		return false;
+	}
+	bool through = false; /* an internal frame or a passthrough between */
+	const zend_execute_data *p = ex->prev_execute_data;
+	for (int hop = 0; p && hop < 16; hop++, p = p->prev_execute_data) {
+		const zend_function *pf = p->func;
+		if (!pf || pf->type != ZEND_USER_FUNCTION) {
+			through = through || pf;
+			continue;
+		}
+		if (!pf->common.function_name) {
+			return false; /* a file's top-level code */
+		}
+		uint8_t fl = pp_resolve(pf)->flags;
+		if (fl & PP_CE_PASSTHROUGH) {
+			through = true;
+			continue;
+		}
+		if (!(fl & PP_CE_DISPATCHER)) {
+			return false;
+		}
+		bool is_call;
+		bool dyn = dynamic_call(p, &is_call);
+		return is_call && (through || dyn);
+	}
+	return false;
 }
 
 static zend_always_inline uint8_t outcome(void)
@@ -122,7 +228,26 @@ static zend_always_inline uint8_t outcome(void)
 	return PPG(bailing) ? PP_ABORT : PP_OK;
 }
 
-static void pp_begin(zend_execute_data *ex)
+/* The entrypoint's own slot, claimed at its first call per process. */
+static uint32_t entry_slot(pp_centry *e, const zend_function *f)
+{
+	if (EXPECTED(e->eslot != PP_SLOT_PENDING)) {
+		if (e->eslot < PP_FIRST_NAMED
+				|| EXPECTED((uint16_t) __atomic_load_n(&pp_slots[e->eslot].gen, __ATOMIC_RELAXED) == e->egen)) {
+			return e->eslot;
+		}
+	}
+	uint32_t idx = pp_claim_for(f, 0, PP_KIND_ENTRY);
+	e->eslot = idx;
+	e->egen = (uint16_t) __atomic_load_n(&pp_slots[idx].gen, __ATOMIC_RELAXED);
+	return idx;
+}
+
+/*
+ * entry_only: the call is an entrypoint whose function is not observed
+ * (excluded): it gets a transparent frame, for the entrypoint's metrics only.
+ */
+static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 {
 	/* a call starting means execution goes on: no bailout in progress */
 	PPG(bailing) = false;
@@ -141,9 +266,12 @@ static void pp_begin(zend_execute_data *ex)
 		return; /* counted at end as untimed */
 	}
 
-	int32_t parent = find_parent(ex);
+	bool entry = entry_only || (UNEXPECTED(pp_cfg.entrypoints) && entry_call(ex));
+	int32_t any;
+	int32_t parent = find_parent(ex, &any);
 	pp_frame *fr = PPG(frames);
-	pp_frame *f = &fr[PPG(depth)++];
+	uint32_t self = PPG(depth)++;
+	pp_frame *f = &fr[self];
 	bool timed;
 
 	f->ex = ex;
@@ -152,6 +280,31 @@ static void pp_begin(zend_execute_data *ex)
 	f->flags = 0;
 	f->child_ns = 0;
 	f->child_cpu = 0;
+	f->entry = -1;
+	f->eslot = PP_NO_SLOT;
+
+	if (UNEXPECTED(pp_cfg.entrypoints)) {
+		if (entry) {
+			f->flags |= PP_FR_ENTRY | (entry_only ? PP_FR_TRANSPARENT : 0);
+			f->entry = (int32_t) self;
+			f->eslot = entry_slot(pp_resolve(ex->func), ex->func);
+		} else if (any >= 0) {
+			f->entry = fr[any].entry;
+			f->eslot = fr[any].eslot;
+		}
+	}
+
+	if (UNEXPECTED(entry_only)) {
+		/* no function series, no parent: the entrypoint's time and memory only */
+		if (pp_cfg.collect_memory) {
+			f->mem0 = f->mem_max = zend_memory_usage(0);
+		}
+		if (pp_cfg.entry_cpu) {
+			f->ep_cpu0 = cpu_ns();
+		}
+		f->ep_ns = now_ns();
+		return;
+	}
 
 	if (parent >= 0) {
 		pp_frame *pf = &fr[parent];
@@ -169,6 +322,9 @@ static void pp_begin(zend_execute_data *ex)
 		if (parent >= 0 && fr[parent].mem_max < u) {
 			fr[parent].mem_max = u;
 		}
+		if (f->entry >= 0 && f->entry != parent && fr[f->entry].mem_max < u) {
+			fr[f->entry].mem_max = u;
+		}
 	}
 
 	if (timed) {
@@ -177,8 +333,20 @@ static void pp_begin(zend_execute_data *ex)
 		if (pp_cfg.collect_cpu) {
 			f->cpu0 = cpu_ns();
 		}
-		f->start_ns = now_ns();
 	}
+	if (entry && pp_cfg.entry_cpu) {
+		f->ep_cpu0 = (timed && pp_cfg.collect_cpu) ? f->cpu0 : cpu_ns();
+	}
+	if (timed || entry) {
+		uint64_t t = now_ns();
+		f->start_ns = t;
+		f->ep_ns = t;
+	}
+}
+
+static void pp_begin(zend_execute_data *ex)
+{
+	pp_begin_impl(ex, false);
 }
 
 static zend_always_inline void observe(pp_slot *s, uint64_t ns)
@@ -210,13 +378,74 @@ static zend_always_inline pp_slot *slot_of(pp_centry *e, const zend_function *f)
 			return s;
 		}
 	}
-	e->slot = pp_claim_for(f, e->cat);
+	e->slot = pp_claim_for(f, e->cat, 0);
 	e->gen = (uint16_t) __atomic_load_n(&pp_slots[e->slot].gen, __ATOMIC_RELAXED);
 	return &pp_slots[e->slot];
 }
 
-/* matched by the frame pointer only: on 7.4 the frame is gone, func is from begin */
-static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zval *retval)
+/* An entrypoint's own series: always inclusive, always timed. */
+static void record_entry(const pp_frame *f, uint8_t status, uint64_t end)
+{
+	if (f->eslot == PP_NO_SLOT) {
+		return;
+	}
+	pp_slot *s = &pp_slots[f->eslot];
+	uint64_t ns = end - f->ep_ns;
+
+	pp_add(&s->calls[status], 1);
+	pp_add(&s->timed, 1);
+	pp_add(&s->sum_ns, ns);
+	if (pp_cfg.last_duration) {
+		__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
+	}
+	if (pp_cfg.entry_histogram) {
+		uint32_t b = 0, nb = pp_cfg.nbounds;
+		while (b < nb && ns > pp_cfg.bounds_ns[b]) {
+			b++;
+		}
+		pp_add(&s->buckets[b], 1);
+	}
+	if (pp_cfg.entry_cpu) {
+		pp_add(&s->cpu_ns, cpu_ns() - f->ep_cpu0);
+	}
+	if (pp_cfg.collect_memory) {
+		pp_add(&s->mem_peak, f->mem_max - f->mem0);
+	}
+}
+
+/* pop frame i; a frame ended below the top (another coroutine's) is dropped
+ * once everything above it has ended */
+static zend_always_inline void pop(pp_frame *fr, uint32_t i)
+{
+	uint32_t d = PPG(depth);
+	if (i == d - 1) {
+		d--;
+		while (d && (fr[d - 1].flags & PP_FR_DEAD)) {
+			d--;
+		}
+		PPG(depth) = d;
+	} else {
+		fr[i].flags |= PP_FR_DEAD;
+	}
+}
+
+/* With entrypoint_label_categories: the function's slot inside the entrypoint
+ * it runs in, for named functions of those categories. */
+static zend_always_inline pp_slot *slot_for(pp_centry *e, const zend_function *f, uint32_t eslot)
+{
+	if (UNEXPECTED(pp_cfg.entry_label_cats & (UINT32_C(1) << e->cat))
+			&& (e->slot == PP_SLOT_PENDING || e->slot >= PP_FIRST_NAMED)) {
+		return pp_label_slot(f, e, eslot);
+	}
+	return slot_of(e, f);
+}
+
+/*
+ * matched by the frame pointer only: on 7.4 the frame is gone, func is from
+ * begin. entry_only: the end of a call seen for its entrypoint only, which
+ * counts nothing when it turned out not to be one.
+ */
+static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zval *retval, bool entry_only)
 {
 	uint64_t end = 0;
 	pp_frame *fr = PPG(frames);
@@ -229,11 +458,28 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 			break;
 		}
 	}
-	if (i >= 0 && (fr[i].flags & PP_FR_TIMED)) {
+	if (i >= 0 && (fr[i].flags & (PP_FR_TIMED | PP_FR_ENTRY))) {
 		end = now_ns();
 	}
 
 	uint8_t status = outcome();
+
+	if (UNEXPECTED(entry_only) || (i >= 0 && (fr[i].flags & PP_FR_TRANSPARENT))) {
+		if (i < 0 || !(fr[i].flags & PP_FR_TRANSPARENT)) {
+			return;
+		}
+		pp_frame *f = &fr[i];
+		if (pp_cfg.collect_memory) {
+			size_t u = zend_memory_usage(0);
+			if (u > f->mem_max) {
+				f->mem_max = u;
+			}
+		}
+		record_entry(f, status, end);
+		pop(fr, (uint32_t) i);
+		return;
+	}
+
 	pp_centry *e = pp_resolve(func);
 	pp_slot *s;
 
@@ -247,7 +493,7 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 		}
 		/* the stack was full at begin: count it, but no time and no leaf test */
 		if (pp_cfg.mode != PP_MODE_LEAF) {
-			pp_add(&slot_of(e, func)->calls[status], 1);
+			pp_add(&slot_for(e, func, PP_NO_SLOT)->calls[status], 1);
 		}
 		pp_add(&pp_hdr->untimed_calls, 1);
 		return;
@@ -277,10 +523,13 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 		if (parent >= 0 && fr[parent].mem_max < f->mem_max) {
 			fr[parent].mem_max = f->mem_max;
 		}
+		if (f->entry >= 0 && f->entry != i && f->entry != parent && fr[f->entry].mem_max < f->mem_max) {
+			fr[f->entry].mem_max = f->mem_max;
+		}
 	}
 
 	if (!(pp_cfg.mode == PP_MODE_LEAF && (f->flags & PP_FR_HAD_CHILD))) {
-		s = slot_of(e, func);
+		s = slot_for(e, func, f->eslot);
 		pp_add(&s->calls[status], 1);
 		if (f->flags & PP_FR_TIMED) {
 			if (pp_cfg.mode == PP_MODE_SELF) {
@@ -301,23 +550,15 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 			}
 		}
 	}
-
-	/* pop; a frame ended below the top (another coroutine's) is dropped once
-	 * everything above it has ended */
-	if ((uint32_t) i == d - 1) {
-		d--;
-		while (d && (fr[d - 1].flags & PP_FR_DEAD)) {
-			d--;
-		}
-		PPG(depth) = d;
-	} else {
-		f->flags |= PP_FR_DEAD;
+	if (UNEXPECTED(f->flags & PP_FR_ENTRY)) {
+		record_entry(f, status, end);
 	}
+	pop(fr, (uint32_t) i);
 }
 
 static void pp_end(zend_execute_data *ex, zval *retval)
 {
-	pp_end_fn(ex, ex->func, retval);
+	pp_end_fn(ex, ex->func, retval, false);
 }
 
 void pp_abort_all(void)
@@ -329,11 +570,24 @@ void pp_abort_all(void)
 			PPG(depth)--;
 			continue;
 		}
-		pp_end_fn(top->ex, top->func, NULL); /* pops it */
+		pp_end_fn(top->ex, top->func, NULL, (top->flags & PP_FR_TRANSPARENT) != 0); /* pops it */
 	}
 }
 
 #if PHP_VERSION_ID >= 80000
+/* handlers of an entrypoint that is not observed as a function */
+static void pp_begin_ep(zend_execute_data *ex)
+{
+	if (entry_call(ex)) {
+		pp_begin_impl(ex, true);
+	}
+}
+
+static void pp_end_ep(zend_execute_data *ex, zval *retval)
+{
+	pp_end_fn(ex, ex->func, retval, true);
+}
+
 /* Called once per function per request (the engine clears the install state
  * at every request start); the answer itself comes from the process cache. */
 static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
@@ -344,7 +598,16 @@ static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
 	if (!f->common.function_name) {
 		return none; /* a file's or eval's top-level code, not a function */
 	}
-	if (!PPG(cache) || (pp_resolve(f)->flags & PP_CE_EXCLUDED)) {
+	if (!PPG(cache)) {
+		return none;
+	}
+	if (pp_resolve(f)->flags & PP_CE_EXCLUDED) {
+		/* not observed, but an entrypoint (a controller outside the app's
+		 * code, an error controller): handlers for its entrypoint series only.
+		 * Decided at its first call in the request, like every handler. */
+		if (UNEXPECTED(pp_cfg.entrypoints) && entry_call(ex)) {
+			return (zend_observer_fcall_handlers){pp_begin_ep, pp_end_ep};
+		}
 		return none;
 	}
 	return (zend_observer_fcall_handlers){pp_begin, pp_end};
@@ -372,7 +635,17 @@ static void pp_execute_ex(zend_execute_data *ex)
 #ifdef ZEND_CALL_GENERATOR /* 7.1+; 7.0 creates the Generator without entering the function */
 			|| ((f->common.fn_flags & ZEND_ACC_GENERATOR) && !(ZEND_CALL_INFO(ex) & ZEND_CALL_GENERATOR))
 #endif
-			|| (pp_resolve(f)->flags & PP_CE_EXCLUDED)) {
+			) {
+		prev_execute_ex(ex);
+		return;
+	}
+	if (pp_resolve(f)->flags & PP_CE_EXCLUDED) {
+		if (UNEXPECTED(pp_cfg.entrypoints) && entry_call(ex)) {
+			pp_begin_impl(ex, true); /* an entrypoint not observed as a function */
+			prev_execute_ex(ex);
+			pp_end_fn(ex, f, NULL, true);
+			return;
+		}
 		prev_execute_ex(ex);
 		return;
 	}
@@ -383,7 +656,7 @@ static void pp_execute_ex(zend_execute_data *ex)
 	zval *rv = (f->common.fn_flags & ZEND_ACC_GENERATOR) ? NULL : ex->return_value;
 	pp_begin(ex);
 	prev_execute_ex(ex);         /* frees ex on return */
-	pp_end_fn(ex, f, rv);
+	pp_end_fn(ex, f, rv, false);
 }
 
 #if PHP_VERSION_ID < 80000

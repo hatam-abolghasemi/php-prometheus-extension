@@ -30,12 +30,16 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   3
+#define PP_SHM_VERSION   4
 
 /* slot index ranges: per category a hidden "other" slot, then per category a
- * hidden "retired" slot holding what recycled slots counted, then named slots */
+ * hidden "retired" slot holding what recycled slots counted, then the same two
+ * for entrypoints (entrypoint="other", and what recycled entrypoint slots
+ * counted), then named slots */
 #define PP_RETIRED_BASE  PP_MAX_CATS
-#define PP_FIRST_NAMED   (2 * PP_MAX_CATS)
+#define PP_EP_OTHER      (2 * PP_MAX_CATS)
+#define PP_EP_RETIRED    (2 * PP_MAX_CATS + 1)
+#define PP_FIRST_NAMED   (2 * PP_MAX_CATS + 2)
 
 enum { PP_MODE_LEAF = 0, PP_MODE_SELF = 1, PP_MODE_INCLUSIVE = 2 };
 /* how calls are seen: the Observer API (8.x), or wrapping zend_execute_ex and
@@ -48,6 +52,10 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 
 /* slot kind bits */
 #define PP_KIND_AFTER_SKIP 1  /* claimed after skipping a slot still being claimed: may duplicate a name */
+#define PP_KIND_ENTRY      2  /* an entrypoint's own counters (php_entrypoint_*), inclusive */
+#define PP_KIND_LABELED    4  /* a function inside one entrypoint: name is "function\x1fentrypoint" */
+#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED) /* what makes two slots of one name different */
+#define PP_LABEL_SEP       '\x1f'
 
 /* ---- shared memory ---- */
 
@@ -88,7 +96,8 @@ typedef struct {
 	uint64_t magic;
 	uint32_t version;
 	uint32_t slot_size;
-	uint32_t max_functions;  /* named slots; PP_MAX_CATS hidden slots come first */
+	uint32_t max_functions;  /* named function slots; the hidden slots come first */
+	uint32_t max_entrypoints; /* named entrypoint slots, after the function slots */
 	uint32_t nslots;
 	uint32_t nbounds;
 	uint32_t mode;
@@ -119,6 +128,9 @@ typedef struct {
 #define PP_F_CAT_HIST 16u  /* php_category_duration_seconds_histogram */
 #define PP_F_LAST     32u  /* php_function_duration_seconds (last value) */
 #define PP_F_ZERO     64u  /* write series whose value is 0 too */
+#define PP_F_EP       128u /* php_entrypoint_* */
+#define PP_F_EP_HIST  256u /* php_entrypoint_duration_seconds_histogram */
+#define PP_F_EP_CPU   512u /* php_entrypoint_cpu_seconds_total */
 
 extern pp_header *pp_hdr;
 extern pp_slot   *pp_slots;
@@ -126,7 +138,7 @@ extern size_t     pp_shm_size;
 
 int      pp_shm_create(void);
 void     pp_shm_destroy(void);
-uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category);
+uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint8_t kind);
 void     pp_shm_register_pid(void);
 void     pp_shm_note_process(void);
 int      pp_fork_flag_init(void);
@@ -157,12 +169,13 @@ typedef struct {
 	uint32_t mode;
 	uint32_t hook;           /* PP_HOOK_*: chosen at MINIT from function_hook and the running PHP */
 	char     php_version[24];/* of the running engine, not of the headers the .so was built with */
-	char     startup_line[768]; /* written to stderr once by the listener (pp_http.c) */
+	char     startup_line[1536]; /* written to stderr once by the listener (pp_http.c) */
 	bool     app_only;       /* functions=app: user code outside exclude_paths + categorized built-ins */
 	bool     app_constructors; /* functions=app: observe constructors defined in the app's code too */
 	uint32_t app_cats;       /* functions=app: bit per category whose built-ins are observed */
 	uint32_t sample_rate;
 	uint32_t max_functions;
+	uint32_t max_entrypoints;
 	uint32_t max_stack;
 	bool     collect_cpu, collect_memory, collect_sizes;
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
@@ -174,6 +187,12 @@ typedef struct {
 	pp_globs include, exclude, exclude_paths;
 	uint32_t nrules;
 	uint32_t nuser_rules;    /* rules[0..nuser_rules) come from php_prometheus.categories */
+	/* entrypoints: a function whose caller matches entry_callers (after
+	 * internal frames and entry_passthrough frames) */
+	bool     entrypoints;    /* entry_callers is set */
+	pp_globs entry_callers, entry_passthrough;
+	bool     entry_histogram, entry_cpu;
+	uint32_t entry_label_cats; /* bit per category whose functions get an entrypoint label */
 	pp_rule  rules[PP_MAX_RULES];
 	uint32_t ncats;
 	char     cat_names[PP_MAX_CATS][PP_CAT_LEN + 1];
@@ -208,11 +227,20 @@ typedef struct {
 	uint64_t in_bytes;
 	int32_t  parent;
 	uint32_t flags;
+	/* entrypoints (only with entry_callers set) */
+	uint64_t ep_ns;            /* PP_FR_ENTRY: start, always measured */
+	uint64_t ep_cpu0;
+	int32_t  entry;            /* the open entrypoint frame this call runs in, or -1 */
+	uint32_t eslot;            /* that entrypoint's slot, or PP_NO_SLOT */
 } pp_frame;
 
-#define PP_FR_TIMED     1u
-#define PP_FR_HAD_CHILD 2u
-#define PP_FR_DEAD      4u
+#define PP_FR_TIMED       1u
+#define PP_FR_HAD_CHILD   2u
+#define PP_FR_DEAD        4u
+#define PP_FR_ENTRY       8u  /* an entrypoint: its inclusive time goes to its entrypoint slot */
+#define PP_FR_TRANSPARENT 16u /* an entrypoint not observed as a function (excluded): no function
+                                 series, not a parent: its callees' parent is the next one up */
+#define PP_NO_SLOT        UINT32_MAX
 
 /* Process-local name cache entry: function identity -> slot. */
 typedef struct {
@@ -221,9 +249,13 @@ typedef struct {
 	uint8_t  cat;
 	uint8_t  flags;
 	uint16_t gen;   /* low 16 bits of the slot's gen when it was resolved */
+	uint32_t eslot; /* its entrypoint slot, PP_SLOT_PENDING until it is one */
+	uint16_t egen;
 } pp_centry;
 
-#define PP_CE_EXCLUDED 1u
+#define PP_CE_EXCLUDED    1u
+#define PP_CE_DISPATCHER  2u  /* matches entrypoint_callers */
+#define PP_CE_PASSTHROUGH 4u  /* matches entrypoint_passthrough: skipped looking for the caller */
 #define PP_SLOT_PENDING UINT32_MAX /* named slot not claimed yet: claimed at the first recorded call */
 
 ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
@@ -250,7 +282,9 @@ ZEND_TSRMLS_CACHE_EXTERN()
 int        pp_names_config(const char *include, const char *exclude, const char *exclude_paths,
                            const char *categories, const char *app_categories);
 pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key);
-uint32_t   pp_claim_for(const zend_function *f, uint8_t cat);
+uint32_t   pp_claim_for(const zend_function *f, uint8_t cat, uint8_t kind);
+pp_slot   *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t eslot);
+int        pp_entry_config(const char *callers, const char *passthrough, const char *label_cats);
 uint64_t   pp_function_key(const zend_function *f);
 bool       pp_glob(const char *pat, const char *s, size_t len);
 

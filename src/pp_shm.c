@@ -50,7 +50,7 @@ static size_t round_up(size_t v, size_t a)
 
 int pp_shm_create(void)
 {
-	uint32_t nslots = PP_FIRST_NAMED + pp_cfg.max_functions;
+	uint32_t nslots = PP_FIRST_NAMED + pp_cfg.max_functions + pp_cfg.max_entrypoints;
 	size_t head = round_up(sizeof(pp_header), 4096);
 	size_t size = round_up(head + (size_t) nslots * sizeof(pp_slot), 4096);
 
@@ -67,6 +67,7 @@ int pp_shm_create(void)
 	pp_hdr->version = PP_SHM_VERSION;
 	pp_hdr->slot_size = sizeof(pp_slot);
 	pp_hdr->max_functions = pp_cfg.max_functions;
+	pp_hdr->max_entrypoints = pp_cfg.max_entrypoints;
 	pp_hdr->nslots = nslots;
 	pp_hdr->nbounds = pp_cfg.nbounds;
 	pp_hdr->mode = pp_cfg.mode;
@@ -76,7 +77,10 @@ int pp_shm_create(void)
 		| (pp_cfg.duration_histogram ? PP_F_HIST : 0)
 		| (pp_cfg.category_histogram ? PP_F_CAT_HIST : 0)
 		| (pp_cfg.last_duration ? PP_F_LAST : 0)
-		| (pp_cfg.zero_series ? PP_F_ZERO : 0);
+		| (pp_cfg.zero_series ? PP_F_ZERO : 0)
+		| (pp_cfg.entrypoints ? PP_F_EP : 0)
+		| (pp_cfg.entrypoints && pp_cfg.entry_histogram ? PP_F_EP_HIST : 0)
+		| (pp_cfg.entrypoints && pp_cfg.entry_cpu ? PP_F_EP_CPU : 0);
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
 	pp_hdr->ncats = pp_cfg.ncats;
@@ -92,6 +96,11 @@ int pp_shm_create(void)
 		pp_slots[PP_RETIRED_BASE + c].category = (uint8_t) c;
 		pp_slots[PP_RETIRED_BASE + c].state = PP_SLOT_READY;
 	}
+	/* the same two for entrypoints */
+	pp_slots[PP_EP_OTHER].kind = PP_KIND_ENTRY;
+	pp_slots[PP_EP_OTHER].state = PP_SLOT_READY;
+	pp_slots[PP_EP_RETIRED].kind = PP_KIND_ENTRY;
+	pp_slots[PP_EP_RETIRED].state = PP_SLOT_READY;
 	return SUCCESS;
 }
 
@@ -143,18 +152,23 @@ static bool cas_state(pp_slot *s, uint32_t from, uint32_t to)
  * first one seen is reused when the name isn't found. Losing the race for it
  * means someone else just claimed it, perhaps for this very name: search again.
  */
-uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category)
+uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint8_t want)
 {
-	uint64_t h = pp_fnv1a(name, len);
-	uint32_t n = pp_hdr->max_functions;
-	uint8_t kind = 0;
+	/* one name can have a function slot and an entrypoint slot: they are
+	 * different slots, so start them at different places in the probe order */
+	uint64_t h = pp_fnv1a(name, len) ^ ((uint64_t) want * UINT64_C(0x9e3779b97f4a7c14));
+	/* entrypoints have a region of their own: functions never crowd them out */
+	bool ep = (want & PP_KIND_ENTRY) != 0;
+	uint32_t base = ep ? PP_FIRST_NAMED + pp_hdr->max_functions : PP_FIRST_NAMED;
+	uint32_t n = ep ? pp_hdr->max_entrypoints : pp_hdr->max_functions;
+	uint8_t kind = want;
 
 	for (int attempt = 0; attempt < 4; attempt++) {
 		int64_t tomb = -1;
 		bool restart = false;
 
 		for (uint32_t k = 0; k < n && !restart; k++) {
-			uint32_t idx = PP_FIRST_NAMED + (uint32_t) ((h + k) % n);
+			uint32_t idx = base + (uint32_t) ((h + k) % n);
 			pp_slot *s = &pp_slots[idx];
 			uint32_t st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE);
 
@@ -191,13 +205,13 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category)
 				if (st == PP_SLOT_CLAIMING) {
 					/* the claimer is gone or very slow; a later slot may end up with
 					 * the same name, which the listener merges at scrape time */
-					kind = PP_KIND_AFTER_SKIP;
+					kind = want | PP_KIND_AFTER_SKIP;
 					continue;
 				}
 			}
 			/* a RETIRING slot is never a match: its name gets a new slot */
 			if (st == PP_SLOT_READY && s->hash == h && s->name_len == len
-					&& memcmp(s->name, name, len) == 0) {
+					&& (s->kind & PP_KIND_MASK) == want && memcmp(s->name, name, len) == 0) {
 				return idx;
 			}
 		}
@@ -211,7 +225,8 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category)
 			break;
 		}
 	}
-	return category; /* full: hidden slot of this category, exported as "other" */
+	/* full: the hidden slot, exported as name="other" (or entrypoint="other") */
+	return (want & PP_KIND_ENTRY) ? PP_EP_OTHER : category;
 }
 
 int pp_fork_flag_init(void)

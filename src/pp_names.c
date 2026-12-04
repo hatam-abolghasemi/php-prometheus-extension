@@ -278,6 +278,38 @@ int pp_names_config(const char *include, const char *exclude, const char *exclud
 	return SUCCESS;
 }
 
+/* entrypoint_callers, entrypoint_passthrough, entrypoint_label_categories */
+int pp_entry_config(const char *callers, const char *passthrough, const char *label_cats)
+{
+	if (parse_globs(&pp_cfg.entry_callers, callers, "php_prometheus.entrypoint_callers") == FAILURE) {
+		pp_cfg.entry_callers.n = 0;
+	}
+	if (parse_globs(&pp_cfg.entry_passthrough, passthrough, "php_prometheus.entrypoint_passthrough") == FAILURE) {
+		pp_cfg.entry_passthrough.n = 0;
+	}
+	pp_cfg.entrypoints = pp_cfg.entry_callers.n > 0;
+
+	pp_cfg.entry_label_cats = 0;
+	const char *p = label_cats;
+	while (p && *p) {
+		const char *end = strchr(p, ',');
+		size_t len = end ? (size_t) (end - p) : strlen(p);
+		char name[PP_GLOB_LEN];
+		if (len && copy_item(name, p, len)) {
+			int cat = find_cat(name);
+			if (cat < 0) {
+				php_error_docref(NULL, E_WARNING,
+					"php_prometheus.entrypoint_label_categories: \"%s\" is not a category; no entrypoint label", name);
+				pp_cfg.entry_label_cats = 0;
+				return FAILURE;
+			}
+			pp_cfg.entry_label_cats |= UINT32_C(1) << cat;
+		}
+		p = end ? end + 1 : NULL;
+	}
+	return SUCCESS;
+}
+
 /* ---- function identity and display names ---- */
 
 static zend_always_inline uint64_t mix(uint64_t x)
@@ -460,11 +492,77 @@ static bool outside_app(const zend_function *f, uint8_t cat)
 	return file && glob_any(&pp_cfg.exclude_paths, ZSTR_VAL(file), ZSTR_LEN(file));
 }
 
-uint32_t pp_claim_for(const zend_function *f, uint8_t cat)
+uint32_t pp_claim_for(const zend_function *f, uint8_t cat, uint8_t kind)
 {
 	char name[PP_NAME_MAX + 1];
 	size_t len = display_name(f, name);
-	return pp_shm_claim(name, len, cat);
+	return pp_shm_claim(name, len, cat, kind);
+}
+
+/*
+ * The slot of a function inside one entrypoint (entrypoint_label_categories):
+ * named "function<0x1f>entrypoint", one per pair. eslot is the entrypoint's
+ * slot, or PP_NO_SLOT outside any entrypoint (entrypoint=""). Remembered in
+ * the name cache under a key mixed from the function's key and the
+ * entrypoint's name hash, so a recycled entrypoint slot never maps a pair to
+ * another entrypoint's series.
+ */
+pp_slot *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t eslot)
+{
+	uint64_t eh = eslot == PP_NO_SLOT ? 1 : __atomic_load_n(&pp_slots[eslot].hash, __ATOMIC_RELAXED) | 1;
+	uint64_t key = (fe->key ^ (eh * UINT64_C(0xff51afd7ed558ccd))) | 1;
+	pp_centry *c = PPG(cache), *hit = NULL;
+	uint32_t mask = PPG(cache_mask);
+
+	for (uint32_t i = 0; i < 16; i++) {
+		pp_centry *e = &c[(key + i) & mask];
+		if (e->key == key || e->key == 0) {
+			hit = e;
+			break;
+		}
+	}
+	if (hit && hit->key == key) {
+		pp_slot *s = &pp_slots[hit->slot];
+		if (hit->slot < PP_FIRST_NAMED
+				|| (uint16_t) __atomic_load_n(&s->gen, __ATOMIC_RELAXED) == hit->gen) {
+			return s;
+		}
+	}
+
+	char name[2 * PP_NAME_MAX + 2];
+	size_t len = display_name(f, name);
+	name[len++] = PP_LABEL_SEP;
+	if (eslot == PP_SLOT_PENDING || eslot == PP_NO_SLOT) {
+		/* outside any entrypoint: entrypoint="" */
+	} else if (eslot == PP_EP_OTHER) {
+		memcpy(name + len, "other", 5);
+		len += 5;
+	} else {
+		const pp_slot *es = &pp_slots[eslot];
+		size_t el = es->name_len < PP_NAME_MAX ? es->name_len : PP_NAME_MAX;
+		memcpy(name + len, es->name, el);
+		len += el;
+	}
+	if (len > PP_NAME_MAX) {
+		/* too long: keep the start, unique by a hash of the whole pair */
+		static const char hex[] = "0123456789abcdef";
+		uint64_t h = pp_fnv1a(name, len);
+		len = PP_NAME_MAX - 17;
+		name[len++] = '~';
+		for (int i = 0; i < 16; i++) {
+			name[len++] = hex[(h >> (60 - 4 * i)) & 15];
+		}
+	}
+	uint32_t idx = pp_shm_claim(name, len, fe->cat, PP_KIND_LABELED);
+	if (hit) { /* no room in the probe window: claim again next time (slow, still counted right) */
+		hit->key = key;
+		hit->slot = idx;
+		hit->cat = fe->cat;
+		hit->flags = 0;
+		hit->gen = (uint16_t) __atomic_load_n(&pp_slots[idx].gen, __ATOMIC_RELAXED);
+		hit->eslot = PP_SLOT_PENDING;
+	}
+	return &pp_slots[idx];
 }
 
 /*
@@ -484,6 +582,7 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	bool user_rule;
 
 	r.key = key;
+	r.eslot = PP_SLOT_PENDING;
 	r.cat = category_of(name, len, &user_rule);
 	bool included = pp_cfg.include.n && glob_any(&pp_cfg.include, name, len);
 	if (glob_any(&pp_cfg.exclude, name, len)
@@ -494,6 +593,14 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 		r.slot = r.cat;
 	} else {
 		r.slot = PP_SLOT_PENDING; /* leaf mode must not spend slots on non-leaves */
+	}
+	if (pp_cfg.entrypoints) {
+		if (glob_any(&pp_cfg.entry_callers, name, len)) {
+			r.flags |= PP_CE_DISPATCHER;
+		}
+		if (pp_cfg.entry_passthrough.n && glob_any(&pp_cfg.entry_passthrough, name, len)) {
+			r.flags |= PP_CE_PASSTHROUGH;
+		}
 	}
 
 	pp_centry *c = PPG(cache);
