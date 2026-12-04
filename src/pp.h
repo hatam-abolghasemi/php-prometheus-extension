@@ -67,8 +67,9 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 #define PP_KIND_HTTP       16 /* curl transfers to one target: name is "scheme://host:port" */
 #define PP_KIND_EP_ERR     32 /* errors of one level in one entrypoint: name is "level\x1fentrypoint" */
 #define PP_KIND_TARGET     (PP_KIND_CONN | PP_KIND_HTTP)
+#define PP_KIND_EPPAIR     64 /* a target slot for one entrypoint: its name ends in "\x1fentrypoint" */
 #define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR) /* slots that are not php_function_* series */
-#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR) /* what makes two slots of one name different */
+#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_EPPAIR) /* what makes two slots of one name different */
 #define PP_LABEL_SEP       '\x1f'
 
 /* ---- shared memory ---- */
@@ -155,6 +156,7 @@ typedef struct {
 #define PP_F_CONN_HIST 2048u /* php_connection_connect_seconds_histogram */
 #define PP_F_CONN_LIFE 4096u /* php_connections_open, php_connection_age_seconds_max */
 #define PP_F_EP_ERR    8192u /* php_entrypoint_errors_total */
+#define PP_F_EP_CONN   16384u /* php_entrypoint_connection*_, php_entrypoint_http_client_requests_total */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -216,6 +218,7 @@ typedef struct {
 	uint64_t flush_ns;       /* flush_interval: 0 adds to the shared slots on every call */
 	bool     connection_lifetime; /* open connections and their age */
 	bool     entry_errors;   /* entrypoint_errors: php_entrypoint_errors_total */
+	bool     entry_connections; /* entrypoint_connections: connects and curl transfers by entrypoint */
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
@@ -387,6 +390,7 @@ void pp_thread_free(void);
 /* ---- runtime hooks (pp_runtime.c) ---- */
 
 void pp_runtime_register(void);
+size_t pp_entry_label(char *out, size_t room); /* the open entrypoint's name ("other", or "" outside any); its length */
 void pp_runtime_unregister(void);
 
 /* ---- listener (pp_http.c) ---- */

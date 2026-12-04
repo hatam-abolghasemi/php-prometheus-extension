@@ -189,6 +189,7 @@ enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
 	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_CPU, F_EP_ERR,
 	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_CN_OPEN, F_CN_AGE, F_HTTP_REQ, F_HTTP_PHASE,
+	F_EPCN_OPENED, F_EPCN_TIME, F_EPHTTP_REQ,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
 };
 
@@ -1056,7 +1057,8 @@ static bool scrape_step(conn_t *c, out_t *o)
 					s = &pp_slots[i];
 				}
 				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE))
-						|| !(s->kind & (http ? PP_KIND_HTTP : PP_KIND_CONN)) || is_alias(c, i)) {
+						|| !(s->kind & (http ? PP_KIND_HTTP : PP_KIND_CONN)) || (s->kind & PP_KIND_EPPAIR)
+						|| is_alias(c, i)) {
 					continue;
 				}
 				if (c->fam == F_CN_OPEN || c->fam == F_CN_AGE) {
@@ -1098,6 +1100,90 @@ static bool scrape_step(conn_t *c, out_t *o)
 			c->fam++;
 			c->idx = 0;
 			return true;
+		}
+		if (c->fam >= F_EPCN_OPENED && c->fam <= F_EPHTTP_REQ) {
+			static const struct { const char *name, *type, *help; } fams[] = {
+				{"php_entrypoint_connections_opened_total", "counter",
+				 "Connects by the entrypoint whose call made them (\"\" outside any), type, target, persistent "
+				 "and status, counted as php_connections_opened_total is. php_prometheus.entrypoint_connections."},
+				{"php_entrypoint_connection_connect_seconds_total", "counter",
+				 "Total wall time of connect calls by entrypoint, type, target and persistent. "
+				 "php_prometheus.entrypoint_connections."},
+				{"php_entrypoint_http_client_requests_total", "counter",
+				 "curl transfers by the entrypoint whose call made them, target and connection (new or reused). "
+				 "php_prometheus.entrypoint_connections."},
+			};
+			const int k = c->fam - F_EPCN_OPENED;
+			bool http = c->fam == F_EPHTTP_REQ;
+			if (!(pp_hdr->flags & PP_F_EP_CONN)) {
+				c->fam++;
+				c->idx = 0;
+				continue;
+			}
+			if (c->idx == 0) {
+				o_family(o, fams[k].name, fams[k].type, fams[k].help);
+				c->idx = PP_FIRST_NAMED + pp_hdr->max_functions + pp_hdr->max_entrypoints;
+			}
+			while (c->idx < ns) {
+				const pp_slot *s = &pp_slots[c->idx++];
+				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || !(s->kind & PP_KIND_EPPAIR)
+						|| !(s->kind & (http ? PP_KIND_HTTP : PP_KIND_CONN))) {
+					continue;
+				}
+				/* the entrypoint is the last field */
+				const char *e = s->name + s->name_len;
+				while (e > s->name && e[-1] != PP_LABEL_SEP) {
+					e--;
+				}
+				if (e == s->name) {
+					continue;
+				}
+				size_t base = (size_t) (e - 1 - s->name), elen = s->name_len - base - 1;
+				uint64_t v[2] = {__atomic_load_n(&s->calls[0], __ATOMIC_RELAXED),
+					__atomic_load_n(&s->calls[1], __ATOMIC_RELAXED)};
+				bool any = false;
+				if (c->fam == F_EPCN_TIME) {
+					uint64_t t = __atomic_load_n(&s->sum_ns, __ATOMIC_RELAXED);
+					if (!__atomic_load_n(&s->timed, __ATOMIC_RELAXED) && !z) {
+						continue;
+					}
+					o_str(o, fams[k].name);
+					o_str(o, "{entrypoint=\"");
+					o_label(o, e, elen);
+					o_str(o, "\",");
+					o_cn_labels(o, s->name, base, true);
+					o_str(o, "} ");
+					o_secs(o, t);
+					o_str(o, "\n");
+					return true;
+				}
+				for (int j = 0; j < 2; j++) {
+					if (!v[j] && !z) {
+						continue;
+					}
+					any = true;
+					o_str(o, fams[k].name);
+					o_str(o, "{entrypoint=\"");
+					o_label(o, e, elen);
+					if (http) {
+						o_str(o, "\",target=\"");
+						o_label(o, s->name, base);
+						o_str(o, j ? "\",connection=\"reused\"} " : "\",connection=\"new\"} ");
+					} else {
+						o_str(o, "\",");
+						o_cn_labels(o, s->name, base, true);
+						o_str(o, j ? ",status=\"error\"} " : ",status=\"ok\"} ");
+					}
+					o_u64(o, v[j]);
+					o_str(o, "\n");
+				}
+				if (any) {
+					return true;
+				}
+			}
+			c->fam++;
+			c->idx = 0;
+			continue;
 		}
 		if (c->fam == F_CAT_CALLS || c->fam == F_CAT_TIME) {
 			bool calls = c->fam == F_CAT_CALLS;

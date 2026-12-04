@@ -68,6 +68,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.entrypoint_callers",     "",       PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_passthrough", "",       PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_errors",      "0",      PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_connections", "0",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_histogram",   "0",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_cpu",         "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", "",  PHP_INI_SYSTEM, NULL)
@@ -509,6 +510,8 @@ static void parse_config(void)
 	pp_cfg.connections = ini_bool("php_prometheus.connections", true);
 	pp_cfg.connection_histogram = ini_bool("php_prometheus.connection_histogram", false);
 	pp_cfg.connection_lifetime = ini_bool("php_prometheus.connection_lifetime", false) && pp_cfg.connections;
+	pp_cfg.entry_connections = ini_bool("php_prometheus.entrypoint_connections", false)
+		&& pp_cfg.entrypoints && pp_cfg.connections;
 	pp_cfg.max_targets = pp_cfg.connections
 		? ini_uint("php_prometheus.max_targets", 16, 4096, 256) : 0; /* no region when off */
 	if (pp_conn_config(ini("php_prometheus.connection_targets")) == FAILURE) {

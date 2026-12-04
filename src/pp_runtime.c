@@ -44,13 +44,8 @@ static const char *level_names[15] = {
 	"strict", "recoverable_error", "deprecated", "user_deprecated",
 };
 
-/* entrypoint_errors: the error's level in the entrypoint that raised it ("" outside any) */
-static void count_entry_error(int bit)
+size_t pp_entry_label(char *out, size_t room)
 {
-	char name[PP_NAME_MAX + 1];
-	size_t len = strlen(level_names[bit]);
-	memcpy(name, level_names[bit], len);
-	name[len++] = PP_LABEL_SEP;
 	uint32_t eslot = PP_NO_SLOT;
 	for (uint32_t d = PPG(frames) ? PPG(depth) : 0; d > 0; d--) {
 		const pp_frame *f = &PPG(frames)[d - 1];
@@ -59,15 +54,26 @@ static void count_entry_error(int bit)
 			break;
 		}
 	}
-	if (eslot != PP_NO_SLOT) {
-		const pp_slot *es = &pp_slots[eslot];
-		size_t el = eslot == PP_EP_OTHER ? 5 : es->name_len;
-		if (el > PP_NAME_MAX - len) {
-			el = PP_NAME_MAX - len;
-		}
-		memcpy(name + len, eslot == PP_EP_OTHER ? "other" : es->name, el);
-		len += el;
+	if (eslot == PP_NO_SLOT) {
+		return 0;
 	}
+	const char *n = eslot == PP_EP_OTHER ? "other" : pp_slots[eslot].name;
+	size_t el = eslot == PP_EP_OTHER ? 5 : pp_slots[eslot].name_len;
+	if (el > room) {
+		el = room;
+	}
+	memcpy(out, n, el);
+	return el;
+}
+
+/* entrypoint_errors: the error's level in the entrypoint that raised it ("" outside any) */
+static void count_entry_error(int bit)
+{
+	char name[PP_NAME_MAX + 1];
+	size_t len = strlen(level_names[bit]);
+	memcpy(name, level_names[bit], len);
+	name[len++] = PP_LABEL_SEP;
+	len += pp_entry_label(name + len, PP_NAME_MAX - len);
 	uint32_t idx = pp_shm_claim(name, len, 0, PP_KIND_EP_ERR);
 	if (idx >= PP_FIRST_NAMED) { /* no room: counted in php_errors_total only */
 		pp_add(&pp_slots[idx].calls[0], 1);

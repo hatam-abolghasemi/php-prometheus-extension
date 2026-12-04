@@ -244,26 +244,80 @@ static void observe_connect(pp_slot *s, uint64_t ns)
 	}
 }
 
+/*
+ * entrypoint_connections: a target slot's twin for the open entrypoint, named
+ * "<target slot name>\x1f<entrypoint>" ("" outside any), in the target region:
+ * pairs never crowd out functions. NULL when the region is full (the target's
+ * own series still count; targets_overflow says so). A name too long keeps its
+ * start and a hash of the whole, as labeled function slots do.
+ */
+static pp_slot *pair_slot(const char *base, size_t blen, uint8_t kind)
+{
+	char name[PP_NAME_MAX * 2 + 2];
+	memcpy(name, base, blen);
+	name[blen] = PP_LABEL_SEP;
+	size_t len = blen + 1 + pp_entry_label(name + blen + 1, PP_NAME_MAX);
+	if (len > PP_NAME_MAX) {
+		static const char hex[] = "0123456789abcdef";
+		uint64_t h = pp_fnv1a(name, len);
+		len = PP_NAME_MAX - 17;
+		name[len++] = '~';
+		for (int i = 0; i < 16; i++) {
+			name[len++] = hex[(h >> (60 - 4 * i)) & 15];
+		}
+	}
+	uint32_t idx = pp_shm_claim(name, len, 0, (uint8_t) (kind | PP_KIND_EPPAIR));
+	if (idx < PP_FIRST_NAMED) {
+		pp_add(&pp_hdr->targets_overflow, 1);
+		return NULL;
+	}
+	return &pp_slots[idx];
+}
+
+/* "type\x1ftarget\x1f0|1": a connection slot's name; its length */
+static size_t conn_name(char *name, uint8_t type, const char *target, size_t *tlen, bool persistent)
+{
+	size_t tl = strlen(type_names[type]);
+	if (*tlen > TARGET_MAX) {
+		*tlen = TARGET_MAX;
+	}
+	memcpy(name, type_names[type], tl);
+	name[tl] = PP_LABEL_SEP;
+	memcpy(name + tl + 1, target, *tlen);
+	name[tl + 1 + *tlen] = PP_LABEL_SEP;
+	name[tl + 2 + *tlen] = persistent ? '1' : '0';
+	return tl + 3 + *tlen;
+}
+
+/* a target's connection slot, without counting anything */
+static uint32_t conn_slot(uint8_t type, const char *target, size_t tlen, bool persistent)
+{
+	char name[PP_NAME_MAX + 1];
+	size_t len = conn_name(name, type, target, &tlen, persistent);
+	return (uint32_t) (target_slot(name, len, target, tlen, PP_KIND_CONN, PP_TG_OTHER + type * 2u + persistent) - pp_slots);
+}
+
 /* n connects of one type to one target; ns = UINT64_MAX: not timed. Returns its slot */
 static uint32_t record_connect(uint8_t type, const char *target, size_t tlen, bool persistent, bool ok,
 	uint64_t n, uint64_t ns)
 {
 	char name[PP_NAME_MAX + 1];
-	size_t tl = strlen(type_names[type]);
-	if (tlen > TARGET_MAX) {
-		tlen = TARGET_MAX;
-	}
-	memcpy(name, type_names[type], tl);
-	name[tl] = PP_LABEL_SEP;
-	memcpy(name + tl + 1, target, tlen);
-	name[tl + 1 + tlen] = PP_LABEL_SEP;
-	name[tl + 2 + tlen] = persistent ? '1' : '0';
-	size_t len = tl + 3 + tlen;
+	size_t len = conn_name(name, type, target, &tlen, persistent);
 
 	pp_slot *s = target_slot(name, len, target, tlen, PP_KIND_CONN, PP_TG_OTHER + type * 2u + persistent);
 	pp_add(&s->calls[ok ? 0 : 1], n);
 	if (ns != UINT64_MAX) {
 		observe_connect(s, ns);
+	}
+	if (pp_cfg.entry_connections && target_allowed(target, tlen)) {
+		pp_slot *p = pair_slot(name, len, PP_KIND_CONN);
+		if (p) {
+			pp_add(&p->calls[ok ? 0 : 1], n);
+			if (ns != UINT64_MAX) {
+				pp_add(&p->timed, 1);
+				pp_add(&p->sum_ns, ns);
+			}
+		}
 	}
 	return (uint32_t) (s - pp_slots);
 }
@@ -290,9 +344,17 @@ typedef struct pp_lconn {
 	int               res_type;
 	uint32_t          entry;    /* in pp_opens */
 	int32_t           pid;      /* the process that took it */
+	/* curl: the handle (easy or multi) holds a connection cache, not one connection */
+	bool              curl;
+	uint32_t          slot;     /* the target's connection slot */
+	int64_t           conn_id;  /* CURLINFO_CONN_ID (PHP 8.5+, libcurl 8.2+), or -1 */
+	uint64_t          used_ns;  /* the connection's last transfer */
 } pp_lconn;
 
 static uint32_t open_hint; /* where the next free-entry search starts */
+
+#define CURL_IDLE_NS  (118ull * 1000000000ull) /* libcurl's default CURLOPT_MAXAGE_CONN */
+#define CURL_CACHE    5                        /* libcurl's default CURLOPT_MAXCONNECTS */
 
 static uint32_t open_take(uint32_t slot)
 {
@@ -325,6 +387,9 @@ static int lconn_find(zval *h)
 {
 	for (uint32_t k = 0; k < PPG(nlconns); k++) {
 		pp_lconn *l = &PPG(lconns)[k];
+		if (l->curl) {
+			continue;
+		}
 		if ((Z_TYPE_P(h) == IS_OBJECT && l->obj == Z_OBJ_P(h)) || (Z_TYPE_P(h) == IS_RESOURCE && l->res == Z_RES_P(h))) {
 			return (int) k;
 		}
@@ -402,14 +467,114 @@ static bool lconn_alive(const pp_lconn *l)
 
 void pp_open_sweep(void)
 {
-	PPG(sweep_at) = mono_ns() + 1000000000u;
+	uint64_t now = mono_ns();
+	PPG(sweep_at) = now + 1000000000u;
 	if (!PPG(lconns) || !pp_opens) {
 		return;
 	}
 	for (uint32_t k = PPG(nlconns); k > 0; k--) {
-		if (!lconn_alive(&PPG(lconns)[k - 1])) {
+		const pp_lconn *l = &PPG(lconns)[k - 1];
+		if (!lconn_alive(l) || (l->curl && now - l->used_ns > CURL_IDLE_NS)) {
 			lconn_drop(k - 1, true);
 		}
+	}
+}
+
+/*
+ * curl: libcurl keeps connections in the handle's cache (the easy handle's,
+ * or the multi handle's for curl_multi_*), not in a PHP object of their own,
+ * and never says when it closes one. What is counted is what the handle can
+ * still reuse: a connection stays while its holder lives, until it has been
+ * idle for libcurl's default CURLOPT_MAXAGE_CONN (118 s), and, without a
+ * connection id, at most libcurl's default cache size (5) per holder and target.
+ * With CURLINFO_CONN_ID each connection is one entry, reuse included; without
+ * it, a new connection is one entry and a reuse refreshes them all. An easy
+ * handle that opens a new connection to a target drops the ones it held there:
+ * libcurl would have reused one that still worked.
+ */
+static void curl_open(zval *holder, bool easy, uint32_t slot, int64_t conn_id, zend_long connects)
+{
+	if (!holder || (Z_TYPE_P(holder) != IS_OBJECT && Z_TYPE_P(holder) != IS_RESOURCE)) {
+		return;
+	}
+	if (!PPG(lconns)) {
+		PPG(lconns) = pecalloc(PP_LOCAL_OPEN, sizeof(pp_lconn), 1);
+	}
+	zend_object *obj = Z_TYPE_P(holder) == IS_OBJECT ? Z_OBJ_P(holder) : NULL;
+	zend_resource *res = obj ? NULL : Z_RES_P(holder);
+	uint64_t now = mono_ns();
+	uint32_t mine = 0;
+	for (uint32_t k = 0; k < PPG(nlconns); k++) {
+		pp_lconn *l = &PPG(lconns)[k];
+		if (!l->curl || l->slot != slot || (obj ? l->obj != obj : l->res != res)) {
+			continue;
+		}
+		if (conn_id >= 0) {
+			if (l->conn_id == conn_id) {
+				l->used_ns = now; /* reused */
+				return;
+			}
+			continue;
+		}
+		l->used_ns = now; /* without ids: any reuse may be any of them */
+		mine++;
+	}
+	if (easy && connects > 0) {
+		/* an easy handle runs one transfer at a time: had a cached connection
+		 * to this target still worked, libcurl would have reused it. The ones
+		 * it holds are gone (the server closed them, or they expired) */
+		for (uint32_t k = PPG(nlconns); k > 0; k--) {
+			const pp_lconn *l = &PPG(lconns)[k - 1];
+			if (l->curl && l->slot == slot && (obj ? l->obj == obj : l->res == res)) {
+				lconn_drop(k - 1, true);
+			}
+		}
+		mine = 0;
+	}
+	long n = conn_id >= 0 ? 1 : (long) connects;
+	for (; n > 0; n--) {
+		if (conn_id < 0 && mine >= CURL_CACHE) {
+			/* the cache is full: libcurl closes the oldest */
+			uint32_t oldest = UINT32_MAX;
+			for (uint32_t k = 0; k < PPG(nlconns); k++) {
+				const pp_lconn *l = &PPG(lconns)[k];
+				if (l->curl && l->slot == slot && (obj ? l->obj == obj : l->res == res)
+						&& (oldest == UINT32_MAX
+							|| pp_opens[l->entry].opened_ns < pp_opens[PPG(lconns)[oldest].entry].opened_ns)) {
+					oldest = k;
+				}
+			}
+			if (oldest != UINT32_MAX) {
+				lconn_drop(oldest, true);
+				mine--;
+			}
+		}
+		uint32_t e = PPG(nlconns) < PP_LOCAL_OPEN ? open_take(slot) : UINT32_MAX;
+		if (e == UINT32_MAX) {
+			pp_add(&pp_hdr->conns_untracked, 1);
+			return;
+		}
+		pp_lconn *l = &PPG(lconns)[PPG(nlconns)++];
+		memset(l, 0, sizeof(*l));
+		l->entry = e;
+		l->pid = __atomic_load_n(&pp_opens[e].pid, __ATOMIC_RELAXED);
+		l->curl = true;
+		l->slot = slot;
+		l->conn_id = conn_id;
+		l->used_ns = now;
+		if (obj) {
+			l->obj = obj;
+			l->ce = obj->ce;
+			l->handle = obj->handle;
+		} else {
+			l->res = res;
+			l->res_type = res->type;
+			l->handle = (uint32_t) res->handle;
+		}
+		mine++;
+	}
+	if (!PPG(sweep_at)) {
+		PPG(sweep_at) = now + 1000000000u;
 	}
 }
 
@@ -858,7 +1023,7 @@ static zend_long curl_const(const char *name)
  * (resolve, connect, TLS handshake, or a timeout before connecting) is a
  * failed connect, not a request.
  */
-static void record_transfer(zval *handle, zend_long errcode, bool have_err)
+static void record_transfer(zval *handle, zval *holder, zend_long errcode, bool have_err)
 {
 	zval rv, args[2];
 	if (!have_err) {
@@ -885,6 +1050,8 @@ static void record_transfer(zval *handle, zend_long errcode, bool have_err)
 	double dns = num(h, "namelookup_time"), conn = num(h, "connect_time");
 	double pre = num(h, "pretransfer_time"), start = num(h, "starttransfer_time");
 	double app = num(h, "appconnect_time_us") / 1e6; /* PHP 7.3+ */
+	zval *cid = zend_hash_str_find(h, "conn_id", 7); /* PHP 8.5+ with libcurl 8.2+ */
+	int64_t conn_id = cid && Z_TYPE_P(cid) == IS_LONG && Z_LVAL_P(cid) >= 0 ? (int64_t) Z_LVAL_P(cid) : -1;
 	zval_ptr_dtor(&rv);
 
 	zend_long connects = -1;
@@ -910,11 +1077,22 @@ static void record_transfer(zval *handle, zend_long errcode, bool have_err)
 		return;
 	}
 	if (connects > 0) {
-		record_connect(PP_CT_HTTP, t.b, t.n, false, true, (uint64_t) connects, secs_ns(app > 0 ? app : conn));
+		uint32_t slot = record_connect(PP_CT_HTTP, t.b, t.n, false, true, (uint64_t) connects, secs_ns(app > 0 ? app : conn));
+		if (pp_opens) {
+			curl_open(holder, holder == handle, slot, conn_id, connects);
+		}
+	} else if (pp_opens) {
+		curl_open(holder, holder == handle, conn_slot(PP_CT_HTTP, t.b, t.n, false), conn_id, 0); /* a reuse */
 	}
 
 	pp_slot *s = target_slot(t.b, t.n, t.b, t.n, PP_KIND_HTTP, PP_HTTP_OTHER);
 	pp_add(&s->calls[connects > 0 ? 0 : 1], 1);
+	if (pp_cfg.entry_connections && target_allowed(t.b, t.n)) {
+		pp_slot *p = pair_slot(t.b, t.n, PP_KIND_HTTP);
+		if (p) {
+			pp_add(&p->calls[connects > 0 ? 0 : 1], 1);
+		}
+	}
 	/* phases: cpu_ns dns, mem_peak connect, mem_retained tls, in_bytes ttfb */
 	if (connects > 0) {
 		pp_add(&s->cpu_ns, secs_ns(dns));
@@ -954,7 +1132,7 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 		if (kind == PP_CN_CURL_EXEC) {
 			zval *h = arg(ex, 1);
 			if (h) {
-				record_transfer(h, 0, false);
+				record_transfer(h, h, 0, false);
 			}
 			return;
 		}
@@ -962,7 +1140,7 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 			zval *h = zend_hash_str_find(Z_ARRVAL_P(retval), "handle", 6);
 			zval *r = zend_hash_str_find(Z_ARRVAL_P(retval), "result", 6);
 			if (h) {
-				record_transfer(h, r && Z_TYPE_P(r) == IS_LONG ? Z_LVAL_P(r) : 0, true);
+				record_transfer(h, arg(ex, 1), r && Z_TYPE_P(r) == IS_LONG ? Z_LVAL_P(r) : 0, true);
 			}
 		}
 		return;

@@ -117,6 +117,8 @@
     <file name="050-connections-open.phpt" role="test"/>
     <file name="051-connections-open-objects.phpt" role="test"/>
     <file name="052-entrypoint-errors.phpt" role="test"/>
+    <file name="053-entrypoint-connections.phpt" role="test"/>
+    <file name="054-connections-open-curl.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
