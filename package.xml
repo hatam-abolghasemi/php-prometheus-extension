@@ -99,6 +99,7 @@
     <file name="044-connections-curl.phpt" role="test"/>
     <file name="045-connections-settings.phpt" role="test"/>
     <file name="046-connections-off.phpt" role="test"/>
+    <file name="047-cpu-within-duration.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">

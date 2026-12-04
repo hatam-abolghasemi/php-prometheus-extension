@@ -329,10 +329,10 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 		if (pp_cfg.collect_memory) {
 			f->mem0 = f->mem_max = zend_memory_usage(0);
 		}
-		if (pp_cfg.entry_cpu) {
-			f->ep_cpu0 = cpu_ns();
-		}
 		f->ep_ns = now_ns();
+		if (pp_cfg.entry_cpu) {
+			f->ep_cpu0 = cpu_ns(); /* after the wall clock: see begin below */
+		}
 		return;
 	}
 
@@ -362,16 +362,21 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 		f->in_bytes = pp_cfg.collect_sizes ? arg_bytes(ex) : 0;
 		if (pp_cfg.collect_cpu && cpu_worth_it(ex->func)) {
 			f->flags |= PP_FR_CPU;
-			f->cpu0 = cpu_ns();
 		}
-	}
-	if (entry && pp_cfg.entry_cpu) {
-		f->ep_cpu0 = (f->flags & PP_FR_CPU) ? f->cpu0 : cpu_ns();
 	}
 	if (timed || entry) {
 		uint64_t t = now_ns();
 		f->start_ns = t;
 		f->ep_ns = t;
+	}
+	/* The CPU clock is read inside the wall clock window, last here and first
+	 * at the end: its own syscall and the bookkeeping around it then fall
+	 * outside both, so CPU time never exceeds the duration. */
+	if (f->flags & PP_FR_CPU) {
+		f->cpu0 = cpu_ns();
+	}
+	if (entry && pp_cfg.entry_cpu) {
+		f->ep_cpu0 = (f->flags & PP_FR_CPU) ? f->cpu0 : cpu_ns();
 	}
 }
 
@@ -415,7 +420,7 @@ static zend_always_inline pp_slot *slot_of(pp_centry *e, const zend_function *f)
 }
 
 /* An entrypoint's own series: always inclusive, always timed. */
-static void record_entry(const pp_frame *f, uint8_t status, uint64_t end)
+static void record_entry(const pp_frame *f, uint8_t status, uint64_t end, uint64_t cpu_end)
 {
 	if (f->eslot == PP_NO_SLOT) {
 		return;
@@ -437,7 +442,8 @@ static void record_entry(const pp_frame *f, uint8_t status, uint64_t end)
 		pp_add(&s->buckets[b], 1);
 	}
 	if (pp_cfg.entry_cpu) {
-		pp_add(&s->cpu_ns, cpu_ns() - f->ep_cpu0);
+		uint64_t cpu = cpu_end - f->ep_cpu0;
+		pp_add(&s->cpu_ns, cpu < ns ? cpu : ns);
 	}
 	if (pp_cfg.collect_memory) {
 		pp_add(&s->mem_peak, f->mem_max - f->mem0);
@@ -478,7 +484,7 @@ static zend_always_inline pp_slot *slot_for(pp_centry *e, const zend_function *f
  */
 static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zval *retval, bool entry_only)
 {
-	uint64_t end = 0;
+	uint64_t end = 0, cpu_end = 0;
 	pp_frame *fr = PPG(frames);
 	uint32_t d = PPG(depth);
 	int32_t i = -1;
@@ -493,8 +499,14 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 			break;
 		}
 	}
-	if (i >= 0 && (fr[i].flags & (PP_FR_TIMED | PP_FR_ENTRY))) {
-		end = now_ns();
+	if (i >= 0) {
+		/* CPU first, then wall: the CPU window stays inside the wall one */
+		if ((fr[i].flags & PP_FR_CPU) || ((fr[i].flags & PP_FR_ENTRY) && pp_cfg.entry_cpu)) {
+			cpu_end = cpu_ns();
+		}
+		if (fr[i].flags & (PP_FR_TIMED | PP_FR_ENTRY)) {
+			end = now_ns();
+		}
 	}
 
 	uint8_t status = outcome();
@@ -510,7 +522,7 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 				f->mem_max = u;
 			}
 		}
-		record_entry(f, status, end);
+		record_entry(f, status, end, cpu_end);
 		pop(fr, (uint32_t) i);
 		return;
 	}
@@ -541,7 +553,10 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 	if (f->flags & PP_FR_TIMED) {
 		dur = end - f->start_ns;
 		if (f->flags & PP_FR_CPU) {
-			cpu = cpu_ns() - f->cpu0;
+			cpu = cpu_end - f->cpu0;
+			if (cpu > dur) {
+				cpu = dur; /* clock granularity */
+			}
 		}
 		if (parent >= 0) {
 			fr[parent].child_ns += dur;
@@ -570,6 +585,9 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 			if (pp_cfg.mode == PP_MODE_SELF) {
 				dur = dur > f->child_ns ? dur - f->child_ns : 0;
 				cpu = cpu > f->child_cpu ? cpu - f->child_cpu : 0;
+				if (cpu > dur) {
+					cpu = dur;
+				}
 			}
 			observe(s, dur);
 			if (f->flags & PP_FR_CPU) {
@@ -587,7 +605,7 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 		}
 	}
 	if (UNEXPECTED(f->flags & PP_FR_ENTRY)) {
-		record_entry(f, status, end);
+		record_entry(f, status, end, cpu_end);
 	}
 	pop(fr, (uint32_t) i);
 }
