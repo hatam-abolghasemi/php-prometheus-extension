@@ -15,6 +15,13 @@ for mode in self inclusive; do
     || fail "coroutines in $mode mode"
 done
 
+echo "== coroutines without swoole.enable_fiber_mock: auto picks the execute hook and warns"
+out=$($PHP -n -d extension=$SW -d extension=$SO -d php_prometheus.flush_interval=0 -d display_startup_errors=1 \
+  -d php_prometheus.listen=127.0.0.1:19964 -d php_prometheus.mode=self swoole-coroutines.php 19964 self 2>&1) \
+  || fail "coroutines without fiber_mock: $out"
+echo "$out" | grep -q "using function_hook = execute" || fail "no warning without fiber_mock: $out"
+echo ok
+
 echo "== coroutine connects"
 $PHP $EXT -d php_prometheus.listen=127.0.0.1:19963 swoole-connect.php 19963 || fail "coroutine connects"
 

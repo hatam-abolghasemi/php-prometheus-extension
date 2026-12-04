@@ -24,6 +24,7 @@
 #include <unistd.h>
 
 #include "ext/standard/info.h"
+#include "php_ini.h"
 
 ZEND_DECLARE_MODULE_GLOBALS(php_prometheus)
 
@@ -176,6 +177,30 @@ static long runtime_version(void)
  */
 static const char *hook_reason = "";
 
+/*
+ * The one place that names a runtime, as the 8.1.0 to 8.1.2 check names an
+ * engine bug: Swoole switches coroutines without telling the Observer API
+ * unless swoole.enable_fiber_mock is on, and the engine then loses observed
+ * calls and can crash at request end (docs/design.md, 3.5). The execute hook
+ * keeps no engine-side chain, so it is safe there. Read from the raw ini,
+ * since Swoole's MINIT may not have run yet.
+ */
+static bool swoole_without_fiber_mock(void)
+{
+	if (!zend_hash_str_exists(&module_registry, "swoole", sizeof("swoole") - 1)) {
+		return false;
+	}
+	zval *v = cfg_get_entry("swoole.enable_fiber_mock", sizeof("swoole.enable_fiber_mock") - 1);
+	if (!v) {
+		return true; /* Swoole's default is Off */
+	}
+	zend_string *s = zval_get_string(v);
+	const char *t = ZSTR_VAL(s);
+	bool on = !strcasecmp(t, "1") || !strcasecmp(t, "on") || !strcasecmp(t, "yes") || !strcasecmp(t, "true");
+	zend_string_release(s);
+	return !on;
+}
+
 static void parse_hook(void)
 {
 	const char *v = ini("php_prometheus.function_hook");
@@ -201,6 +226,12 @@ static void parse_hook(void)
 		} else if (id >= 80100 && id <= 80102) {
 			pp_cfg.hook = PP_HOOK_EXECUTE;
 			hook_reason = "auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430";
+		} else if (swoole_without_fiber_mock()) {
+			pp_cfg.hook = PP_HOOK_EXECUTE;
+			hook_reason = "auto: Swoole without swoole.enable_fiber_mock";
+			php_error_docref(NULL, E_WARNING,
+				"php_prometheus: Swoole is loaded without swoole.enable_fiber_mock = On, which the Observer API "
+				"needs; using function_hook = execute, which turns the JIT off. Set swoole.enable_fiber_mock = On");
 		} else {
 			pp_cfg.hook = PP_HOOK_OBSERVER;
 			hook_reason = "auto";
