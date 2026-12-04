@@ -437,14 +437,19 @@ static void flush_slot(pp_slot *d, pp_slot *s)
 	d->state = 0;
 }
 
-void pp_flush(void)
+/*
+ * A fork's child holds its parent's counts until it drops them: at its first
+ * call when WIPEONFORK tells (pp_begin_impl), else by comparing pids. Request
+ * and thread end always compare (a child may make no call at all); the hot
+ * path only without WIPEONFORK (kernels before 4.14), so it makes no syscall.
+ */
+static void flush_now(bool check_pid)
 {
 	if (!pp_cfg.flush_ns || !PPG(deltas) || !pp_slots) {
 		return;
 	}
-	int pid = (int) getpid();
-	if (UNEXPECTED(PPG(delta_pid) != pid)) {
-		pp_flush_forget(); /* a fork's child: these are its parent's */
+	if (check_pid && UNEXPECTED(PPG(delta_pid) != (int) getpid())) {
+		pp_flush_forget();
 		return;
 	}
 	for (uint32_t k = 0; k < PPG(ndirty); k++) {
@@ -453,6 +458,11 @@ void pp_flush(void)
 	}
 	PPG(ndirty) = 0;
 	PPG(flush_at) = now_ns() + pp_cfg.flush_ns;
+}
+
+void pp_flush(void)
+{
+	flush_now(true);
 }
 
 void pp_flush_forget(void)
@@ -602,7 +612,7 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 			end = now_ns();
 			/* long-running workers (Swoole, RoadRunner, CLI) never end a request */
 			if (UNEXPECTED(pp_cfg.flush_ns && end >= PPG(flush_at))) {
-				pp_flush();
+				flush_now(!pp_fork_flag_wipes);
 			}
 		}
 	}
