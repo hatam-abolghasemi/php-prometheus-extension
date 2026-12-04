@@ -1,6 +1,8 @@
 --TEST--
 Closures, methods, static methods and anonymous classes get bounded names
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19805
 php_prometheus.mode=inclusive
 --FILE--

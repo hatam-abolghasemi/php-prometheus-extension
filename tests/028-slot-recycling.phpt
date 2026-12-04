@@ -1,6 +1,8 @@
 --TEST--
 Idle slots are recycled when the table is over 90% full; category totals never go down
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19828
 php_prometheus.max_functions=64
 php_prometheus.slot_idle_expiry=1

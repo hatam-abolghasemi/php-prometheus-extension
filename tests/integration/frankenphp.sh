@@ -10,9 +10,11 @@ trap '[ -n "$PID" ] && kill $PID 2>/dev/null; rm -rf $DIR' EXIT
 cp "$HERE/app.php" "$HERE/frankenphp-worker.php" "$DIR/"
 fail() { echo "FAIL: $*"; exit 1; }
 value() { curl -sf --max-time 5 "http://127.0.0.1:$PORT/metrics" | awk -v k="$1" 'index($0, k" ") == 1 { print $2; exit }'; }
-printf 'extension=%s\nphp_prometheus.listen=127.0.0.1:%s\nphp_prometheus.mode=inclusive\n' "$SO" "$PORT" > "$DIR/pp.ini"
-
-run() { # mode: classic | worker
+run() { # mode: classic | worker; flush_interval
+  # classic mode adds each thread's held counts at request end; a worker-mode
+  # thread holds them until its next call, so worker mode checks with 0
+  printf 'extension=%s\nphp_prometheus.listen=127.0.0.1:%s\nphp_prometheus.mode=inclusive\nphp_prometheus.flush_interval=%s\n' \
+    "$SO" "$PORT" "$2" > "$DIR/pp.ini"
   local args=(php-server --root "$DIR" --listen "127.0.0.1:$HTTP")
   [ "$1" = worker ] && args+=(--worker "$DIR/frankenphp-worker.php")
   PHP_INI_SCAN_DIR=$DIR "$FP" "${args[@]}" >"$DIR/fp.log" 2>&1 &
@@ -24,15 +26,19 @@ run() { # mode: classic | worker
   for _ in $(seq 9); do curl -sf -o /dev/null "$url" & pids+=($!); done
   wait "${pids[@]}"
   for _ in $(seq 90); do curl -sf -o /dev/null "$url"; done
-  local calls; calls=$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')
+  local calls
+  for _ in $(seq 50); do
+    calls=$(value 'php_function_calls_total{name="handle",category="other",status="ok"}')
+    [ "$calls" = 100 ] && break; sleep 0.1
+  done
   [ "$calls" = 100 ] || fail "$1 mode: handle calls = ${calls:-none}, want 100 ($(tail -3 $DIR/fp.log))"
   local w; w=$(value php_prometheus_workers)
   [ "$w" = 1 ] || fail "$1 mode: workers = ${w:-none}, want 1 (threads share one process); $(tail -3 $DIR/fp.log)"
   kill $PID; wait $PID 2>/dev/null || true; PID=""
   for _ in $(seq 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/metrics" || break; sleep 0.1; done
   curl -sf -o /dev/null "http://127.0.0.1:$PORT/metrics" && fail "$1 mode: listener still serving after FrankenPHP stopped"
-  echo "ok $1 mode"
+  echo "ok $1 mode (flush_interval=$2)"
 }
-run classic
-run worker
+run classic 1000
+run worker 0
 echo PASS

@@ -1,6 +1,8 @@
 --TEST--
 Built-in and user categories
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19813
 php_prometheus.mode=leaf
 php_prometheus.app_categories=db,cache,http,net,fs,proc,sleep,json

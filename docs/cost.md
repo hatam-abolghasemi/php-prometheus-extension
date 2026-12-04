@@ -107,10 +107,10 @@ In order of effect:
    `last_duration`.
 5. **`enable = 0`** where you don't want it (one-shot CLI commands): zero
    cost.
-6. **`flush_interval = 1000`** with several busy workers on several cores:
-   counts are added privately and flushed at request end, so workers stop
-   fighting over the same counters (two workers on one function: 140 ns per
-   call instead of 402).
+6. **Keep `flush_interval` on** (1000, the default since 1.0.0): counts are
+   added privately and flushed at request end, so workers on several cores
+   don't fight over the same counters (two workers on one function: 140 ns
+   per call instead of 402).
 
 ## Trade-offs, chosen on purpose
 

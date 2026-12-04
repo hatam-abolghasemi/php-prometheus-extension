@@ -1,6 +1,8 @@
 --TEST--
 app_categories and app_constructors can be changed; name="other" is one series per category
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19830
 php_prometheus.mode=inclusive
 php_prometheus.app_categories=regex,json

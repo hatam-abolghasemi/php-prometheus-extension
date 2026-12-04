@@ -1,6 +1,8 @@
 --TEST--
 functions=app: a function named by include is tracked even inside exclude_paths
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19827
 php_prometheus.include=acme\helper,mine
 --FILE--

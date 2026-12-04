@@ -1,6 +1,8 @@
 --TEST--
 Without entrypoint_callers there are no php_entrypoint_* series; an unknown label category warns once
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19840
 php_prometheus.entrypoint_label_categories=db,nonsense
 php_prometheus.entrypoint_passthrough="*::callAction"

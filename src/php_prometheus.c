@@ -71,7 +71,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", "",  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_entrypoints",        "256",    PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.cpu_min_duration",       "0.001",  PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.flush_interval",         "0", PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.flush_interval",         "1000", PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connections",            "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_targets",            "256",    PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connection_targets",     "",       PHP_INI_SYSTEM, NULL)
@@ -288,11 +288,11 @@ static void parse_buckets(void)
 /* 0, or 10 to 60000 ms */
 static void parse_flush_interval(void)
 {
-	uint32_t ms = ini_uint("php_prometheus.flush_interval", 0, 60000, 0);
+	uint32_t ms = ini_uint("php_prometheus.flush_interval", 0, 60000, 1000);
 	if (ms > 0 && ms < 10) {
 		bad("php_prometheus.flush_interval", ini("php_prometheus.flush_interval"),
-			"0, or milliseconds from 10 to 60000", "0");
-		ms = 0;
+			"0, or milliseconds from 10 to 60000", "1000");
+		ms = 1000;
 	}
 	pp_cfg.flush_ns = (uint64_t) ms * 1000000u;
 }

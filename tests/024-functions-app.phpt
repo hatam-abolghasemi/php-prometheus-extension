@@ -1,6 +1,8 @@
 --TEST--
 functions=app (default): the app's own functions and categorized built-ins, not libraries or other built-ins
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19824
 --FILE--
 <?php

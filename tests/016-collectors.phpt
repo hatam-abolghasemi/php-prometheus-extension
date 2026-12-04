@@ -1,6 +1,8 @@
 --TEST--
 CPU, memory (peak and retained) and size collectors
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19816
 php_prometheus.mode=inclusive
 php_prometheus.functions=all

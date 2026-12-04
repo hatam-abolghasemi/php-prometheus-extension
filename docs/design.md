@@ -672,7 +672,7 @@ end:   clock_gettime -> find entry -> parent.child_ns += d -> cache lookup (slot
   (`bench/contention.sh`, 0.5.0, a 2-CPU VM): one worker 129 ns per call, two
   workers 402 ns each. The mitigations: default excludes for tiny functions,
   `sample_rate`, `include` lists, and `flush_interval` below.
-- **`flush_interval` (0.5.0): per-worker accumulation.** Each thread keeps a
+- **`flush_interval` (0.5.0, on by default since 1.0.0): per-worker accumulation.** Each thread keeps a
   private copy of the slot table (`deltas`, calloc'd, so only touched pages
   cost memory) and a list of the slots it touched. The hot path adds to the
   copy with plain adds, and holds the last-value gauge there too (a store per

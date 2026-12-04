@@ -2,7 +2,7 @@
 # php-fpm integration test: requests through several workers add into one view,
 # the listener survives daemonizing, follows a reload and exits with fpm.
 # usage: fpm.sh <php-fpm binary> <php_prometheus.so> [port]   (CLIENT_PHP: php CLI for the FastCGI client;
-#        PP_INI: extra -d flags for the workers, e.g. "-d php_prometheus.flush_interval=1000")
+#        PP_INI: extra -d flags for the workers, e.g. "-d php_prometheus.flush_interval=0")
 set -euo pipefail
 FPM=$1; SO=$(realpath "$2"); PORT=${3:-19900}
 cd "$(dirname "$0")"; HERE=$PWD

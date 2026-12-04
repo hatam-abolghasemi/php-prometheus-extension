@@ -1,6 +1,8 @@
 --TEST--
 CPU time never exceeds the duration, for functions and entrypoints, however short the call
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19851
 php_prometheus.mode=self
 php_prometheus.collect_cpu=1

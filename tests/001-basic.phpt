@@ -1,6 +1,8 @@
 --TEST--
 Every call of a function is counted, with its duration
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19801
 php_prometheus.mode=inclusive
 php_prometheus.duration_histogram=1

@@ -1,6 +1,8 @@
 --TEST--
 Sampling times 1 in N calls but counts every call
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19812
 php_prometheus.mode=inclusive
 php_prometheus.sample_rate=4

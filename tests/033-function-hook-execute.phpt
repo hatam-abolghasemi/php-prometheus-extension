@@ -1,6 +1,8 @@
 --TEST--
 function_hook=execute: calls, exceptions and generator resumes with output sizes on
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19833
 php_prometheus.mode=inclusive
 php_prometheus.function_hook=execute

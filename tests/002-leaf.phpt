@@ -1,6 +1,8 @@
 --TEST--
 Leaf mode records only calls that called no observed function
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19802
 php_prometheus.mode=leaf
 --FILE--

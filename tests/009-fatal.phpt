@@ -1,6 +1,8 @@
 --TEST--
 A fatal error inside a function is recorded as abort for every open frame
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19809
 php_prometheus.mode=inclusive
 memory_limit=16M

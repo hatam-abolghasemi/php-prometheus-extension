@@ -1,6 +1,8 @@
 --TEST--
 Self mode subtracts observed children; inclusive mode keeps them
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19803
 php_prometheus.mode=self
 --FILE--

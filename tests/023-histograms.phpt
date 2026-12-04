@@ -1,6 +1,8 @@
 --TEST--
 Opt-in histograms for functions and categories; last_duration=0 drops the gauge
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19823
 php_prometheus.mode=leaf
 php_prometheus.duration_histogram=1

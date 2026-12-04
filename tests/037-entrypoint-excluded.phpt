@@ -1,6 +1,8 @@
 --TEST--
 Entrypoints: a controller outside the app's code is an entrypoint without a function series, and no one's parent
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19837
 php_prometheus.mode=leaf
 php_prometheus.functions=app

@@ -3,6 +3,8 @@ functions=app: only app_categories' built-ins, no constructors of the app's own,
 --SKIPIF--
 <?php if (!extension_loaded('pdo_sqlite')) die('skip pdo_sqlite not available'); ?>
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19829
 php_prometheus.mode=inclusive
 --FILE--

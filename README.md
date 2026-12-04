@@ -182,7 +182,7 @@ empty there is no listener and no line.
 | `php_prometheus.user` | `nobody` | user the listener switches to when PHP starts as root |
 | `php_prometheus.collect_cpu` | `0` | thread CPU time per call (two syscalls per measured call), for functions averaging `cpu_min_duration` |
 | `php_prometheus.cpu_min_duration` | `0.001` | with `collect_cpu`, the CPU clock is read only for functions whose average timed duration is at least this many seconds; `0`: every timed call |
-| `php_prometheus.flush_interval` | `0` (off) | milliseconds (10 to 60000): each worker adds up its counts privately and adds them to the shared counters at each request end and at most this long apart, instead of an atomic add per counter per call ([below](#many-workers-flush_interval)) |
+| `php_prometheus.flush_interval` | `1000` | milliseconds (10 to 60000), or `0`: each worker adds up its counts privately and adds them to the shared counters at each request end and at most this long apart, instead of an atomic add per counter per call; `0`: an atomic add per call, every count visible at once ([below](#many-workers-flush_interval)) |
 | `php_prometheus.collect_memory` | `1` | memory peak and retained per call |
 | `php_prometheus.collect_sizes` | `1` | argument and return value sizes per call |
 | `php_prometheus.categories` | empty | extra categories: `queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\*`; a match is observed even outside the app's code |
@@ -459,11 +459,7 @@ call: on a 2-CPU VM, two workers calling one small function paid about 400 ns
 per call instead of 130, and a php-fpm request making 5,000 such calls took
 4 times as long ([bench](bench/README.md#contention-between-workers)).
 
-```ini
-php_prometheus.flush_interval = 1000
-```
-
-With it, each worker (each thread under ZTS) adds to a private copy with plain
+So by default (`flush_interval = 1000`, since 1.0.0) each worker (each thread under ZTS) adds to a private copy with plain
 adds and adds that to the shared counters at each request end, and at most
 `flush_interval` ms apart in workers whose requests never end (Swoole,
 RoadRunner, FrankenPHP's worker mode, a long CLI script). The cost:
@@ -477,6 +473,14 @@ RoadRunner, FrankenPHP's worker mode, a long CLI script). The cost:
   call.
 - `cpu_min_duration` decides from the shared averages, so it learns one
   flush later.
+
+Where every count must show at once (a long CLI script that scrapes itself, a
+test), or for a long-running runtime with little traffic:
+
+```ini
+php_prometheus.flush_interval = 0
+```
+
 - Memory: a private copy of the slot table per worker, of which only the
   slots it counts in are touched (512 bytes each).
 
@@ -718,8 +722,9 @@ depend on how the application runs.
   function around it is not.
 - With `sample_rate` above 1, the average is `duration_seconds_total` divided
   by `calls_total / sample_rate`.
-- With `flush_interval` on, a long-running worker's counts reach a scrape up
-  to one interval late, and an idle one's last counts wait for its next call.
+- A long-running worker's counts reach a scrape up to one second late, and
+  an idle one's last counts wait for its next call (`flush_interval`, `0`
+  turns that off).
 
 ## Development
 

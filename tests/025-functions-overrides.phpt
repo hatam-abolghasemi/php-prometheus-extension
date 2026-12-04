@@ -1,6 +1,8 @@
 --TEST--
 functions=app: a user category brings a library function back; exclude_paths can be changed
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19825
 php_prometheus.categories=acme:acme\client::*
 php_prometheus.exclude_paths=*/fixtures/vendor/acme/other.php

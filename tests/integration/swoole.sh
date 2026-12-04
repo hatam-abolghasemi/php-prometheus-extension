@@ -4,7 +4,9 @@
 set -euo pipefail
 SW=$(realpath "$1"); SO=$(realpath "$2"); PHP=${3:-php}
 cd "$(dirname "$0")"
-EXT="-n -d extension=$SW -d swoole.enable_fiber_mock=1 -d extension=$SO"
+# flush_interval=0: these check exact counts right after the work, and a
+# long-running worker holds its counts until its next call with it on
+EXT="-n -d extension=$SW -d swoole.enable_fiber_mock=1 -d extension=$SO -d php_prometheus.flush_interval=0"
 fail() { echo "FAIL: $*"; exit 1; }
 
 for mode in self inclusive; do

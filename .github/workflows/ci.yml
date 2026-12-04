@@ -83,7 +83,7 @@ jobs:
             /src/.github/scripts/build.sh --no-test   # repairs the package sources of retired Debian releases first
             apt-get install -y -qq procps >/dev/null
             /src/tests/integration/fpm.sh /usr/local/sbin/php-fpm /src/modules/php_prometheus.so
-            PP_INI="-d php_prometheus.flush_interval=1000" /src/tests/integration/fpm.sh /usr/local/sbin/php-fpm /src/modules/php_prometheus.so 19910'
+            PP_INI="-d php_prometheus.flush_interval=0" /src/tests/integration/fpm.sh /usr/local/sbin/php-fpm /src/modules/php_prometheus.so 19910'
 
   swoole:
     name: Swoole

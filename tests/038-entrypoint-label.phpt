@@ -1,6 +1,8 @@
 --TEST--
 entrypoint_label_categories: functions of those categories get an entrypoint label, "" outside any entrypoint
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19838
 php_prometheus.entrypoint_callers="Kernel::handleRaw"
 ; a category of the test's own: pp.inc's helpers sleep while waiting for the listener

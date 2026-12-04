@@ -1,6 +1,8 @@
 --TEST--
 Invalid settings warn at startup and fall back to defaults
 --INI--
+; counts as each call ends, so a scrape mid-request sees them
+php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19818
 php_prometheus.mode=fastest
 php_prometheus.functions=some
