@@ -56,18 +56,20 @@ plus a few ns for each call that isn't observed.
 | Request | Added time | Kind |
 |---|---:|---|
 | 200 observed calls, defaults | ~0.02–0.03 ms | estimate |
-| the same with `collect_cpu = 1` | ~0.1 ms or more | estimate |
+| the same with `collect_cpu = 1` | about the same: fast functions skip the CPU clock (`cpu_min_duration`); each function averaging 1 ms or more adds ~0.35 µs per call | measured per call (`bench/run.sh`) |
 | a loop calling one small app function 100,000 times, defaults | ~10 ms | estimate |
-| the same with `collect_cpu = 1` | ~45 ms or more | estimate |
+| the same with `collect_cpu = 1` | ~10 ms (~45 ms with `cpu_min_duration = 0`) | measured per call |
 | `bench/app.sh` iteration (one app function, eight built-ins, a regex, a library call) | +130 ns on 556 ns | measured |
 | an entrypoint (`entrypoint_callers`), `entrypoint_cpu = 0` | ~0.1 µs | measured (`bench/entrypoints.sh`) |
 | an entrypoint's CPU time (`entrypoint_cpu = 1`, the default) | ~0.4 µs more: two syscalls per request, not per call | measured |
+| a connect (`connections`, on) | ~1 µs, against ~12 µs for a local TCP connect and far more for a remote one | measured (`bench/connections.sh`) |
+| a curl transfer (`connections`, on) | three `curl_getinfo()`/`curl_errno()` calls | not measured; next to network time |
 
 Against a request of 50 to 200 ms, the defaults are noise. What makes the
-extension expensive is a hot loop over a small function of your own, and
-`collect_cpu` multiplied by it.
+extension expensive is a hot loop over a small function of your own; since
+0.4.0, `collect_cpu` no longer multiplies it.
 
-Memory: about 300 KiB of RSS per process, plus the 552 KiB shared block,
+Memory: about 300 KiB of RSS per process, plus the 692 KiB shared block,
 shared by every worker (measured).
 
 ## PHP 7 and PHP 8

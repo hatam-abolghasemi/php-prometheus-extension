@@ -41,11 +41,15 @@ php_category_duration_seconds_total{category="db"} 1204.5
 - **Per category**: `db`, `cache`, `http`, `fs` and more, from PHP's own
   extension APIs, on every function series too; add your own without
   recompiling.
+- **Connections**: which databases, caches, brokers and HTTP hosts the app
+  connects to, how often and how long the connect takes, read from the
+  connect call itself (`host:port`, never credentials); for curl, new versus
+  reused connections and the time of DNS, TCP, TLS and the server's answer.
 - **Runtime**: errors by level, garbage collection, autoloading.
 - **Small**: about 100 ns added per observed call, and far fewer calls are
   observed than before: on a request-shaped workload the added time is about
   a seventh of 0.0.4's (see [bench/](bench/README.md)); no allocation, lock or
-  syscall on the hot path; 552 KiB of shared memory at default settings.
+  syscall on the hot path; 692 KiB of shared memory at default settings.
 - **Never in the way**: metrics are served by a separate process that reads
   shared memory, so a scrape can't slow a request, and PHP never waits for it.
 - **Runs for months**: in a long-lived process group, the slot of a function
@@ -151,7 +155,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default:
 
 ```
-php_prometheus 0.3.0: PHP 8.1.2, function_hook=execute (auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430), listen=127.0.0.1:9970 (default), functions=app (default), mode=self (default), exclude_paths="*/vendor/*" (default), max_functions=1024 (default), max_stack=512 (default), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw"
+php_prometheus 0.4.0: PHP 8.1.2, function_hook=execute (auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430), listen=127.0.0.1:9970 (default), functions=app (default), mode=self (default), exclude_paths="*/vendor/*" (default), max_functions=1024 (default), max_stack=512 (default), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw"
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -176,7 +180,8 @@ empty there is no listener and no line.
 | `php_prometheus.buckets` | `0.00005,...,1` | 1 to 15 increasing histogram bounds, in seconds |
 | `php_prometheus.auth_token_file` | empty | file holding a bearer token required on `/metrics` |
 | `php_prometheus.user` | `nobody` | user the listener switches to when PHP starts as root |
-| `php_prometheus.collect_cpu` | `0` | thread CPU time per call (a syscall twice per sampled call) |
+| `php_prometheus.collect_cpu` | `0` | thread CPU time per call (two syscalls per measured call), for functions averaging `cpu_min_duration` |
+| `php_prometheus.cpu_min_duration` | `0.001` | with `collect_cpu`, the CPU clock is read only for functions whose average timed duration is at least this many seconds; `0`: every timed call |
 | `php_prometheus.collect_memory` | `1` | memory peak and retained per call |
 | `php_prometheus.collect_sizes` | `1` | argument and return value sizes per call |
 | `php_prometheus.categories` | empty | extra categories: `queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\*`; a match is observed even outside the app's code |
@@ -192,6 +197,10 @@ empty there is no listener and no line.
 | `php_prometheus.entrypoint_histogram` | `0` | `php_entrypoint_duration_seconds_histogram` |
 | `php_prometheus.entrypoint_label_categories` | empty | categories whose functions get an `entrypoint` label, e.g. `db,cache,http`: which endpoint calls the database |
 | `php_prometheus.max_entrypoints` | `256` | entrypoints with their own series (16 to 4096), apart from `max_functions` |
+| `php_prometheus.connections` | `1` | [connect calls and curl transfers](#connections), by target |
+| `php_prometheus.connection_targets` | empty (all) | comma-separated globs on `target`; other targets count as `target="other"` |
+| `php_prometheus.max_targets` | `256` | target slots (16 to 4096), apart from `max_functions`; beyond it, `target="other"` |
+| `php_prometheus.connection_histogram` | `0` | `php_connection_connect_seconds_histogram` |
 
 Globs use `*` and `?`, case-insensitive. `include`, `exclude` and
 `categories` match the metric's `name`: `json_decode`, `App\Repo::find`,
@@ -297,6 +306,55 @@ calls the event dispatcher, and none of those is an entrypoint.
 Cost: about 8 ns per observed call for the check with `entrypoint_callers`
 set, and per request about 0.1 µs per entrypoint plus 0.4 µs for its CPU time
 (`bench/`, [cost](docs/cost.md)).
+
+### Connections
+
+Which external targets the app connects to, how often, and how long the
+connect takes. On by default (`connections = 0` turns it off). The target is
+read from the connect call's own arguments, so it is the name the app asked
+for (a DSN host, a Redis host, a URL host) before any DNS resolution:
+`host:port`, `unix:<path>`, or `localhost` for a MySQL or PostgreSQL client's
+default socket. Never user, password, database, path or query.
+
+| `type` | Connect calls |
+|---|---|
+| `pdo` | `PDO::__construct`, `PDO::connect` (MySQL, PostgreSQL, SQL Server, dblib; other drivers as `<driver>:`; SQLite is a file, not counted) |
+| `mysqli` | `mysqli::__construct`, `mysqli::connect`, `mysqli::real_connect`, `mysqli_connect`, `mysqli_real_connect` |
+| `pgsql` | `pg_connect`, `pg_pconnect` |
+| `redis` | `Redis::connect`, `open`, `pconnect`, `popen`; `RedisCluster::__construct` (its first seed) |
+| `amqp` | `AMQPConnection::connect`, `reconnect`, `pconnect`, `preconnect` |
+| `socket` | `stream_socket_client`, `fsockopen`, `pfsockopen`, `socket_connect`: Predis, php-amqplib and other pure-PHP clients |
+| `swoole` | `Swoole\Coroutine\Client::connect`, `Swoole\Coroutine\Redis::connect`, `Swoole\Coroutine\MySQL::connect` |
+| `http` | each curl transfer: `curl_exec`, and each handle `curl_multi_info_read` returns |
+
+- **Connects**: `php_connections_opened_total` by `type`, `target`,
+  `persistent` and `status` (`error`: the call returned false or threw, or a
+  timeout ended it), and the connect time. Under php-fpm without persistent
+  connections every request reconnects, so this is the connect rate the
+  database sees; with persistent connections, Octane or Swoole it should stay
+  near 0, and a spike is a reconnect storm. A persistent connect call
+  (`pconnect`, `PDO::ATTR_PERSISTENT`) that reuses the process's connection
+  counts too, with a connect time near 0.
+- **HTTP**: after each transfer, libcurl's own numbers. `php_http_requests_total`
+  by `connection`: `new` or `reused` (all `new` means keep-alive isn't
+  working), and `php_http_phase_seconds_total` by `phase`: `dns`, `connect`
+  and `tls` on new connections, `ttfb` (request sent to first response byte)
+  on all. The target is `scheme://host:port` of the effective URL. A transfer
+  that fails to resolve, connect or finish its TLS handshake counts as
+  `php_connections_opened_total{type="http",status="error"}`.
+- Connect calls are hooked whether or not they are observed as functions:
+  `functions = app` or `exclude` don't hide them.
+- `max_targets` bounds the series: curl to user-controlled hosts (webhooks)
+  can't grow them without limit. Over it, or outside `connection_targets`,
+  counts go to `target="other"`; `php_prometheus_targets_overflow_total`
+  counts the first case.
+- Not seen: `file_get_contents('http://…')` and other stream wrappers, gRPC
+  (its C core keeps its own connections), and libraries that connect inside
+  their own C code without a PHP call.
+
+Cost: nothing on ordinary calls. About 1 µs per connect, against 12 µs for a
+local TCP connect, and one `curl_getinfo()` per transfer (`bench/`,
+[cost](docs/cost.md)).
 
 ### Modes
 
@@ -405,6 +463,13 @@ port, and Prometheus scrapes the range.
 | `php_entrypoint_duration_seconds_histogram` | histogram | `entrypoint` | `entrypoint_histogram` |
 | `php_entrypoint_cpu_seconds_total` | counter | `entrypoint` | `entrypoint_callers` (`entrypoint_cpu`) |
 | `php_entrypoint_memory_peak_bytes_total` | counter | `entrypoint` | `entrypoint_callers` (`collect_memory`) |
+| `php_function_cpu_calls_total` | counter | `name`, `category` | `collect_cpu` |
+| `php_connections_opened_total` | counter | `type`, `target`, `persistent`, `status` | on (`connections`) |
+| `php_connection_connect_seconds_total` | counter | `type`, `target`, `persistent` | on (`connections`) |
+| `php_connection_connect_seconds` | gauge, last value | `type`, `target`, `persistent` | `last_duration`; expires after `gauge_expiry` |
+| `php_connection_connect_seconds_histogram` | histogram | `type`, `target`, `persistent` | `connection_histogram` |
+| `php_http_requests_total` | counter | `target`, `connection` | on (`connections`) |
+| `php_http_phase_seconds_total` | counter | `target`, `phase` | on (`connections`) |
 | `php_category_calls_total` | counter | `category` | on |
 | `php_category_duration_seconds_total` | counter | `category` | on |
 | `php_category_duration_seconds_histogram` | histogram | `category` | `category_histogram` |
@@ -435,6 +500,9 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   the more calls are observed. Retained is usage at the end minus at
   the start. Both count PHP-managed memory only. Divide by calls for averages.
 - Sizes are shallow: string length, array element count, other types 0.
+- CPU time is measured only for functions averaging `cpu_min_duration`:
+  `php_function_cpu_seconds_total` covers the calls counted in
+  `php_function_cpu_calls_total`. Divide by that, not by all calls.
 - `php_errors_total` counts errors raised, before `error_reporting`, `@` and
   error handlers apply.
 
@@ -478,11 +546,12 @@ p95 per function (needs `duration_histogram`):
 histogram_quantile(0.95, sum by (name, le) (rate(php_function_duration_seconds_histogram_bucket[5m])))
 ```
 
-Waiting vs working (needs `collect_cpu`):
+Share of time spent working, not waiting (needs `collect_cpu`; functions
+averaging `cpu_min_duration` have every timed call measured):
 
 ```promql
-sum by (name) (rate(php_function_duration_seconds_total[5m]))
-  - sum by (name) (rate(php_function_cpu_seconds_total[5m]))
+sum by (name) (rate(php_function_cpu_seconds_total[5m]))
+  / sum by (name) (rate(php_function_duration_seconds_total[5m]))
 ```
 
 Error rate per function:
@@ -516,6 +585,22 @@ Which endpoint spends the most time in the database (needs
 topk(10, sum by (entrypoint) (rate(php_function_duration_seconds_total{category="db"}[5m])))
 ```
 
+Connect rate and average connect time per target:
+
+```promql
+sum by (type, target) (rate(php_connections_opened_total[5m]))
+
+sum by (type, target) (rate(php_connection_connect_seconds_total[5m]))
+  / sum by (type, target) (rate(php_connections_opened_total[5m]))
+```
+
+Share of curl transfers that opened a new connection (1: no keep-alive):
+
+```promql
+sum by (target) (rate(php_http_requests_total{connection="new"}[5m]))
+  / sum by (target) (rate(php_http_requests_total[5m]))
+```
+
 Average memory a call needs while working (needs `collect_memory`):
 
 ```promql
@@ -526,11 +611,12 @@ sum by (name) (rate(php_function_memory_peak_bytes_total[5m]))
 ## Grafana dashboard
 
 [`grafana/php-dashboard.json`](grafana/php-dashboard.json) is a Grafana 13
-dashboard (schema v2) with six tabs: Overview, Functions, Entrypoints,
-Categories, Resources and Runtime. Import it under Dashboards → New → Import.
+dashboard (schema v2) with seven tabs: Overview, Functions, Entrypoints,
+Connections, Categories, Resources and Runtime. Import it under Dashboards → New → Import.
 
 It filters by `k8s_source_cluster`, `namespace` and `pod`, the labels a
-Kubernetes scrape usually adds, and by category and function; Top N sets how
+Kubernetes scrape usually adds, and by category, function, entrypoint and
+connection target; Top N sets how
 many functions the top-N panels show. Where your scrapes carry no cluster label, the
 Cluster filter stays empty and every panel still works. Panels for settings
 that are off (`duration_histogram`, `category_histogram`, `collect_cpu`, and

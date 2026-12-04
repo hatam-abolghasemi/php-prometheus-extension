@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 0.3.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 0.4.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -460,6 +460,65 @@ another entrypoint.
 per request, about 0.1 µs per entrypoint, plus 0.4 µs for its CPU time. With
 `entrypoint_callers` empty, one branch per call.
 
+### 3.9 Connections
+
+Which targets the application connects to, read where only the extension can
+see it: the connect call's arguments, before DNS. `ss` and eBPF see IPs, and
+the database sees "a client".
+
+**Hooks.** A fixed list of connect functions from PHP's extension APIs (PDO,
+mysqli, pgsql, phpredis, amqp, sockets and streams, Swoole's coroutine
+clients) and two curl calls, `curl_exec` and `curl_multi_info_read`. These are
+extension APIs, never framework code: the one rule holds. The name cache
+(3.3) tags them with what to read (`pp_centry.conn`), computed with their
+name, so other functions pay nothing. With the Observer API they get handlers
+of their own, which also run the function handlers when the function is
+observed; the `execute` backend checks the tag in `zend_execute_internal`.
+Excluded or not, connect calls are hooked.
+
+**Timing.** A connect call is timed from begin to end, every call (connects
+are rare and slow next to a clock read). Open connect calls sit on a small
+per-thread stack matched by frame pointer, like the shadow stack (3.2), so
+interleaved coroutine connects keep their own times. A bailout during a
+connect (a timeout) ends it as a failed connect: the observer ends open calls
+itself, and the `execute` backend does it from `pp_abort_all`.
+
+**Targets.** At the end of the call, while its arguments are still in the
+frame, host and port are read and nothing else: the DSN's `host=`, `port=`
+and `unix_socket=`, libpq's `host`/`hostaddr`/`port` or URI authority (user
+info skipped), the host argument, `tcp://host:port`. This is a new, narrow
+exception to "the extension does not inspect arguments" (10), for connect
+calls only. A failed connect is `false` returned, an exception, or a bailout;
+`mysqli::__construct` returns nothing and asks `mysqli_connect_errno()`.
+
+**curl.** At the end of a transfer, the extension calls `curl_getinfo()`
+(once for the array, once for `CURLINFO_NUM_CONNECTS`) and `curl_errno()`.
+Its own calls run with a per-thread `quiet` flag that every handler checks
+first, so they are not observed and can't recurse. `NUM_CONNECTS > 0` is a
+new connection, otherwise reused; the cumulative times give the phases.
+Errors 6, 7, 35, 60, and 28 before connecting, are failed connects, not
+requests.
+
+**Storage.** Targets have their own region of `max_targets` slots after the
+entrypoint slots, `kind = CONN` (one per type, target and persistence, named
+`type<0x1f>target<0x1f>0|1`) or `kind = HTTP` (one per curl target, its
+request counters). A connect slot uses `calls[0]`/`calls[1]` for ok and
+error and the duration fields for the connect time; an HTTP slot uses
+`calls[0]`/`calls[1]` for new and reused and four 8-byte fields for the
+phase sums. Hidden `target="other"` slots, one per type and persistence and
+one for HTTP, take overflow and targets outside `connection_targets`. The
+slot is found with the same lock-free claim (4.1) at every event: no cache,
+since events are rare. Target slots are not recycled: `max_targets` and the
+allowlist bound them.
+
+**Not covered.** Stream wrappers (`file_get_contents('http://…')`) connect
+inside C without a PHP call, and so does gRPC's core. Open connections and
+their age (closing happens in `free_obj` handlers, not calls) are the next
+phase.
+
+**Cost** (`bench/connections.sh`, PHP 8.3, 2 CPUs): about 1 µs per connect
+against 12 µs for a local TCP connect; nothing on any other call.
+
 ## 4. Shared memory layout
 
 One `MAP_SHARED|MAP_ANONYMOUS` mapping created at MINIT. Sizes at default
@@ -471,9 +530,11 @@ settings (`max_functions = 1024`):
 | hidden "other" slots | one per category (32): calls of functions without their own series | 16 KiB |
 | hidden "retired" slots | one per category (32): what recycled slots had counted (4.3) | 16 KiB |
 | hidden entrypoint slots | `entrypoint="other"`, and what recycled entrypoint slots had counted (3.8) | 1 KiB |
+| hidden target slots | `target="other"` per connection type and persistence, and for HTTP requests (3.9) | 9.5 KiB |
 | named slots | `max_functions` × 512 B | 512 KiB |
 | entrypoint slots | `max_entrypoints` × 512 B, only with `entrypoint_callers` set (3.8) | 128 KiB when on |
-| **total** | | **552 KiB** (565,248 bytes, measured; 528 KiB before 0.0.5) |
+| target slots | `max_targets` × 512 B, with `connections` on (the default) (3.9) | 128 KiB |
+| **total** | | **692 KiB** (708,608 bytes, measured; 552 KiB in 0.3.0) |
 
 At `max_functions = 4096` the total is ~2.05 MiB, and at the maximum 16384 it is ~8 MiB.
 
@@ -494,7 +555,7 @@ Slot, 512 bytes = 8 cache lines, laid out so one call touches the fewest lines:
 ```
 line 0  hot   calls[ok, exception, abort], sum_ns, last_ns, cpu_ns, mem_peak, mem_retained
 line 1-2 hot  buckets[16]  (up to 15 finite bounds + +Inf; written only with a histogram on)
-line 3  opt   input_bytes, output_bytes, timed (calls measured), v2: inflight, max_ns, self_ns, slow_calls, pad
+line 3  opt   input_bytes, output_bytes, timed (calls measured), cpu_calls (CPU measured), v2: inflight, max_ns, self_ns, pad
 line 4  cold  hash, state, name_len, category, kind, gen, claimer_pid, v2: exemplar trace id + value
 line 5-7 cold name[192]
 ```
@@ -622,7 +683,7 @@ Optional collectors, all off by default and taken only on sampled calls
 
 | Collector | What it records per call | Why it costs what it does |
 |---|---|---|
-| `collect_cpu` | thread CPU time during the call | `CLOCK_THREAD_CPUTIME_ID` is **not** in the vDSO: a real syscall, twice per call |
+| `collect_cpu` | thread CPU time during the call, for functions whose average timed duration so far is at least `cpu_min_duration` (default 1 ms; plain loads of the function's slot decide), counted in `cpu_calls` | `CLOCK_THREAD_CPUTIME_ID` is **not** in the vDSO: a real syscall, twice per call, about 350 ns: under 0.05% of a 1 ms function, most of a 2 µs one |
 | `collect_memory` | **peak**: highest PHP heap usage seen at function boundaries during the call, minus usage at its start; **retained**: usage at the end minus at the start, 0 when negative | reads the Zend heap's size field (`zend_memory_usage(0)`), no syscall, at the begin and end of every observed call while it is on |
 | `collect_sizes` | first 16 arguments' and the return value's shallow size | reads arg count, then type plus `ZSTR_LEN` or `zend_hash_num_elements`; never calls `__toString` or touches object internals |
 
@@ -884,7 +945,8 @@ Since 0.0.5 a category also decides whether a built-in is observed at all by
 default (section 3.3): a built-in worth seeing should have one.
 
 `file_get_contents` on a URL counts as `fs`. The extension does not inspect
-arguments to tell the two apart. Documented.
+arguments to tell the two apart (connect calls are the one exception, 3.9,
+and they read host and port only). Documented.
 
 Users extend the map without recompiling:
 
@@ -922,6 +984,7 @@ the setting and uses the default.
 | `php_prometheus.auth_token_file` | empty (no auth) | path readable at startup |
 | `php_prometheus.user` | `nobody` | user the listener switches to if started as root |
 | `php_prometheus.collect_cpu` | `0` | bool |
+| `php_prometheus.cpu_min_duration` | `0.001` | seconds; with `collect_cpu`, the CPU clock is read only for functions averaging this long (5); `0`: every timed call |
 | `php_prometheus.collect_memory` | `1` | bool |
 | `php_prometheus.collect_sizes` | `1` | bool |
 | `php_prometheus.categories` | empty | see section 10 |
@@ -938,6 +1001,10 @@ the setting and uses the default.
 | `php_prometheus.entrypoint_histogram` | `0` | bool |
 | `php_prometheus.entrypoint_label_categories` | empty | categories whose functions get an `entrypoint` label |
 | `php_prometheus.max_entrypoints` | `256` | 16 to 4096; its own region, only with `entrypoint_callers` set |
+| `php_prometheus.connections` | `1` | bool: connect calls and curl transfers (3.9) |
+| `php_prometheus.connection_targets` | empty (all) | comma-separated globs on `target` |
+| `php_prometheus.max_targets` | `256` | 16 to 4096; its own region, only with `connections` on |
+| `php_prometheus.connection_histogram` | `0` | bool |
 
 Port 9970 is not yet registered on Prometheus's default-port-allocations
 wiki page; registering it is a follow-up after 0.0.1.
@@ -957,7 +1024,8 @@ one category, so it adds no series; `name="other"` is one series per category):
   already a v2 metric (`max_duration`).
 - `php_function_duration_seconds_histogram{name}` (`duration_histogram`, off):
   for percentiles.
-- `php_function_cpu_seconds_total` (off by default),
+- `php_function_cpu_seconds_total` and `php_function_cpu_calls_total` (off by
+  default; the calls whose CPU was read, `cpu_min_duration`),
   `php_function_memory_peak_bytes_total` and
   `php_function_memory_retained_bytes_total` (section 5),
   `php_function_input_bytes_total`, `php_function_output_bytes_total` (on by
@@ -983,6 +1051,15 @@ call timed): `php_entrypoint_calls_total{entrypoint,status}`,
 `entrypoint_label_categories`, function series of those categories carry an
 `entrypoint` label too (`""` outside any entrypoint).
 
+Connections (with `connections`, on, 3.9):
+`php_connections_opened_total{type,target,persistent,status}`, `status` =
+`ok|error`; `php_connection_connect_seconds_total{type,target,persistent}`,
+the last-value gauge `php_connection_connect_seconds` and
+`php_connection_connect_seconds_histogram` (`connection_histogram`, off);
+`php_http_requests_total{target,connection}`, `connection` = `new|reused`;
+`php_http_phase_seconds_total{target,phase}`, `phase` =
+`dns|connect|tls|ttfb`. `target="other"` is the hidden slots.
+
 Category: `php_category_calls_total{category}`,
 `php_category_duration_seconds_total{category}`, and
 `php_category_duration_seconds_histogram{category}` (`category_histogram`, off).
@@ -993,7 +1070,9 @@ Runtime: `php_errors_total{level}`, `php_gc_runs_total`,
 
 About the extension itself: `php_prometheus_functions_tracked`,
 `php_prometheus_max_functions`, `php_prometheus_entrypoints_tracked` and
-`php_prometheus_max_entrypoints` (with entrypoints on), `php_prometheus_overflow_calls_total`,
+`php_prometheus_max_entrypoints` (with entrypoints on), `php_prometheus_targets_tracked`,
+`php_prometheus_max_targets` and `php_prometheus_targets_overflow_total` (with
+connections on), `php_prometheus_overflow_calls_total`,
 `php_prometheus_sampled_calls_total`, `php_prometheus_untimed_calls_total`,
 `php_prometheus_workers` (processes that ran code and are still alive, so an
 fpm master that never serves a request is not counted),
