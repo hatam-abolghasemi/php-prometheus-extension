@@ -38,12 +38,12 @@ curl_exec($bad);
 $m = pp_scrape(19845);
 proc_terminate($srv);
 $t = 'target="http://127.0.0.1:19846"';
-var_dump(pp_value($m, "php_http_requests_total{{$t},connection=\"new\"}"),
-    pp_value($m, "php_http_requests_total{{$t},connection=\"reused\"}"));
+var_dump(pp_value($m, "php_http_client_requests_total{{$t},connection=\"new\"}"),
+    pp_value($m, "php_http_client_requests_total{{$t},connection=\"reused\"}"));
 var_dump(pp_value($m, "php_connections_opened_total{type=\"http\",{$t},status=\"ok\"}"),
     pp_value($m, 'php_connections_opened_total{type="http",target="http://127.0.0.1:1",status="error"}'));
-var_dump((float) pp_value($m, "php_http_phase_seconds_total{{$t},phase=\"ttfb\"}") > 0,
-    pp_value($m, "php_http_phase_seconds_total{{$t},phase=\"tls\"}"));
+var_dump((float) pp_value($m, "php_http_client_phase_seconds_total{{$t},phase=\"ttfb\"}") > 0,
+    pp_value($m, "php_http_client_phase_seconds_total{{$t},phase=\"tls\"}"));
 var_dump(strpos($m, 'secret'), strpos($m, '127.0.0.1:1"} '));
 /* the extension's own curl_getinfo calls are not counted */
 var_dump(pp_calls($m, 'curl_getinfo'));

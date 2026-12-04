@@ -1048,7 +1048,7 @@ one category, so it adds no series; `name="other"` is one series per category):
   default; the calls whose CPU was read, `cpu_min_duration`),
   `php_function_memory_peak_bytes_total` and
   `php_function_memory_retained_bytes_total` (section 5),
-  `php_function_input_bytes_total`, `php_function_output_bytes_total` (on by
+  `php_function_input_size_total`, `php_function_output_size_total` (on by
   default since 0.0.5; shallow:
   string length, array element count, other types 0). Averages per call come
   from PromQL: `rate(x[5m]) / rate(php_function_calls_total[5m])`.
@@ -1076,8 +1076,8 @@ Connections (with `connections`, on, 3.9):
 `ok|error`; `php_connection_connect_seconds_total{type,target,persistent}`,
 the last-value gauge `php_connection_connect_seconds` and
 `php_connection_connect_seconds_histogram` (`connection_histogram`, off);
-`php_http_requests_total{target,connection}`, `connection` = `new|reused`;
-`php_http_phase_seconds_total{target,phase}`, `phase` =
+`php_http_client_requests_total{target,connection}`, `connection` = `new|reused`;
+`php_http_client_phase_seconds_total{target,phase}`, `phase` =
 `dns|connect|tls|ttfb`. `target="other"` is the hidden slots.
 
 Category: `php_category_calls_total{category}`,

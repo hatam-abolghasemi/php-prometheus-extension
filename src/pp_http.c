@@ -623,10 +623,10 @@ static const struct { const char *name, *type, *help; uint32_t need; } fams[] = 
 	 "minus usage at its start. Divide by calls for the average.", PP_F_MEMORY},
 	{"php_function_memory_retained_bytes_total", "counter",
 	 "Sum over sampled calls of PHP heap usage at the end minus at the start, 0 when negative.", PP_F_MEMORY},
-	{"php_function_input_bytes_total", "counter",
+	{"php_function_input_size_total", "counter",
 	 "Sum over sampled calls of the first 16 arguments' sizes: string length, array element count, "
 	 "other types 0.", PP_F_SIZES},
-	{"php_function_output_bytes_total", "counter",
+	{"php_function_output_size_total", "counter",
 	 "Sum over sampled calls of the return value's size: string length, array element count, "
 	 "other types 0.", PP_F_SIZES},
 };
@@ -720,13 +720,13 @@ static const struct { const char *name, *type, *help; uint32_t need; } cn_fams[]
 	 "no connect for php_prometheus.gauge_expiry seconds.", PP_F_LAST},
 	{"php_connection_connect_seconds_histogram", "histogram",
 	 "Durations of connect calls.", PP_F_CONN_HIST},
-	{"php_http_requests_total", "counter",
+	{"php_http_client_requests_total", "counter",
 	 "curl transfers by target (scheme://host:port of the effective URL) and connection: new when the "
 	 "transfer opened a connection, reused when it used one from libcurl's cache. Transfers that failed "
 	 "to connect are in php_connections_opened_total{type=\"http\",status=\"error\"} instead.", 0},
-	{"php_http_phase_seconds_total", "counter",
+	{"php_http_client_phase_seconds_total", "counter",
 	 "Total time of curl transfers by phase: dns, connect (TCP) and tls on new connections, ttfb "
-	 "(request sent to first response byte) on every transfer. Divide by php_http_requests_total.", 0},
+	 "(request sent to first response byte) on every transfer. Divide by php_http_client_requests_total.", 0},
 };
 
 /* One connection slot's lines for one family. hidden: a target="other" slot */

@@ -6691,7 +6691,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum(increase(php_function_output_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / (sum(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) > 0)",
+                        "expr": "sum(increase(php_function_output_size_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / (sum(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) > 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -7311,7 +7311,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10, sum by (name) (rate(php_function_input_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_input_size_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -7444,7 +7444,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(10, sum by (name) (rate(php_function_output_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
+                        "expr": "topk(10, sum by (name) (rate(php_function_output_size_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) / (sum by (name) (rate(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__rate_interval])) > 0))",
                         "legendFormat": "{{name}}",
                         "range": true
                       }
@@ -11827,7 +11827,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (target) (rate(php_http_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", connection=\"new\"}[$__rate_interval])) / (sum by (target) (rate(php_http_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) > 0)",
+                        "expr": "sum by (target) (rate(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", connection=\"new\"}[$__rate_interval])) / (sum by (target) (rate(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) > 0)",
                         "legendFormat": "{{target}}",
                         "range": true
                       }
@@ -11960,7 +11960,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (phase) (rate(php_http_phase_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / scalar(sum(rate(php_http_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) > 0)",
+                        "expr": "sum by (phase) (rate(php_http_client_phase_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / scalar(sum(rate(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) > 0)",
                         "legendFormat": "{{phase}}",
                         "range": true
                       }

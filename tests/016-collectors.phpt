@@ -25,7 +25,7 @@ $v = function ($f, $n) use ($m) { return (float) pp_value($m, "php_function_{$f}
 var_dump($v('cpu_seconds_total', 'burn') > 0.5 * pp_sum($m, 'burn'), $v('cpu_seconds_total', 'usleep') < 0.01);
 var_dump($v('memory_peak_bytes_total', 'temp') >= 4 << 20, $v('memory_retained_bytes_total', 'temp') < 4096);
 var_dump($v('memory_retained_bytes_total', 'keep') >= 1 << 20);
-var_dump($v('input_bytes_total', 'echoes'), $v('output_bytes_total', 'echoes'));
+var_dump($v('input_size_total', 'echoes'), $v('output_size_total', 'echoes'));
 ?>
 --EXPECT--
 bool(true)

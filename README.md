@@ -342,9 +342,9 @@ default socket. Never user, password, database, path or query.
   near 0, and a spike is a reconnect storm. A persistent connect call
   (`pconnect`, `PDO::ATTR_PERSISTENT`) that reuses the process's connection
   counts too, with a connect time near 0.
-- **HTTP**: after each transfer, libcurl's own numbers. `php_http_requests_total`
+- **HTTP**: after each transfer, libcurl's own numbers. `php_http_client_requests_total`
   by `connection`: `new` or `reused` (all `new` means keep-alive isn't
-  working), and `php_http_phase_seconds_total` by `phase`: `dns`, `connect`
+  working), and `php_http_client_phase_seconds_total` by `phase`: `dns`, `connect`
   and `tls` on new connections, `ttfb` (request sent to first response byte)
   on all. The target is `scheme://host:port` of the effective URL. A transfer
   that fails to resolve, connect or finish its TLS handshake counts as
@@ -494,8 +494,8 @@ connect is not where contention comes from.
 | `php_function_cpu_seconds_total` | counter | `name`, `category` | `collect_cpu` |
 | `php_function_memory_peak_bytes_total` | counter | `name`, `category` | on (`collect_memory`) |
 | `php_function_memory_retained_bytes_total` | counter | `name`, `category` | on (`collect_memory`) |
-| `php_function_input_bytes_total` | counter | `name`, `category` | on (`collect_sizes`) |
-| `php_function_output_bytes_total` | counter | `name`, `category` | on (`collect_sizes`) |
+| `php_function_input_size_total` | counter | `name`, `category` | on (`collect_sizes`) |
+| `php_function_output_size_total` | counter | `name`, `category` | on (`collect_sizes`) |
 | `php_entrypoint_calls_total` | counter | `entrypoint`, `status` | `entrypoint_callers` |
 | `php_entrypoint_duration_seconds_total` | counter | `entrypoint` | `entrypoint_callers` |
 | `php_entrypoint_duration_seconds` | gauge, last value | `entrypoint` | `entrypoint_callers`; expires after `gauge_expiry` |
@@ -507,8 +507,8 @@ connect is not where contention comes from.
 | `php_connection_connect_seconds_total` | counter | `type`, `target`, `persistent` | on (`connections`) |
 | `php_connection_connect_seconds` | gauge, last value | `type`, `target`, `persistent` | `last_duration`; expires after `gauge_expiry` |
 | `php_connection_connect_seconds_histogram` | histogram | `type`, `target`, `persistent` | `connection_histogram` |
-| `php_http_requests_total` | counter | `target`, `connection` | on (`connections`) |
-| `php_http_phase_seconds_total` | counter | `target`, `phase` | on (`connections`) |
+| `php_http_client_requests_total` | counter | `target`, `connection` | on (`connections`) |
+| `php_http_client_phase_seconds_total` | counter | `target`, `phase` | on (`connections`) |
 | `php_category_calls_total` | counter | `category` | on |
 | `php_category_duration_seconds_total` | counter | `category` | on |
 | `php_category_duration_seconds_histogram` | histogram | `category` | `category_histogram` |
@@ -636,8 +636,8 @@ sum by (type, target) (rate(php_connection_connect_seconds_total[5m]))
 Share of curl transfers that opened a new connection (1: no keep-alive):
 
 ```promql
-sum by (target) (rate(php_http_requests_total{connection="new"}[5m]))
-  / sum by (target) (rate(php_http_requests_total[5m]))
+sum by (target) (rate(php_http_client_requests_total{connection="new"}[5m]))
+  / sum by (target) (rate(php_http_client_requests_total[5m]))
 ```
 
 Average memory a call needs while working (needs `collect_memory`):
