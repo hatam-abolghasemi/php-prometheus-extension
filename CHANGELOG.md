@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.0.0
+
+The first stable release: metric names, labels, settings and defaults now
+follow semantic versioning (README, "Stability"). Three changes come first,
+because after this release they would need 2.0.0.
+
+### Breaking
+
+- **The curl metrics are named for what they count: outbound transfers.**
+  `php_http_requests_total` is now `php_http_client_requests_total` and
+  `php_http_phase_seconds_total` is `php_http_client_phase_seconds_total`.
+  Labels and values are unchanged. The old names read as the application's
+  incoming HTTP requests.
+- **The size metrics are named for what they count: sizes, not bytes.**
+  `php_function_input_bytes_total` is now `php_function_input_size_total` and
+  `php_function_output_bytes_total` is `php_function_output_size_total`. A
+  string counts its length, an array its element count, other types 0, as
+  before.
+- **`flush_interval` is on by default (1000).** Each worker adds up its counts
+  privately and adds them to the shared counters at each request end, and at
+  most a second apart in workers whose requests never end. Under php-fpm,
+  Apache and classic FrankenPHP a scrape shows the same as before, and calls
+  are cheaper: on a 2-CPU VM, 99 ns per call with one worker against 129, and
+  140 against 402 with two workers on the same function. Swoole, RoadRunner,
+  FrankenPHP's worker mode and long CLI scripts show counts up to a second
+  late, and an idle worker's last counts wait for its next call:
+  `php_prometheus.flush_interval = 0` gives the 0.x behaviour.
+
+### Fixed
+
+- **A forked child that made no observed call added its parent's held
+  counts again at its request end** (`flush_interval` on, 0.5.0). Request and
+  thread end now compare the pid the counts belong to with the process's own,
+  and the hot path still makes no syscall: it relies on WIPEONFORK to drop the
+  inherited copy at the child's first call, and compares pids only on kernels
+  without it (before 4.14).
+
+### Changed
+
+- **Grafana: the HTTP panels and the size panels** query the new names.
+- **CI:** the php-fpm integration test runs at the default and a second time
+  with `flush_interval = 0`; FrankenPHP's classic mode runs at the default.
+- **`package.xml`: stability `stable`.**
+
 ## 0.5.0
 
 ### Added
