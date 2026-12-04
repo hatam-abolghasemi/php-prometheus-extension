@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.1.0
+
+### Added
+
+- **`php_prometheus.connection_lifetime`: open connections and their age**
+  (off by default). `php_connections_open{type,target,persistent}` counts
+  successful connects whose object (PDO, mysqli, Redis, AMQPConnection, a
+  Swoole client) or resource still exists and was not closed, and
+  `php_connection_age_seconds_max` gives the oldest one's age: a growing count
+  is a leak, an age past the server's idle timeout a connection that will
+  fail. Meant for runtimes where connections outlive a request (Swoole,
+  RoadRunner, Octane, FrankenPHP's worker mode). Closing is not hooked, which
+  would mean swapping other extensions' object handlers: each worker checks
+  the objects it holds against PHP's object store at each request end and
+  once a second in workers whose request never ends; explicit closes
+  (`mysqli::close`, `Redis::close`, `pg_close`, `socket_close`, ...) count at
+  once, and the listener frees the entries of workers that died. Up to 4096
+  open connections per process group (64 KiB of shared memory, only with the
+  setting on) and 256 per thread; beyond them,
+  `php_prometheus_connections_untracked_total`.
+- **`php_prometheus.entrypoint_errors`: errors by entrypoint** (off by
+  default, with `entrypoint_callers` set). `php_entrypoint_errors_total
+  {entrypoint,level}` counts each error by the entrypoint whose call raised
+  it, `""` outside any: which endpoint emits the deprecations. A new metric
+  rather than a label on `php_errors_total`, so existing queries keep their
+  series.
+- **Grafana:** open connections and the oldest connection's age on the
+  Connections tab, errors per entrypoint on the Entrypoints tab.
+
+### Changed
+
+- **`function_hook = auto` picks `execute` when Swoole runs without
+  `swoole.enable_fiber_mock = On`, and warns at startup.** Without it the
+  Observer API loses calls under coroutines and can crash at request end; the
+  `execute` hook keeps no engine-side chain. The JIT turns itself off with
+  it, so turning the Swoole setting on is still the better fix. Nothing
+  changes for Swoole with the setting on, or without Swoole.
+- **The README is short**; the details moved to pages under `docs/`
+  (install, configuration, entrypoints, connections, metrics, PromQL,
+  Grafana, runtimes, troubleshooting, stability).
+- **CI:** FrankenPHP's worker mode also runs with `flush_interval` on, and
+  Swoole's coroutine test also runs without `swoole.enable_fiber_mock`.
+
 ## 1.0.0
 
 The first stable release: metric names, labels, settings and defaults now
