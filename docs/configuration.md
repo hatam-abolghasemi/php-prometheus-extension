@@ -56,12 +56,13 @@ empty there is no listener and no line.
 | `php_prometheus.entrypoint_cpu` | `1` | thread CPU time per entrypoint call (two syscalls per request); only with `entrypoint_callers` set |
 | `php_prometheus.entrypoint_histogram` | `0` | `php_entrypoint_duration_seconds_histogram` |
 | `php_prometheus.entrypoint_label_categories` | empty | categories whose functions get an `entrypoint` label, e.g. `db,cache,http`: which endpoint calls the database |
+| `php_prometheus.entrypoint_connections` | `0` | `1`: [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with `entrypoint_callers` set and `connections` on |
 | `php_prometheus.entrypoint_errors` | `0` | `1`: [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with `entrypoint_callers` set |
 | `php_prometheus.max_entrypoints` | `256` | entrypoints with their own series (16 to 4096), apart from `max_functions` |
 | `php_prometheus.connections` | `1` | [connect calls and curl transfers](connections.md#connections), by target |
 | `php_prometheus.connection_targets` | empty (all) | comma-separated globs on `target`; other targets count as `target="other"` |
 | `php_prometheus.max_targets` | `256` | target slots (16 to 4096), apart from `max_functions`; beyond it, `target="other"` |
-| `php_prometheus.connection_lifetime` | `0` | `1`: [open connections](connections.md#open-connections) and the oldest one's age, `php_connections_open` and `php_connection_age_seconds_max` |
+| `php_prometheus.connection_lifetime` | `0` | `1`: [open connections](connections.md#open-connections) and the oldest one's age, `php_connections_open` and `php_connection_age_seconds_max`, curl's included ([curl](connections.md#curl)) |
 | `php_prometheus.connection_histogram` | `0` | `php_connection_connect_seconds_histogram` |
 
 Globs use `*` and `?`, case-insensitive. `include`, `exclude` and

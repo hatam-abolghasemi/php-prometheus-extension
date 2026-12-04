@@ -15,7 +15,8 @@ entrypoint on Entrypoints, client type and target on Connections. Top panels
 show 10. Where your scrapes carry no cluster label, the Cluster filter stays
 empty and every panel still works. Panels for settings that are off
 (`duration_histogram`, `category_histogram`, `entrypoint_histogram`,
-`connection_histogram`, `connection_lifetime`, `entrypoint_callers`, `entrypoint_errors`,
+`connection_histogram`, `connection_lifetime`, `entrypoint_callers`, `entrypoint_connections`,
+`entrypoint_errors`,
 `entrypoint_label_categories`,
 `collect_cpu`, and `collect_memory` or `collect_sizes` if you turn them off)
 say which setting they need.

@@ -31,7 +31,7 @@ What you get:
 - **Your functions**: calls by outcome, time, memory and argument sizes, for
   the code outside `vendor/` and PHP's own database, cache, HTTP and file
   calls. Framework internals and small built-ins stay out.
-- **Your endpoints**: time, CPU, memory, errors and database time per
+- **Your endpoints**: time, CPU, memory, errors, connects and database time per
   controller or route ([entrypoints](docs/entrypoints.md)).
 - **Your dependencies**: which databases, caches, brokers and HTTP hosts the
   app connects to, how often, how long it takes, and how many connections are

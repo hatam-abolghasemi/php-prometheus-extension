@@ -68,8 +68,8 @@ count is about the busy workers times the targets they use.
 - A connection is open from a successful connect until the object that holds
   it (PDO, mysqli, Redis, AMQPConnection, a Swoole client) is freed or closed
   (`mysqli::close()`, `Redis::close()`, `pg_close()`, `socket_close()`, ...),
-  or until its stream or `pg_connect()` resource is closed. curl's connections
-  live in libcurl's own cache and are not counted here.
+  or until its stream or `pg_connect()` resource is closed. curl is
+  different: see below.
 - Nothing hooks the destruction of other extensions' objects, which would not
   be safe. Each worker checks the objects it holds against PHP's object store
   at each request end and once a second in workers whose request never ends,
@@ -81,6 +81,50 @@ count is about the busy workers times the targets they use.
 - At most 4096 open connections per process group and 256 per thread are
   tracked; beyond them, `php_prometheus_connections_untracked_total` counts
   the rest. The table takes 64 KiB of shared memory, only with the setting on.
+
+### curl
+
+libcurl keeps connections in the handle's own cache, not in a PHP object, and
+never says when it closes one. So for `type="http"` the count is the
+connections a live curl handle can still reuse:
+
+- The holder is the easy handle for `curl_exec()`, or the multi handle for
+  `curl_multi_*`. A connection counts while its holder lives.
+- It stops counting once it has been idle for 118 s (libcurl's default
+  `CURLOPT_MAXAGE_CONN`). Options set on the handle are not read: a handle
+  with other limits is counted with the defaults.
+- On PHP 8.5 and newer with libcurl 8.2 or newer, each transfer says which
+  connection it used (`CURLINFO_CONN_ID`), so each connection is counted once
+  and its age is its own. Before that, a new connection adds one, a reuse
+  refreshes the holder's connections to that target, and at most 5 per
+  holder and target are counted (libcurl's default cache size).
+- An easy handle that opens a new connection to a target it already used
+  drops the ones it held there: libcurl would have reused one that still
+  worked, so they were closed by the server or expired.
+- A connection the server closed after the last transfer counts until the
+  handle's next transfer to that target, or 118 s.
+
+## By entrypoint
+
+```ini
+php_prometheus.entrypoint_connections = 1
+```
+
+(with `entrypoint_callers` set) counts connects and curl transfers by the
+entrypoint whose call made them, `""` outside any (bootstrap, a kernel
+listener, a CLI command, a worker's startup):
+
+```
+php_entrypoint_connections_opened_total{entrypoint="App\\Controller\\CheckoutController::pay",type="pdo",target="db:3306",persistent="false",status="ok"} 1830
+php_entrypoint_connection_connect_seconds_total{entrypoint="App\\Controller\\CheckoutController::pay",type="pdo",target="db:3306",persistent="false"} 5.49
+php_entrypoint_http_client_requests_total{entrypoint="App\\Controller\\CheckoutController::pay",target="https://psp.example:443",connection="new"} 1830
+```
+
+Divided by `php_entrypoint_calls_total`, that is connects per request: 1 to
+the same database on every request means no reuse. The pairs share the
+`max_targets` table with the targets; when it is full, the per-target series
+still count and `php_prometheus_targets_overflow_total` says so. One more
+lookup per connect, nothing on ordinary calls.
 
 Cost: nothing on ordinary calls. About 1 µs per connect, against 12 µs for a
 local TCP connect, and one `curl_getinfo()` per transfer (`bench/`,

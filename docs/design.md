@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 1.1.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 1.2.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -550,6 +550,26 @@ free at once. The listener frees the entries of dead pids at each scrape, and
 a fork's child drops its copy of the list at its first call. The entry is
 freed with a CAS from the taker's pid, so a late free never clears an entry
 another process took since.
+
+
+**curl's connections** (1.2.0). libcurl keeps connections in the handle's
+cache and reports no close, so for `type="http"` an entry means "a connection
+this handle can still reuse". The holder is the easy handle (`curl_exec`) or
+the multi handle (`curl_multi_info_read`'s first argument); its liveness is
+checked like any holder's. An entry also ends after 118 s idle (libcurl's
+default `CURLOPT_MAXAGE_CONN`; `curl_setopt()` is not hooked, so other limits
+are not seen). With `conn_id` in `curl_getinfo()` (PHP 8.5+, libcurl 8.2+)
+entries are per connection id; without it, a new connect adds one (at most 5
+per holder and target, libcurl's default cache) and a reuse refreshes them.
+An easy handle runs one transfer at a time, so a new connect to a target it
+already used means its cached ones were dead: they are dropped.
+
+**Connections per entrypoint** (`entrypoint_connections`, 1.2.0). At a
+connect's end, and a transfer's, a second slot named `<target slot
+name>\x1f<entrypoint>` (kind `EPPAIR`) is added to, in the target region so
+pairs never crowd out functions; when the region is full only the target's
+own series count. The entrypoint is the innermost open frame's, found the way
+errors find it (`pp_entry_label`). Connects only: nothing on ordinary calls.
 
 ## 4. Shared memory layout
 

@@ -61,6 +61,13 @@ Cost: about 8 ns per observed call for the check with `entrypoint_callers`
 set, and per request about 0.1 µs per entrypoint plus 0.4 µs for its CPU time
 (`bench/`, [cost](cost.md)).
 
+## Connections per entrypoint
+
+`php_prometheus.entrypoint_connections = 1` adds connects and curl transfers
+by entrypoint: which endpoint opens a new database connection on every
+request, and what that costs it. See
+[connections by entrypoint](connections.md#by-entrypoint).
+
 ## Errors per entrypoint
 
 `php_errors_total` says how many deprecations or warnings PHP raised, not

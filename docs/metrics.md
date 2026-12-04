@@ -22,6 +22,9 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_entrypoint_cpu_seconds_total` | counter | `entrypoint` | `entrypoint_callers` (`entrypoint_cpu`) |
 | `php_entrypoint_memory_peak_bytes_total` | counter | `entrypoint` | `entrypoint_callers` (`collect_memory`) |
 | `php_entrypoint_errors_total` | counter | `entrypoint`, `level` | `entrypoint_errors` |
+| `php_entrypoint_connections_opened_total` | counter | `entrypoint`, `type`, `target`, `persistent`, `status` | `entrypoint_connections` |
+| `php_entrypoint_connection_connect_seconds_total` | counter | `entrypoint`, `type`, `target`, `persistent` | `entrypoint_connections` |
+| `php_entrypoint_http_client_requests_total` | counter | `entrypoint`, `target`, `connection` | `entrypoint_connections` |
 | `php_function_cpu_calls_total` | counter | `name`, `category` | `collect_cpu` |
 | `php_connections_opened_total` | counter | `type`, `target`, `persistent`, `status` | on (`connections`) |
 | `php_connection_connect_seconds_total` | counter | `type`, `target`, `persistent` | on (`connections`) |
