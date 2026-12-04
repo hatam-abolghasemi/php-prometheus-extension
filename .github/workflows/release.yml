@@ -55,10 +55,15 @@ jobs:
           grep -q "^## ${V}\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## ${V}' section"; exit 1; }
       - name: PHP versions this tag supports
         id: m
-        # from the tag's own release.yml, so an older tag builds only what it supported
+        env:
+          # The versions a release builds. Keep them on this one line: a run for
+          # this tag reads them from the tag's own release.yml, so an older tag
+          # builds only what it supported (up to 0.2.3 the line was the build
+          # matrix, unquoted; the pattern below takes both forms).
+          php: '["7.0", "7.1", "7.2", "7.3", "7.4", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]'
         run: |
-          php=$(sed -n 's/^ *php: \(\[.*\]\) *$/\1/p' .github/workflows/release.yml | head -1)
-          [ -n "$php" ] || { echo "::error::no php matrix in the tag's release.yml"; exit 1; }
+          php=$(sed -n "s/^ *php: '\{0,1\}\(\[[^]]*\]\)'\{0,1\} *\$/\1/p" .github/workflows/release.yml | head -1)
+          [ -n "$php" ] || { echo "::error::no PHP list in the tag's release.yml"; exit 1; }
           echo "php=$php" >> "$GITHUB_OUTPUT"
 
   ci:
