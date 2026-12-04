@@ -101,6 +101,7 @@
     <file name="046-connections-off.phpt" role="test"/>
     <file name="047-cpu-within-duration.phpt" role="test"/>
     <file name="048-entrypoint-match-all.phpt" role="test"/>
+    <file name="049-flush-interval.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">

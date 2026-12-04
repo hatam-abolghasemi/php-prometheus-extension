@@ -195,6 +195,7 @@ typedef struct {
 	uint32_t max_stack;
 	bool     collect_cpu, collect_memory, collect_sizes;
 	uint64_t cpu_min_ns;     /* collect_cpu: read the CPU clock only for functions averaging this long */
+	uint64_t flush_ns;       /* flush_interval: 0 adds to the shared slots on every call */
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
@@ -295,6 +296,13 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	bool       quiet;       /* the extension itself is calling PHP functions: observe nothing */
 	uint32_t   cdepth;      /* open connect calls, matched by frame like pp_frame */
 	struct { const zend_execute_data *ex; uint64_t start_ns; } conns[8];
+	/* flush_interval: this thread's counts not yet added to the shared slots,
+	 * indexed like pp_slots (only the counters and gen are used) */
+	pp_slot   *deltas;
+	uint32_t  *dirty;       /* indexes of the deltas holding counts */
+	uint32_t   ndirty;
+	uint64_t   flush_at;    /* monotonic ns of the next flush on the hot path */
+	int        delta_pid;   /* the process the deltas belong to: a fork's child drops its parent's */
 ZEND_END_MODULE_GLOBALS(php_prometheus)
 
 ZEND_EXTERN_MODULE_GLOBALS(php_prometheus)
@@ -344,7 +352,9 @@ const char *pp_conn_type_name(uint8_t type);
 
 void pp_hooks_register(void);
 void pp_hooks_unregister(void);
-void pp_abort_all(void);  /* end every open call as abort: before a fatal error or exit() unwinds (7.4) */
+void pp_abort_all(void);
+void pp_flush(void);       /* add this thread's held counts to the shared slots */
+void pp_flush_forget(void); /* drop them: a fork's child holds its parent's */  /* end every open call as abort: before a fatal error or exit() unwinds (7.4) */
 int  pp_thread_alloc(void);
 void pp_thread_free(void);
 

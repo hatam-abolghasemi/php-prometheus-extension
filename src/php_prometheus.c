@@ -71,6 +71,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", "",  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_entrypoints",        "256",    PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.cpu_min_duration",       "0.001",  PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.flush_interval",         "0", PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connections",            "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_targets",            "256",    PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connection_targets",     "",       PHP_INI_SYSTEM, NULL)
@@ -284,6 +285,18 @@ static void parse_buckets(void)
 	}
 }
 
+/* 0, or 10 to 60000 ms */
+static void parse_flush_interval(void)
+{
+	uint32_t ms = ini_uint("php_prometheus.flush_interval", 0, 60000, 0);
+	if (ms > 0 && ms < 10) {
+		bad("php_prometheus.flush_interval", ini("php_prometheus.flush_interval"),
+			"0, or milliseconds from 10 to 60000", "0");
+		ms = 0;
+	}
+	pp_cfg.flush_ns = (uint64_t) ms * 1000000u;
+}
+
 static void parse_cpu_min(void)
 {
 	const char *v = ini("php_prometheus.cpu_min_duration");
@@ -438,6 +451,7 @@ static void parse_config(void)
 	pp_cfg.max_stack = ini_uint("php_prometheus.max_stack", 64, 8192, 512);
 	pp_cfg.collect_cpu = ini_bool("php_prometheus.collect_cpu", false);
 	parse_cpu_min();
+	parse_flush_interval();
 	pp_cfg.collect_memory = ini_bool("php_prometheus.collect_memory", true);
 	pp_cfg.collect_sizes = ini_bool("php_prometheus.collect_sizes", true);
 	pp_cfg.duration_histogram = ini_bool("php_prometheus.duration_histogram", false);
@@ -585,6 +599,9 @@ static PHP_RSHUTDOWN_FUNCTION(php_prometheus)
 {
 	(void) type;
 	(void) module_number;
+	if (started) {
+		pp_flush(); /* every SAPI ends its requests here */
+	}
 	/* safety net: frames left open by a bailout (8.1 internal calls) or by an
 	 * abandoned coroutine are dropped here */
 	PPG(depth) = 0;

@@ -21,6 +21,8 @@
 #include "pp.h"
 
 #include <time.h>
+#include <stddef.h>
+#include <unistd.h>
 
 #if PHP_VERSION_ID >= 80000
 #include "zend_observer.h"
@@ -287,6 +289,9 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 		/* first call in this process; the exchange lets only one of the
 		 * threads that start at once (FrankenPHP worker mode) register it */
 		pp_shm_register_pid();
+		if (pp_cfg.flush_ns) {
+			pp_flush_forget(); /* held counts copied from the parent at fork */
+		}
 	} else if (!pp_fork_flag_wipes && UNEXPECTED(++PPG(calls_since_pid_check) == 0x10000)) {
 		PPG(calls_since_pid_check) = 0;
 		pp_shm_register_pid(); /* no WIPEONFORK: catch forks now and then */
@@ -385,19 +390,103 @@ static void pp_begin(zend_execute_data *ex)
 	pp_begin_impl(ex, false);
 }
 
+/*
+ * flush_interval: the hot path adds to this thread's private copy of a slot
+ * (plain adds, no shared cache line) and pp_flush() adds those to the shared
+ * slots with atomics, once per request or interval. 0: atomics on every call.
+ * The last-value gauge is held too and stored at the flush: one store per call
+ * to a shared line moves it between cores as much as an add does.
+ */
+static zend_always_inline pp_slot *acc(pp_slot *s)
+{
+	if (EXPECTED(!pp_cfg.flush_ns)) {
+		return s;
+	}
+	uint32_t i = (uint32_t) (s - pp_slots);
+	pp_slot *d = &PPG(deltas)[i];
+	if (!d->state) {
+		d->state = 1;
+		d->gen = __atomic_load_n(&s->gen, __ATOMIC_RELAXED);
+		PPG(dirty)[PPG(ndirty)++] = i;
+	}
+	return d;
+}
+
+#define ACC(d, field, v) do { \
+		if (EXPECTED(!pp_cfg.flush_ns)) { pp_add(&(d)->field, (v)); } else { (d)->field += (v); } \
+	} while (0)
+
+static void flush_slot(pp_slot *d, pp_slot *s)
+{
+	/* recycled since the first count (an idle long-running worker): the
+	 * counts belong to the function that had it, which is gone */
+	if (__atomic_load_n(&s->gen, __ATOMIC_RELAXED) == d->gen) {
+		uint64_t *dv = &d->calls[0], *sv = &s->calls[0];
+		/* the counters run from calls to cpu_calls, the gauge last_ns aside */
+		size_t n = (size_t) (&d->cpu_calls - &d->calls[0]) + 1;
+		for (size_t k = 0; k < n; k++) {
+			if (dv[k] && &dv[k] != &d->last_ns) {
+				pp_add(&sv[k], dv[k]);
+			}
+		}
+		if (d->last_ns) {
+			__atomic_store_n(&s->last_ns, d->last_ns, __ATOMIC_RELAXED);
+		}
+	}
+	memset(d, 0, offsetof(pp_slot, reserved_v2));
+	d->state = 0;
+}
+
+void pp_flush(void)
+{
+	if (!pp_cfg.flush_ns || !PPG(deltas) || !pp_slots) {
+		return;
+	}
+	int pid = (int) getpid();
+	if (UNEXPECTED(PPG(delta_pid) != pid)) {
+		pp_flush_forget(); /* a fork's child: these are its parent's */
+		return;
+	}
+	for (uint32_t k = 0; k < PPG(ndirty); k++) {
+		uint32_t i = PPG(dirty)[k];
+		flush_slot(&PPG(deltas)[i], &pp_slots[i]);
+	}
+	PPG(ndirty) = 0;
+	PPG(flush_at) = now_ns() + pp_cfg.flush_ns;
+}
+
+void pp_flush_forget(void)
+{
+	if (!PPG(deltas)) {
+		return;
+	}
+	for (uint32_t k = 0; k < PPG(ndirty); k++) {
+		pp_slot *d = &PPG(deltas)[PPG(dirty)[k]];
+		memset(d, 0, offsetof(pp_slot, reserved_v2));
+		d->state = 0;
+	}
+	PPG(ndirty) = 0;
+	PPG(delta_pid) = (int) getpid();
+}
+
 static zend_always_inline void observe(pp_slot *s, uint64_t ns)
 {
-	pp_add(&s->timed, 1);
-	pp_add(&s->sum_ns, ns);
+	pp_slot *d = acc(s);
+	ACC(d, timed, 1);
+	ACC(d, sum_ns, ns);
 	if (pp_cfg.last_duration) {
-		__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
+		if (EXPECTED(!pp_cfg.flush_ns)) {
+			__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
+		} else {
+			d->last_ns = ns; /* stored at the flush: a store per call still moves the line */
+		}
 	}
 	if (pp_cfg.buckets) { /* off by default: histograms are opt-in */
 		uint32_t b = 0, nb = pp_cfg.nbounds;
 		while (b < nb && ns > pp_cfg.bounds_ns[b]) {
 			b++;
 		}
-		pp_add(&s->buckets[b], 1);
+		ACC(d, buckets[b], 1);
 	}
 }
 
@@ -426,27 +515,32 @@ static void record_entry(const pp_frame *f, uint8_t status, uint64_t end, uint64
 		return;
 	}
 	pp_slot *s = &pp_slots[f->eslot];
+	pp_slot *d = acc(s);
 	uint64_t ns = end - f->ep_ns;
 
-	pp_add(&s->calls[status], 1);
-	pp_add(&s->timed, 1);
-	pp_add(&s->sum_ns, ns);
+	ACC(d, calls[status], 1);
+	ACC(d, timed, 1);
+	ACC(d, sum_ns, ns);
 	if (pp_cfg.last_duration) {
-		__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
+		if (EXPECTED(!pp_cfg.flush_ns)) {
+			__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
+		} else {
+			d->last_ns = ns; /* stored at the flush: a store per call still moves the line */
+		}
 	}
 	if (pp_cfg.entry_histogram) {
 		uint32_t b = 0, nb = pp_cfg.nbounds;
 		while (b < nb && ns > pp_cfg.bounds_ns[b]) {
 			b++;
 		}
-		pp_add(&s->buckets[b], 1);
+		ACC(d, buckets[b], 1);
 	}
 	if (pp_cfg.entry_cpu) {
 		uint64_t cpu = cpu_end - f->ep_cpu0;
-		pp_add(&s->cpu_ns, cpu < ns ? cpu : ns);
+		ACC(d, cpu_ns, cpu < ns ? cpu : ns);
 	}
 	if (pp_cfg.collect_memory) {
-		pp_add(&s->mem_peak, f->mem_max - f->mem0);
+		ACC(d, mem_peak, f->mem_max - f->mem0);
 	}
 }
 
@@ -506,6 +600,10 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 		}
 		if (fr[i].flags & (PP_FR_TIMED | PP_FR_ENTRY)) {
 			end = now_ns();
+			/* long-running workers (Swoole, RoadRunner, CLI) never end a request */
+			if (UNEXPECTED(pp_cfg.flush_ns && end >= PPG(flush_at))) {
+				pp_flush();
+			}
 		}
 	}
 
@@ -540,7 +638,8 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 		}
 		/* the stack was full at begin: count it, but no time and no leaf test */
 		if (pp_cfg.mode != PP_MODE_LEAF) {
-			pp_add(&slot_for(e, func, PP_NO_SLOT)->calls[status], 1);
+			pp_slot *d = acc(slot_for(e, func, PP_NO_SLOT));
+			ACC(d, calls[status], 1);
 		}
 		pp_add(&pp_hdr->untimed_calls, 1);
 		return;
@@ -580,7 +679,8 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 
 	if (!(pp_cfg.mode == PP_MODE_LEAF && (f->flags & PP_FR_HAD_CHILD))) {
 		s = slot_for(e, func, f->eslot);
-		pp_add(&s->calls[status], 1);
+		pp_slot *d = acc(s);
+		ACC(d, calls[status], 1);
 		if (f->flags & PP_FR_TIMED) {
 			if (pp_cfg.mode == PP_MODE_SELF) {
 				dur = dur > f->child_ns ? dur - f->child_ns : 0;
@@ -591,16 +691,16 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 			}
 			observe(s, dur);
 			if (f->flags & PP_FR_CPU) {
-				pp_add(&s->cpu_ns, cpu);
-				pp_add(&s->cpu_calls, 1);
+				ACC(d, cpu_ns, cpu);
+				ACC(d, cpu_calls, 1);
 			}
 			if (pp_cfg.collect_memory) {
-				pp_add(&s->mem_peak, peak);
-				pp_add(&s->mem_retained, retained);
+				ACC(d, mem_peak, peak);
+				ACC(d, mem_retained, retained);
 			}
 			if (pp_cfg.collect_sizes) {
-				pp_add(&s->in_bytes, f->in_bytes);
-				pp_add(&s->out_bytes, retval ? zval_bytes(retval) : 0);
+				ACC(d, in_bytes, f->in_bytes);
+				ACC(d, out_bytes, retval ? zval_bytes(retval) : 0);
 			}
 		}
 	}
@@ -874,11 +974,28 @@ int pp_thread_alloc(void)
 	PPG(cap) = pp_cfg.max_stack;
 	PPG(depth) = 0;
 	PPG(rng) = (2463534242u ^ (uint32_t) (uintptr_t) PPG(frames)) | 1;
+	if (pp_cfg.flush_ns && pp_hdr) {
+		/* untouched pages of calloc'd memory cost no RSS: only slots this
+		 * thread counts in are ever written */
+		PPG(deltas) = pecalloc(pp_hdr->nslots, sizeof(pp_slot), 1);
+		PPG(dirty) = pecalloc(pp_hdr->nslots, sizeof(uint32_t), 1);
+		PPG(ndirty) = 0;
+		PPG(flush_at) = now_ns() + pp_cfg.flush_ns;
+		PPG(delta_pid) = (int) getpid();
+	}
 	return SUCCESS;
 }
 
 void pp_thread_free(void)
 {
+	if (PPG(deltas)) {
+		pp_flush(); /* a ZTS thread ending (FrankenPHP); no-op once the block is unmapped */
+		pefree(PPG(deltas), 1);
+		pefree(PPG(dirty), 1);
+		PPG(deltas) = NULL;
+		PPG(dirty) = NULL;
+		PPG(ndirty) = 0;
+	}
 	if (PPG(frames)) {
 		pefree(PPG(frames), 1);
 		pefree(PPG(cache), 1);

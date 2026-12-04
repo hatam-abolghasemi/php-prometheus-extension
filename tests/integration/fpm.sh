@@ -1,7 +1,8 @@
 #!/bin/bash
 # php-fpm integration test: requests through several workers add into one view,
 # the listener survives daemonizing, follows a reload and exits with fpm.
-# usage: fpm.sh <php-fpm binary> <php_prometheus.so> [port]   (CLIENT_PHP: php CLI for the FastCGI client)
+# usage: fpm.sh <php-fpm binary> <php_prometheus.so> [port]   (CLIENT_PHP: php CLI for the FastCGI client;
+#        PP_INI: extra -d flags for the workers, e.g. "-d php_prometheus.flush_interval=1000")
 set -euo pipefail
 FPM=$1; SO=$(realpath "$2"); PORT=${3:-19900}
 cd "$(dirname "$0")"; HERE=$PWD
@@ -32,7 +33,7 @@ pm.max_children = 4
 CONF
   "$FPM" -n -R -y "$DIR/fpm.conf" -d extension="$SO" -d php_prometheus.listen=127.0.0.1:$PORT \
     -d php_prometheus.mode=inclusive -d php_prometheus.app_categories=db,cache,http,net,fs,proc,sleep,json \
-    -d php_prometheus.app_constructors=1 -d memory_limit=32M &
+    -d php_prometheus.app_constructors=1 -d memory_limit=32M ${PP_INI:-} &
   for _ in $(seq 100); do [ -S "$DIR/fpm.sock" ] && [ -s "$DIR/fpm.pid" ] && break; sleep 0.1; done
   wait_port || fail "listener did not come up"
 }
