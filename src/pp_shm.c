@@ -31,6 +31,7 @@ static int32_t     noted_pid;
 
 pp_header *pp_hdr;
 pp_slot   *pp_slots;
+pp_open   *pp_opens;
 size_t     pp_shm_size;
 
 uint64_t pp_fnv1a(const char *s, size_t len)
@@ -52,7 +53,9 @@ int pp_shm_create(void)
 {
 	uint32_t nslots = PP_FIRST_NAMED + pp_cfg.max_functions + pp_cfg.max_entrypoints + pp_cfg.max_targets;
 	size_t head = round_up(sizeof(pp_header), 4096);
-	size_t size = round_up(head + (size_t) nslots * sizeof(pp_slot), 4096);
+	size_t body = head + (size_t) nslots * sizeof(pp_slot);
+	uint32_t nopen = pp_cfg.connections && pp_cfg.connection_lifetime ? PP_MAX_OPEN : 0;
+	size_t size = round_up(body + (size_t) nopen * sizeof(pp_open), 4096);
 
 	void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	if (p == MAP_FAILED) {
@@ -61,7 +64,10 @@ int pp_shm_create(void)
 	/* anonymous mappings are zero-filled: every slot starts EMPTY */
 	pp_hdr = p;
 	pp_slots = (pp_slot *) ((char *) p + head);
+	pp_opens = nopen ? (pp_open *) ((char *) p + body) : NULL;
 	pp_shm_size = size;
+	pp_hdr->max_open = nopen;
+	pp_hdr->open_offset = (uint32_t) body;
 
 	pp_hdr->magic = PP_SHM_MAGIC;
 	pp_hdr->version = PP_SHM_VERSION;
@@ -83,7 +89,8 @@ int pp_shm_create(void)
 		| (pp_cfg.entrypoints && pp_cfg.entry_histogram ? PP_F_EP_HIST : 0)
 		| (pp_cfg.entrypoints && pp_cfg.entry_cpu ? PP_F_EP_CPU : 0)
 		| (pp_cfg.connections ? PP_F_CONN : 0)
-		| (pp_cfg.connections && pp_cfg.connection_histogram ? PP_F_CONN_HIST : 0);
+		| (pp_cfg.connections && pp_cfg.connection_histogram ? PP_F_CONN_HIST : 0)
+		| (nopen ? PP_F_CONN_LIFE : 0);
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
 	pp_hdr->ncats = pp_cfg.ncats;
@@ -126,6 +133,7 @@ void pp_shm_destroy(void)
 		munmap(pp_hdr, pp_shm_size);
 		pp_hdr = NULL;
 		pp_slots = NULL;
+		pp_opens = NULL;
 	}
 }
 

@@ -188,7 +188,7 @@ enum { C_FREE, C_READ, C_WRITE };
 enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
 	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_CPU,
-	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_HTTP_REQ, F_HTTP_PHASE,
+	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_CN_OPEN, F_CN_AGE, F_HTTP_REQ, F_HTTP_PHASE,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
 };
 
@@ -464,6 +464,36 @@ static void scrape_prepare(conn_t *c)
 		}
 		c->workers += !dup;
 	}
+	/* open connections of processes that are gone: free them */
+	int32_t last = 0;
+	bool last_alive = false;
+	for (uint32_t i = 0; i < pp_hdr->max_open; i++) {
+		int32_t pid = __atomic_load_n(&pp_opens[i].pid, __ATOMIC_ACQUIRE);
+		if (pid <= 0) {
+			continue;
+		}
+		if (pid != last) {
+			last = pid;
+			last_alive = kill(pid, 0) == 0 || errno == EPERM;
+		}
+		if (!last_alive) {
+			__atomic_compare_exchange_n(&pp_opens[i].pid, &pid, 0, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+		}
+	}
+}
+
+/* open connections of one target slot: how many, and since when the oldest */
+static void open_of(uint32_t slot, uint64_t *n, uint64_t *oldest)
+{
+	for (uint32_t i = 0; i < pp_hdr->max_open; i++) {
+		if (__atomic_load_n(&pp_opens[i].pid, __ATOMIC_ACQUIRE) > 0 && pp_opens[i].slot == slot) {
+			uint64_t t = pp_opens[i].opened_ns;
+			if (!*n || t < *oldest) {
+				*oldest = t;
+			}
+			(*n)++;
+		}
+	}
 }
 
 /* ---------------------------------------------------------------- exposition */
@@ -720,6 +750,13 @@ static const struct { const char *name, *type, *help; uint32_t need; } cn_fams[]
 	 "no connect for php_prometheus.gauge_expiry seconds.", PP_F_LAST},
 	{"php_connection_connect_seconds_histogram", "histogram",
 	 "Durations of connect calls.", PP_F_CONN_HIST},
+	{"php_connections_open", "gauge",
+	 "Connections open now, by type, target and persistent: successful connects whose object (PDO, mysqli, "
+	 "Redis, ...) or resource still exists and was not closed. Checked at each request end and once a second "
+	 "in long-running workers. A persistent connection counts while a request holds it. "
+	 "php_prometheus.connection_lifetime.", PP_F_CONN_LIFE},
+	{"php_connection_age_seconds_max", "gauge",
+	 "Age of the oldest open connection to each target, in seconds. php_prometheus.connection_lifetime.", PP_F_CONN_LIFE},
 	{"php_http_client_requests_total", "counter",
 	 "curl transfers by target (scheme://host:port of the effective URL) and connection: new when the "
 	 "transfer opened a connection, reused when it used one from libcurl's cache. Transfers that failed "
@@ -982,6 +1019,29 @@ static bool scrape_step(conn_t *c, out_t *o)
 						|| !(s->kind & (http ? PP_KIND_HTTP : PP_KIND_CONN)) || is_alias(c, i)) {
 					continue;
 				}
+				if (c->fam == F_CN_OPEN || c->fam == F_CN_AGE) {
+					uint64_t n = 0, oldest = 0;
+					open_of(i, &n, &oldest);
+					for (uint32_t a = 0; a < c->naliases; a++) {
+						if (c->alias_to[a] == i) {
+							open_of(c->alias_from[a], &n, &oldest);
+						}
+					}
+					if (n || (z && c->fam == F_CN_OPEN)) {
+						o_str(o, cn_fams[c->fam - F_CN_OPENED].name);
+						o_str(o, "{");
+						o_cn_labels(o, s->name, s->name_len, true);
+						o_str(o, "} ");
+						if (c->fam == F_CN_OPEN) {
+							o_u64(o, n);
+						} else {
+							uint64_t now = mono_ns();
+							o_secs(o, now > oldest ? now - oldest : 0);
+						}
+						o_str(o, "\n");
+					}
+					return true;
+				}
 				snap_t v;
 				memset(&v, 0, sizeof(v));
 				snap_add(&v, s, nb);
@@ -1081,6 +1141,12 @@ static bool scrape_step(conn_t *c, out_t *o)
 				o_simple(o, "php_prometheus_targets_overflow_total", "counter",
 					"Connects and curl transfers counted under target=\"other\" because every target slot was taken.",
 					__atomic_load_n(&pp_hdr->targets_overflow, __ATOMIC_RELAXED), false);
+				if (pp_hdr->flags & PP_F_CONN_LIFE) {
+					o_simple(o, "php_prometheus_connections_untracked_total", "counter",
+						"Successful connects left out of php_connections_open: the open table (4096 per process "
+						"group, 256 per thread) was full.",
+						__atomic_load_n(&pp_hdr->conns_untracked, __ATOMIC_RELAXED), false);
+				}
 			}
 			o_simple(o, "php_prometheus_overflow_calls_total", "counter",
 				"Calls counted under name=\"other\": functions over max_functions or outside include.",

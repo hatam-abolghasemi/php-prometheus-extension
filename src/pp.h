@@ -24,13 +24,15 @@
 #define PP_CAT_LEN       16
 #define PP_NAME_MAX      191  /* display name bytes, without the trailing NUL */
 #define PP_MAX_PIDS      1024
+#define PP_MAX_OPEN      4096  /* connection_lifetime: open connections tracked per process group */
+#define PP_LOCAL_OPEN    256   /* ... and per thread */
 #define PP_MAX_GLOBS     64
 #define PP_GLOB_LEN      128
 #define PP_MAX_RULES     160
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   5
+#define PP_SHM_VERSION   6
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_SOCKET, PP_CT_SWOOLE,
@@ -118,6 +120,8 @@ typedef struct {
 	uint32_t ncats;
 	uint32_t gauge_expiry_s; /* 0: gauges never expire */
 	uint32_t slot_idle_expiry_s; /* 0: slots are never recycled */
+	uint32_t max_open;       /* connection_lifetime: entries of the open table, 0 when off */
+	uint32_t open_offset;    /* its byte offset from the header */
 	uint64_t total_bytes;
 	uint64_t bounds_ns[PP_MAX_BOUNDS];
 	char     cat_names[PP_MAX_CATS][PP_CAT_LEN + 1];
@@ -131,6 +135,7 @@ typedef struct {
 	uint64_t untimed_calls;
 	uint64_t recycled_slots; /* written by the listener only */
 	uint64_t targets_overflow; /* connects and transfers counted under target="other": over max_targets */
+	uint64_t conns_untracked; /* connection_lifetime: open connections the full table could not hold */
 
 	int32_t  pids[PP_MAX_PIDS] __attribute__((aligned(64)));
 } pp_header;
@@ -147,6 +152,17 @@ typedef struct {
 #define PP_F_EP_CPU   512u /* php_entrypoint_cpu_seconds_total */
 #define PP_F_CONN     1024u /* php_connection*_ and php_http_* */
 #define PP_F_CONN_HIST 2048u /* php_connection_connect_seconds_histogram */
+#define PP_F_CONN_LIFE 4096u /* php_connections_open, php_connection_age_seconds_max */
+
+/* One open connection (connection_lifetime): taken with a CAS on pid, freed by
+ * its process, or by the listener once that process is gone. */
+typedef struct {
+	int32_t  pid;        /* 0: free */
+	uint32_t slot;       /* its target slot */
+	uint64_t opened_ns;  /* CLOCK_MONOTONIC, the same clock in every process */
+} pp_open;
+
+extern pp_open *pp_opens;
 
 extern pp_header *pp_hdr;
 extern pp_slot   *pp_slots;
@@ -196,6 +212,7 @@ typedef struct {
 	bool     collect_cpu, collect_memory, collect_sizes;
 	uint64_t cpu_min_ns;     /* collect_cpu: read the CPU clock only for functions averaging this long */
 	uint64_t flush_ns;       /* flush_interval: 0 adds to the shared slots on every call */
+	bool     connection_lifetime; /* open connections and their age */
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
@@ -303,6 +320,10 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	uint32_t   ndirty;
 	uint64_t   flush_at;    /* monotonic ns of the next flush on the hot path */
 	int        delta_pid;   /* the process the deltas belong to: a fork's child drops its parent's */
+	/* connection_lifetime: the connection objects and resources this thread opened */
+	struct pp_lconn *lconns;
+	uint32_t   nlconns;
+	uint64_t   sweep_at;    /* monotonic ns of the next liveness check on the hot path */
 ZEND_END_MODULE_GLOBALS(php_prometheus)
 
 ZEND_EXTERN_MODULE_GLOBALS(php_prometheus)
@@ -344,6 +365,8 @@ static zend_always_inline pp_centry *pp_resolve(const zend_function *f)
 
 uint8_t pp_conn_kind(const char *name, size_t len); /* PP_CN_* for a function's display name, or 0 */
 void    pp_conn_begin(const zend_execute_data *ex);
+void    pp_open_sweep(void);              /* free the entries of connections whose object or resource is gone */
+void    pp_open_forget(bool release);     /* drop this thread's list; release: free its entries too */
 void    pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, uint8_t kind);
 int     pp_conn_config(const char *targets);
 const char *pp_conn_type_name(uint8_t type);

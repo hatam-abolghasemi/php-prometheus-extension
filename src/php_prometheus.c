@@ -75,6 +75,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.connections",            "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_targets",            "256",    PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connection_targets",     "",       PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.connection_lifetime",    "0",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connection_histogram",   "0",      PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
@@ -474,6 +475,7 @@ static void parse_config(void)
 		? ini_uint("php_prometheus.max_entrypoints", 16, 4096, 256) : 0; /* no region when off */
 	pp_cfg.connections = ini_bool("php_prometheus.connections", true);
 	pp_cfg.connection_histogram = ini_bool("php_prometheus.connection_histogram", false);
+	pp_cfg.connection_lifetime = ini_bool("php_prometheus.connection_lifetime", false) && pp_cfg.connections;
 	pp_cfg.max_targets = pp_cfg.connections
 		? ini_uint("php_prometheus.max_targets", 16, 4096, 256) : 0; /* no region when off */
 	if (pp_conn_config(ini("php_prometheus.connection_targets")) == FAILURE) {
@@ -611,6 +613,15 @@ static PHP_RSHUTDOWN_FUNCTION(php_prometheus)
 	return SUCCESS;
 }
 
+/* after the request's objects and resources are freed: its connections are closed */
+static ZEND_MODULE_POST_ZEND_DEACTIVATE_D(php_prometheus)
+{
+	if (started && PPG(nlconns)) {
+		pp_open_forget(true);
+	}
+	return SUCCESS;
+}
+
 static PHP_MINFO_FUNCTION(php_prometheus)
 {
 	static const char *modes[] = {"leaf", "self", "inclusive"};
@@ -648,7 +659,7 @@ zend_module_entry php_prometheus_module_entry = {
 	PHP_MODULE_GLOBALS(php_prometheus),
 	PHP_GINIT(php_prometheus),
 	PHP_GSHUTDOWN(php_prometheus),
-	NULL,
+	ZEND_MODULE_POST_ZEND_DEACTIVATE_N(php_prometheus),
 	STANDARD_MODULE_PROPERTIES_EX
 };
 

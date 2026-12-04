@@ -292,6 +292,9 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 		if (pp_cfg.flush_ns) {
 			pp_flush_forget(); /* held counts copied from the parent at fork */
 		}
+		if (PPG(nlconns)) {
+			pp_open_forget(false); /* the parent's open connections, not ours */
+		}
 	} else if (!pp_fork_flag_wipes && UNEXPECTED(++PPG(calls_since_pid_check) == 0x10000)) {
 		PPG(calls_since_pid_check) = 0;
 		pp_shm_register_pid(); /* no WIPEONFORK: catch forks now and then */
@@ -613,6 +616,11 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 			/* long-running workers (Swoole, RoadRunner, CLI) never end a request */
 			if (UNEXPECTED(pp_cfg.flush_ns && end >= PPG(flush_at))) {
 				flush_now(!pp_fork_flag_wipes);
+			}
+			/* connection_lifetime in long-running workers: a closed connection's
+			 * object is gone; checked against the object store once a second */
+			if (UNEXPECTED(PPG(nlconns) && end >= PPG(sweep_at))) {
+				pp_open_sweep();
 			}
 		}
 	}
@@ -998,6 +1006,11 @@ int pp_thread_alloc(void)
 
 void pp_thread_free(void)
 {
+	if (PPG(lconns)) {
+		pp_open_forget(true);
+		pefree(PPG(lconns), 1);
+		PPG(lconns) = NULL;
+	}
 	if (PPG(deltas)) {
 		pp_flush(); /* a ZTS thread ending (FrankenPHP); no-op once the block is unmapped */
 		pefree(PPG(deltas), 1);

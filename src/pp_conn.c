@@ -16,6 +16,7 @@
 #include <ctype.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "Zend/zend_exceptions.h"
 #include "Zend/zend_constants.h"
@@ -40,6 +41,8 @@ enum {
 	PP_CN_SW_MYSQL,       /* Swoole\Coroutine\MySQL::connect: (array server) */
 	PP_CN_CURL_EXEC,      /* curl_exec: (handle) */
 	PP_CN_CURL_INFO,      /* curl_multi_info_read: a finished handle in its result */
+	PP_CN_CLOSE_THIS,     /* connection_lifetime: mysqli::close, Redis::close, ...: closes $this */
+	PP_CN_CLOSE_ARG1,     /* mysqli_close, pg_close, socket_close: closes the first argument */
 };
 
 static const struct { const char *name; uint8_t kind; } connect_fns[] = {
@@ -70,6 +73,18 @@ static const struct { const char *name; uint8_t kind; } connect_fns[] = {
 	{"Swoole\\Coroutine\\MySQL::connect", PP_CN_SW_MYSQL},
 	{"curl_exec", PP_CN_CURL_EXEC},
 	{"curl_multi_info_read", PP_CN_CURL_INFO},
+	/* closes that leave the object alive (only with connection_lifetime) */
+	{"mysqli::close", PP_CN_CLOSE_THIS},
+	{"mysqli_close", PP_CN_CLOSE_ARG1},
+	{"Redis::close", PP_CN_CLOSE_THIS},
+	{"RedisCluster::close", PP_CN_CLOSE_THIS},
+	{"AMQPConnection::disconnect", PP_CN_CLOSE_THIS},
+	{"AMQPConnection::pdisconnect", PP_CN_CLOSE_THIS},
+	{"Swoole\\Coroutine\\Client::close", PP_CN_CLOSE_THIS},
+	{"Swoole\\Coroutine\\Redis::close", PP_CN_CLOSE_THIS},
+	{"Swoole\\Coroutine\\MySQL::close", PP_CN_CLOSE_THIS},
+	{"pg_close", PP_CN_CLOSE_ARG1},
+	{"socket_close", PP_CN_CLOSE_ARG1},
 };
 
 static const char *type_names[PP_CT_END] = {
@@ -85,6 +100,9 @@ uint8_t pp_conn_kind(const char *name, size_t len)
 {
 	for (size_t i = 0; i < sizeof(connect_fns) / sizeof(connect_fns[0]); i++) {
 		if (strlen(connect_fns[i].name) == len && !strncasecmp(connect_fns[i].name, name, len)) {
+			if (connect_fns[i].kind >= PP_CN_CLOSE_THIS && !pp_cfg.connection_lifetime) {
+				return PP_CN_NONE;
+			}
 			return connect_fns[i].kind;
 		}
 	}
@@ -226,8 +244,8 @@ static void observe_connect(pp_slot *s, uint64_t ns)
 	}
 }
 
-/* n connects of one type to one target; ns = UINT64_MAX: not timed */
-static void record_connect(uint8_t type, const char *target, size_t tlen, bool persistent, bool ok,
+/* n connects of one type to one target; ns = UINT64_MAX: not timed. Returns its slot */
+static uint32_t record_connect(uint8_t type, const char *target, size_t tlen, bool persistent, bool ok,
 	uint64_t n, uint64_t ns)
 {
 	char name[PP_NAME_MAX + 1];
@@ -247,6 +265,160 @@ static void record_connect(uint8_t type, const char *target, size_t tlen, bool p
 	if (ns != UINT64_MAX) {
 		observe_connect(s, ns);
 	}
+	return (uint32_t) (s - pp_slots);
+}
+
+/* ---------------------------------------------------------------- open connections */
+
+/*
+ * connection_lifetime: each successful connect takes an entry of the shared
+ * open table, and this thread remembers the object (PDO, mysqli, Redis, ...)
+ * or resource (a stream, pg_connect on PHP 7) that holds the connection.
+ * Nothing hooks the object's destruction: wrapping other extensions' free
+ * handlers is not safe. Instead the list is checked against the object store
+ * at each request end and once a second on the hot path of long-running
+ * workers: an object that is gone (or a resource that was closed) frees its
+ * entry. After a request (post-deactivate) every object of it is gone. Explicit
+ * closes that leave the object alive (mysqli::close, Redis::close, ...) free it
+ * at once. The listener frees the entries of processes that died.
+ */
+typedef struct pp_lconn {
+	zend_object      *obj;      /* or NULL for a resource */
+	zend_class_entry *ce;
+	uint32_t          handle;   /* the object's handle, or the resource's id */
+	zend_resource    *res;
+	int               res_type;
+	uint32_t          entry;    /* in pp_opens */
+	int32_t           pid;      /* the process that took it */
+} pp_lconn;
+
+static uint32_t open_hint; /* where the next free-entry search starts */
+
+static uint32_t open_take(uint32_t slot)
+{
+	int32_t pid = (int32_t) getpid();
+	uint32_t n = pp_hdr->max_open;
+	uint32_t start = __atomic_fetch_add(&open_hint, 1, __ATOMIC_RELAXED);
+	for (uint32_t k = 0; k < n; k++) {
+		uint32_t i = (start + k) % n;
+		int32_t zero = 0;
+		if (__atomic_load_n(&pp_opens[i].pid, __ATOMIC_RELAXED) == 0
+				&& __atomic_compare_exchange_n(&pp_opens[i].pid, &zero, -1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+			/* -1 while it is filled in: the listener skips it */
+			pp_opens[i].slot = slot;
+			pp_opens[i].opened_ns = mono_ns();
+			__atomic_store_n(&pp_opens[i].pid, pid, __ATOMIC_RELEASE);
+			return i;
+		}
+	}
+	return UINT32_MAX;
+}
+
+static void open_free(uint32_t i, int32_t pid)
+{
+	/* only while still the taker's: the listener may have freed it, and
+	 * another process may have taken it since */
+	__atomic_compare_exchange_n(&pp_opens[i].pid, &pid, 0, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+}
+
+static int lconn_find(zval *h)
+{
+	for (uint32_t k = 0; k < PPG(nlconns); k++) {
+		pp_lconn *l = &PPG(lconns)[k];
+		if ((Z_TYPE_P(h) == IS_OBJECT && l->obj == Z_OBJ_P(h)) || (Z_TYPE_P(h) == IS_RESOURCE && l->res == Z_RES_P(h))) {
+			return (int) k;
+		}
+	}
+	return -1;
+}
+
+static void lconn_drop(uint32_t k, bool release)
+{
+	if (release) {
+		open_free(PPG(lconns)[k].entry, PPG(lconns)[k].pid);
+	}
+	PPG(lconns)[k] = PPG(lconns)[--PPG(nlconns)];
+}
+
+static void open_track(zval *h, uint32_t slot)
+{
+	if (!h || (Z_TYPE_P(h) != IS_OBJECT && Z_TYPE_P(h) != IS_RESOURCE)) {
+		return;
+	}
+	if (!PPG(lconns)) {
+		PPG(lconns) = pecalloc(PP_LOCAL_OPEN, sizeof(pp_lconn), 1);
+	}
+	int k = lconn_find(h);
+	if (k >= 0) {
+		lconn_drop((uint32_t) k, true); /* a reconnect on the same object */
+	}
+	uint32_t e = PPG(nlconns) < PP_LOCAL_OPEN ? open_take(slot) : UINT32_MAX;
+	if (e == UINT32_MAX) {
+		pp_add(&pp_hdr->conns_untracked, 1);
+		return;
+	}
+	pp_lconn *l = &PPG(lconns)[PPG(nlconns)++];
+	memset(l, 0, sizeof(*l));
+	l->entry = e;
+	l->pid = __atomic_load_n(&pp_opens[e].pid, __ATOMIC_RELAXED);
+	if (Z_TYPE_P(h) == IS_OBJECT) {
+		l->obj = Z_OBJ_P(h);
+		l->ce = Z_OBJCE_P(h);
+		l->handle = Z_OBJ_P(h)->handle;
+	} else {
+		l->res = Z_RES_P(h);
+		l->res_type = Z_RES_P(h)->type;
+		l->handle = (uint32_t) Z_RES_P(h)->handle;
+	}
+	if (!PPG(sweep_at)) {
+		PPG(sweep_at) = mono_ns() + 1000000000u;
+	}
+}
+
+static void open_untrack(zval *h)
+{
+	if (!h || !PPG(lconns)) {
+		return;
+	}
+	int k = lconn_find(h);
+	if (k >= 0) {
+		lconn_drop((uint32_t) k, true);
+	}
+}
+
+/* still the same live object, or the same open resource */
+static bool lconn_alive(const pp_lconn *l)
+{
+	if (l->obj) {
+		if (l->handle >= EG(objects_store).top) {
+			return false;
+		}
+		zend_object *o = EG(objects_store).object_buckets[l->handle];
+		return o == l->obj && IS_OBJ_VALID(o) && o->ce == l->ce && !(GC_FLAGS(o) & IS_OBJ_FREE_CALLED);
+	}
+	zval *zv = zend_hash_index_find(&EG(regular_list), (zend_ulong) l->handle);
+	return zv && Z_TYPE_P(zv) == IS_RESOURCE && Z_RES_P(zv) == l->res && l->res->type == l->res_type;
+}
+
+void pp_open_sweep(void)
+{
+	PPG(sweep_at) = mono_ns() + 1000000000u;
+	if (!PPG(lconns) || !pp_opens) {
+		return;
+	}
+	for (uint32_t k = PPG(nlconns); k > 0; k--) {
+		if (!lconn_alive(&PPG(lconns)[k - 1])) {
+			lconn_drop(k - 1, true);
+		}
+	}
+}
+
+void pp_open_forget(bool release)
+{
+	while (PPG(lconns) && PPG(nlconns) > 0 && pp_opens) {
+		lconn_drop(PPG(nlconns) - 1, release);
+	}
+	PPG(nlconns) = 0;
 }
 
 /* ---------------------------------------------------------------- targets */
@@ -767,6 +939,13 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 	if (PPG(quiet)) {
 		return;
 	}
+	if (kind == PP_CN_CLOSE_THIS || kind == PP_CN_CLOSE_ARG1) {
+		if (pp_opens) {
+			open_untrack(kind == PP_CN_CLOSE_THIS
+				? (Z_TYPE(ex->This) == IS_OBJECT ? &ex->This : NULL) : arg(ex, 1));
+		}
+		return;
+	}
 
 	if (kind == PP_CN_CURL_EXEC || kind == PP_CN_CURL_INFO) {
 		if (PPG(bailing) || EG(exception)) {
@@ -952,5 +1131,26 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 	if (!t.n) {
 		t_str(&t, "unknown");
 	}
-	record_connect(type, t.b, t.n, persistent, ok, 1, ns);
+	uint32_t slot = record_connect(type, t.b, t.n, persistent, ok, 1, ns);
+	if (pp_opens && ok) {
+		/* what holds the connection: the object a method connects, the
+		 * value a function returns, or the link it was given */
+		zval *h = NULL;
+		switch (kind) {
+		case PP_CN_MYSQLI_REAL_FN:
+		case PP_CN_SOCKET:
+			h = arg(ex, 1);
+			break;
+		case PP_CN_PG:
+		case PP_CN_PGP:
+		case PP_CN_SSC:
+		case PP_CN_FSOCK:
+		case PP_CN_PFSOCK:
+			h = retval;
+			break;
+		default: /* methods; mysqli_connect() and PDO::connect() (static) return it */
+			h = Z_TYPE(ex->This) == IS_OBJECT ? &ex->This : retval;
+		}
+		open_track(h, slot);
+	}
 }
