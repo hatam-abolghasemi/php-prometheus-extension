@@ -12734,7 +12734,7 @@
         "spec": {
           "id": 86,
           "title": "Open Connections",
-          "description": "Connections open now per type and target: successful connects whose object or resource still exists. A count that keeps growing is a leak.",
+          "description": "Connections open now per type and target: successful connects whose object or resource still exists. A count that keeps growing is a leak. For type=\"http\" (curl): connections a live curl handle can still reuse.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -13079,6 +13079,272 @@
                     "mode": "palette-classic-by-name"
                   },
                   "noValue": "Needs php_prometheus.entrypoint_errors = 1",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter entrypoint to ${__field.labels.entrypoint}",
+                      "url": "${__url.path}${__url.params:exclude:var-entrypoint}&var-entrypoint=${__field.labels.entrypoint}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-89": {
+        "kind": "Panel",
+        "spec": {
+          "id": 89,
+          "title": "Connects per Request by Target, Top 10",
+          "description": "Connects each entrypoint makes per request, by target. 1 or more per request to the same database means no connection reuse; outside any entrypoint is entrypoint=\"\".",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "topk(10, sum by (entrypoint, type, target) (rate(php_entrypoint_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))\n/ on (entrypoint) group_left () (sum by (entrypoint) (rate(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) > 0))",
+                        "legendFormat": "{{entrypoint}} → {{type}} {{target}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.entrypoint_connections = 1",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter entrypoint to ${__field.labels.entrypoint}",
+                      "url": "${__url.path}${__url.params:exclude:var-entrypoint}&var-entrypoint=${__field.labels.entrypoint}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-90": {
+        "kind": "Panel",
+        "spec": {
+          "id": 90,
+          "title": "Connect Time per Request, Top 10",
+          "description": "Time each entrypoint spends connecting per request, by target.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "topk(10, sum by (entrypoint, type, target) (rate(php_entrypoint_connection_connect_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))\n/ on (entrypoint) group_left () (sum by (entrypoint) (rate(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) > 0))",
+                        "legendFormat": "{{entrypoint}} → {{type}} {{target}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.entrypoint_connections = 1",
                   "custom": {
                     "axisBorderShow": false,
                     "axisCenteredZero": false,
@@ -13790,6 +14056,32 @@
                                   "element": {
                                     "kind": "ElementReference",
                                     "name": "panel-88"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 60,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-89"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 60,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-90"
                                   }
                                 }
                               }
