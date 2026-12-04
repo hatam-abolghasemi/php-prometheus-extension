@@ -278,6 +278,28 @@ int pp_names_config(const char *include, const char *exclude, const char *exclud
 	return SUCCESS;
 }
 
+/* A glob of only wildcards ("*", "*::*") matches every frame: as a dispatcher
+ * it makes every function called through a callable an entrypoint (event
+ * listeners, container factories, autoloaders). Kept as given, but said once. */
+static void warn_match_all(const pp_globs *g, const char *setting)
+{
+	for (uint32_t i = 0; i < g->n; i++) {
+		const char *c = g->p[i];
+		bool star = false;
+		while (*c == '*' || *c == '?' || *c == ':') {
+			star |= *c == '*';
+			c++;
+		}
+		if (*c == '\0' && star) {
+			php_error_docref(NULL, E_WARNING,
+				"%s: \"%s\" matches every function, so every function called through a callable "
+				"counts; name the framework's dispatchers instead (see the README's presets)",
+				setting, g->p[i]);
+			return;
+		}
+	}
+}
+
 /* entrypoint_callers, entrypoint_passthrough, entrypoint_label_categories */
 int pp_entry_config(const char *callers, const char *passthrough, const char *label_cats)
 {
@@ -287,6 +309,8 @@ int pp_entry_config(const char *callers, const char *passthrough, const char *la
 	if (parse_globs(&pp_cfg.entry_passthrough, passthrough, "php_prometheus.entrypoint_passthrough") == FAILURE) {
 		pp_cfg.entry_passthrough.n = 0;
 	}
+	warn_match_all(&pp_cfg.entry_callers, "php_prometheus.entrypoint_callers");
+	warn_match_all(&pp_cfg.entry_passthrough, "php_prometheus.entrypoint_passthrough");
 	pp_cfg.entrypoints = pp_cfg.entry_callers.n > 0;
 
 	pp_cfg.entry_label_cats = 0;
