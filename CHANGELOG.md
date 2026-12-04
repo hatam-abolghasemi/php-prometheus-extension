@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+
+- **Connections: which databases, caches, brokers and HTTP hosts the app
+  connects to.** On by default (`php_prometheus.connections`). Connect calls
+  of PDO, mysqli, pgsql, phpredis, amqp, sockets and streams (Predis,
+  php-amqplib and other pure-PHP clients) and Swoole's coroutine clients give
+  `php_connections_opened_total{type,target,persistent,status}` and the
+  connect time, `php_connection_connect_seconds_total` and the last-value
+  gauge `php_connection_connect_seconds`. The target is read from the connect
+  call's own arguments, before DNS: `host:port`, `unix:<path>` or `localhost`,
+  never user, password, database, path or query. Under php-fpm this is the
+  connect rate the database sees; with persistent connections, Octane or
+  Swoole a spike is a reconnect storm. Connect calls are hooked whether or
+  not they are observed as functions, and cost nothing on any other call:
+  about 1 µs per connect against 12 µs for a local TCP connect.
+- **curl: new versus reused connections, and where a request's time goes.**
+  After each transfer (`curl_exec`, and each handle `curl_multi_info_read`
+  returns), `php_http_requests_total{target,connection}` (`new` or `reused`:
+  all `new` means keep-alive isn't working) and
+  `php_http_phase_seconds_total{target,phase}` for `dns`, `connect`, `tls`
+  and `ttfb`, from libcurl's own numbers. The target is
+  `scheme://host:port` of the effective URL. A transfer that fails to resolve,
+  connect or finish its TLS handshake is a failed connect of type `http`.
+- **`php_prometheus.max_targets`** (256, 16 to 4096) and
+  **`php_prometheus.connection_targets`** (globs, empty: all): targets have
+  their own table, so curl to user-controlled hosts can't grow the series
+  without limit; beyond it, or outside the allowlist, `target="other"`.
+  `php_prometheus_targets_tracked`, `php_prometheus_max_targets` and
+  `php_prometheus_targets_overflow_total`.
+  **`php_prometheus.connection_histogram`** (off) adds
+  `php_connection_connect_seconds_histogram`.
+- **`php_function_cpu_calls_total`** with `collect_cpu`: the calls whose CPU
+  time was read. Divide `php_function_cpu_seconds_total` by it.
+- **Grafana: a Connections tab** and a Target filter: a table of targets with
+  connects, failed connects, average and last connect time, and connects per
+  second, failed connects, connect time, the share of new HTTP connections
+  and HTTP time per request by phase.
+- **`bench/connections.sh`**, and a `collect_cpu` row with
+  `cpu_min_duration=0` in `bench/run.sh`.
+- **Tests**: socket connects (TCP, unix, persistent, refused), targets read
+  from PDO DSNs without credentials, curl transfers (new, reused,
+  `curl_multi`, failed), `connection_targets` and `max_targets` overflow,
+  connections off, `cpu_min_duration`, and interleaved coroutine connects
+  under Swoole.
+
+### Changed
+
+- **`collect_cpu` reads the CPU clock only for functions that average
+  `php_prometheus.cpu_min_duration`** (new, default `0.001` seconds). The
+  clock costs two syscalls, about 350 ns: under 0.05% of a 1 ms function, but
+  most of a 2 µs helper in a loop. On a workload of fast functions,
+  `collect_cpu` now adds nothing (it added about 350 ns per call). A
+  function's first call, and a function that has no timed call long enough
+  yet, gets no CPU time; functions of `entrypoint_label_categories` are
+  measured on every timed call. If you relied on CPU time of fast
+  functions, set `cpu_min_duration = 0` for 0.3.0's behaviour.
+- The Grafana panels comparing CPU and wall time (Working, Waiting, Waiting
+  Time per Function) count only functions whose CPU is measured.
+- The shared block is 140 KiB larger at default settings (692 KiB): the
+  target table, and hidden `target="other"` slots.
+
 ## 0.3.0
 
 ### Added
