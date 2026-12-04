@@ -93,15 +93,54 @@ dispatcher with `entrypoint_callers` set: 95.9 ns per call where the default
 measured 87.5 in the same run, and 97.5 when every call's caller is a
 dispatcher, so its call site is read too.
 
-`app.sh` needs PHP 8 (its workload uses `str_contains`); `run.sh` needs 7.3 or
-newer (`hrtime`), and on 7.4 the default configuration added 105.6 ns per call
-on this machine.
+`run.sh`, `app.sh` and `contention.sh` need 7.3 or newer (`hrtime`); on 7.4
+the default configuration added 105.6 ns per call on this machine (`run.sh`,
+0.0.5). `app.sh` needed PHP 8 before 0.5.0 (`str_contains`); its workload now
+uses `strncmp` and `strpos`, which cost the same.
 
 | configuration | ns per iteration | added ns |
 |---|---:|---:|
 | baseline (no extension) | 556 | +0 |
 | default: self, functions=app, memory + sizes | 686 | +130 |
 | functions=all, leaf, no collectors (0.0.4 default) | 1,505 | +949 |
+
+## Contention between workers
+
+`contention.sh` forks N processes that share the extension's block, as php-fpm
+workers do, and each calls the same small function in a loop; it prints ns per
+call. `contention-fpm.sh` runs php-fpm with N static workers and N concurrent
+clients on one endpoint making 5,000 calls of one function per request, and
+prints latency and worker CPU per request. Both compare `flush_interval = 0`
+(an atomic add per counter per call, the 0.4 behaviour) with `1000`.
+
+```bash
+bench/contention.sh php modules/php_prometheus.so          # 2,000,000 calls per worker, median of 5 runs
+bench/contention-fpm.sh php-fpm modules/php_prometheus.so  # nproc workers, 300 requests per client
+```
+
+0.5.0, the same 2-CPU VM, PHP 8.3.6 NTS (4 workers on 2 CPUs share the cores:
+the baseline doubles too):
+
+| workers | no extension | flush_interval=0 | flush_interval=1000 |
+|---:|---:|---:|---:|
+| 1 | 15.4 | 129.2 | 98.9 |
+| 2 | 20.2 | 401.6 | 140.0 |
+| 4 | 44.2 | 823.5 | 201.6 |
+
+php-fpm 8.3.6, 2 workers, 2 clients x 300 requests (the clients run on the
+same 2 CPUs; two runs, so the spread shows):
+
+| configuration | p50 (µs) | p99 (µs) | worker CPU per request (µs) |
+|---|---:|---:|---:|
+| no extension | 104–121 | 314–327 | 83–100 |
+| flush_interval=0 | 1,841–2,163 | 3,119–3,672 | 1,783–1,983 |
+| flush_interval=1000 | 511–736 | 782–1,300 | 500–717 |
+
+With one worker, `flush_interval` changed nothing measurable in php-fpm
+(744 µs p50 against 773). On more cores the gap grows with the number of
+workers calling the same functions. Not measured here: PHP 7.4 (no 7.4 build
+on this VM; the scripts run on it unchanged) and machines with more than 2
+CPUs.
 
 ## Reading the numbers
 

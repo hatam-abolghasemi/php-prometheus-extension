@@ -5,7 +5,7 @@ require __DIR__ . '/vendor/acme/lib.php';
    function under vendor/. Prints the time per iteration. */
 function handle(int $i): int {
     $s = "App\\Controller\\Order$i";
-    $n = (int) str_starts_with($s, 'App') + (int) str_contains($s, 'Order') + substr_count($s, '\\');
+    $n = (int) (strncmp($s, 'App', 3) === 0) + (int) (strpos($s, 'Order') !== false) + substr_count($s, '\\');
     $n += strlen(str_replace('\\', '/', $s)) + (int) preg_match('/Order\d+/', $s);
     return $n + strlen(acme_path("/srv/app/src/$s.php"));
 }
