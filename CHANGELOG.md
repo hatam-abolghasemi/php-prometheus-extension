@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- **Entrypoints: metrics per controller, or any other entry function.**
+  Function metrics say which code is slow; entrypoint metrics say which
+  endpoint, as the application sees it. Name the dispatchers in
+  `php_prometheus.entrypoint_callers` (off while empty); a function one of them
+  calls through a callable is an entrypoint, and gets
+  `php_entrypoint_calls_total{entrypoint,status}`,
+  `php_entrypoint_duration_seconds_total`, the last-value gauge
+  `php_entrypoint_duration_seconds`, `php_entrypoint_memory_peak_bytes_total`
+  and, with `php_prometheus.entrypoint_histogram`,
+  `php_entrypoint_duration_seconds_histogram`. They are always inclusive
+  (everything the entrypoint called, whatever `mode` is), and every call is
+  timed, whatever `sample_rate` is. Internal frames (`call_user_func_array`)
+  and frames matching `php_prometheus.entrypoint_passthrough` (Laravel's
+  `callAction`) are skipped looking for the caller. A call counts only when the
+  dispatcher makes it through a callable decided at runtime
+  (`$controller(...$args)`, `call_user_func_array()`,
+  `$controller->{$method}()`), so a kernel's own helpers, events and
+  constructors are not entrypoints. A controller outside the app's code
+  (Symfony's `ErrorController`) is an entrypoint too, without function series.
+  The README has presets for Symfony 2.8 to 7.4 and Laravel 5.1 to 12; nothing
+  in the extension knows a framework. Checked on a Symfony 6.4 application
+  under php-fpm, with debug mode on and off and both function hooks.
+- **CPU time per entrypoint** (`php_prometheus.entrypoint_cpu`, on with
+  entrypoints): `php_entrypoint_cpu_seconds_total`, two clock reads per
+  request instead of two per call, so per-function CPU (`collect_cpu`) can
+  stay off. Duration minus CPU is time spent waiting, per endpoint. Under
+  coroutines it is an upper bound.
+- **`php_prometheus.entrypoint_label_categories`**: functions of the listed
+  categories (`db,cache,http`) get an `entrypoint` label, `""` outside any
+  entrypoint: which endpoint calls the database, without traces. One series
+  per function and entrypoint, within `max_functions`.
+- **`php_prometheus.max_entrypoints`** (256, 16 to 4096): entrypoints have
+  their own table, so functions over `max_functions` never take their place;
+  beyond it they are counted as `entrypoint="other"`. With entrypoints on,
+  `php_prometheus_entrypoints_tracked` and `php_prometheus_max_entrypoints`.
+- **Grafana: an Entrypoints tab** and an Entrypoint filter: a table of calls,
+  inclusive time, time, CPU and waiting per call, exceptions, aborts and
+  memory, and the busiest, most called, slowest and most waiting entrypoints
+  over time.
+- **`bench/entrypoints.sh`**, and two rows in `bench/run.sh`: about 8 ns more
+  per observed call with `entrypoint_callers` set, and per request about
+  0.1 µs per entrypoint plus 0.4 µs for its CPU time (PHP 8.3, 2 CPUs).
+- **Tests**: entrypoints through internal frames, passthroughs and dynamic
+  method names, a dispatcher's own calls left out, sub-requests, closures,
+  controllers outside the app's code in leaf mode, labels, the entrypoint
+  table overflowing while the function table is full, and the feature off.
+
 ## 0.2.4
 
 ### Fixed
