@@ -655,7 +655,7 @@
         "spec": {
           "id": 7,
           "title": "Pod Status",
-          "description": "One row per pod running the extension: extension and PHP version, mode, function hook, live PHP processes, calls and function time per second over the time range, exceptions in range, and how full its function table is.",
+          "description": "One row per pod running the extension, with its component: extension and PHP version, mode, function hook, live PHP processes, calls and function time per second over the time range, exceptions in range, and how full its function table is.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -673,7 +673,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (pod, namespace, version, php_version, mode, function_hook) (php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"})",
+                        "expr": "label_replace(max by (pod, namespace, version, php_version, mode, function_hook) (php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -867,6 +867,7 @@
                     "options": {
                       "include": {
                         "names": [
+                          "component",
                           "pod",
                           "namespace",
                           "version",
@@ -892,18 +893,19 @@
                       "excludeByName": {},
                       "includeByName": {},
                       "indexByName": {
-                        "pod": 0,
-                        "namespace": 1,
-                        "version": 2,
-                        "php_version": 3,
-                        "mode": 4,
-                        "Value #proc": 6,
-                        "Value #calls": 7,
-                        "Value #busy": 8,
-                        "Value #exc": 9,
-                        "Value #slots": 10,
-                        "Value #other": 11,
-                        "function_hook": 5
+                        "component": 0,
+                        "pod": 1,
+                        "namespace": 2,
+                        "version": 3,
+                        "php_version": 4,
+                        "mode": 5,
+                        "Value #proc": 7,
+                        "Value #calls": 8,
+                        "Value #busy": 9,
+                        "Value #exc": 10,
+                        "Value #slots": 11,
+                        "Value #other": 12,
+                        "function_hook": 6
                       },
                       "renameByName": {
                         "Value #proc": "processes",
@@ -966,6 +968,45 @@
                   }
                 },
                 "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "component"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter component to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-component}&var-component=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
                   {
                     "matcher": {
                       "id": "byName",
@@ -2847,7 +2888,7 @@
         "spec": {
           "id": 20,
           "title": "Functions",
-          "description": "Every function called in the time range: calls, total time, average per call, its share of all function time, exceptions and aborts, and the last call's duration (gone once the function has been idle for php_prometheus.gauge_expiry). Time is as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call. Click a function to focus on it. calls / request: calls divided by entrypoint calls (requests) in the range, empty without php_prometheus.entrypoint_callers.",
+          "description": "Every function called in the time range: calls, total time, average per call, its share of all function time, exceptions and aborts, and the last call's duration (gone once the function has been idle for php_prometheus.gauge_expiry). Time is as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call. Click a function to focus on it. calls / request: calls divided by entrypoint calls (requests) in the range, empty without php_prometheus.entrypoint_callers. Split by (top bar) gives one row per component, per pod, or one for the whole selection; shares and per-request figures are then within the row's component or pod.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -2865,7 +2906,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (name) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) > 0",
+                        "expr": "label_replace(sum by (name, ${split}) (label_replace(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -2889,7 +2930,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (name) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / on () group_left () (sum(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range])) > 0)",
+                        "expr": "label_replace(sum by (name, ${split}) (label_replace(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / on (${split}) group_left () (sum by (${split}) (label_replace(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -2913,7 +2954,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (name) (increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]))",
+                        "expr": "label_replace(sum by (name, ${split}) (label_replace(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -2937,7 +2978,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (name) (increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / (sum by (name) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) > 0)",
+                        "expr": "label_replace(sum by (name, ${split}) (label_replace(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / (sum by (name, ${split}) (label_replace(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -2961,7 +3002,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (name) (increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range])) / scalar(sum(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range])))",
+                        "expr": "label_replace(sum by (name, ${split}) (label_replace(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / on (${split}) group_left () sum by (${split}) (label_replace(increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -2985,7 +3026,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (name) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\", status=\"exception\"}[$__range]))",
+                        "expr": "label_replace(sum by (name, ${split}) (label_replace(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\", status=\"exception\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -3009,7 +3050,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (name) (increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\", status=\"abort\"}[$__range]))",
+                        "expr": "label_replace(sum by (name, ${split}) (label_replace(increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\", status=\"abort\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -3033,7 +3074,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (name) (php_function_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"})",
+                        "expr": "label_replace(max by (name, ${split}) (label_replace(php_function_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\", name=~\"$function\"}, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -3049,12 +3090,9 @@
               "transformations": [
                 {
                   "kind": "Transformation",
-                  "group": "joinByField",
+                  "group": "merge",
                   "spec": {
-                    "options": {
-                      "byField": "name",
-                      "mode": "outer"
-                    }
+                    "options": {}
                   }
                 },
                 {
@@ -3083,6 +3121,8 @@
                     "options": {
                       "include": {
                         "names": [
+                          "component",
+                          "pod",
                           "name",
                           "Value #calls",
                           "Value #perreq",
@@ -3105,15 +3145,17 @@
                       "excludeByName": {},
                       "includeByName": {},
                       "indexByName": {
-                        "name": 0,
-                        "Value #calls": 1,
-                        "Value #perreq": 2,
-                        "Value #time": 3,
-                        "Value #avg": 4,
-                        "Value #share": 5,
-                        "Value #exc": 6,
-                        "Value #abort": 7,
-                        "Value #last": 8
+                        "component": 0,
+                        "pod": 1,
+                        "name": 2,
+                        "Value #calls": 3,
+                        "Value #perreq": 4,
+                        "Value #time": 5,
+                        "Value #avg": 6,
+                        "Value #share": 7,
+                        "Value #exc": 8,
+                        "Value #abort": 9,
+                        "Value #last": 10
                       },
                       "renameByName": {
                         "Value #calls": "calls",
@@ -3176,6 +3218,84 @@
                   }
                 },
                 "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "component"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter component to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-component}&var-component=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "pod"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter pod to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
                   {
                     "matcher": {
                       "id": "byName",
@@ -5290,7 +5410,7 @@
         "spec": {
           "id": 36,
           "title": "Categories",
-          "description": "One row per category in the time range: calls per second, function time per second, average per call and share of all function time. Time is as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call.",
+          "description": "One row per category in the time range: calls per second, function time per second, average per call and share of all function time. Time is as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call. Split by (top bar) gives one row per component, per pod, or one for the whole selection; shares and per-request figures are then within the row's component or pod.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -5308,7 +5428,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (category) (rate(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range])) > 0",
+                        "expr": "label_replace(sum by (category, ${split}) (label_replace(rate(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -5332,7 +5452,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (category) (rate(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]))",
+                        "expr": "label_replace(sum by (category, ${split}) (label_replace(rate(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -5356,7 +5476,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (category) (increase(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range])) / (sum by (category) (increase(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range])) > 0)",
+                        "expr": "label_replace(sum by (category, ${split}) (label_replace(increase(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / (sum by (category, ${split}) (label_replace(increase(php_category_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -5380,7 +5500,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (category) (increase(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range])) / scalar(sum(increase(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range])))",
+                        "expr": "label_replace(sum by (category, ${split}) (label_replace(increase(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / on (${split}) group_left () sum by (${split}) (label_replace(increase(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", category=~\"$category\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -5396,12 +5516,9 @@
               "transformations": [
                 {
                   "kind": "Transformation",
-                  "group": "joinByField",
+                  "group": "merge",
                   "spec": {
-                    "options": {
-                      "byField": "category",
-                      "mode": "outer"
-                    }
+                    "options": {}
                   }
                 },
                 {
@@ -5430,6 +5547,8 @@
                     "options": {
                       "include": {
                         "names": [
+                          "component",
+                          "pod",
                           "category",
                           "Value #calls",
                           "Value #time",
@@ -5448,11 +5567,13 @@
                       "excludeByName": {},
                       "includeByName": {},
                       "indexByName": {
-                        "category": 0,
-                        "Value #calls": 1,
-                        "Value #time": 2,
-                        "Value #avg": 3,
-                        "Value #share": 4
+                        "component": 0,
+                        "pod": 1,
+                        "category": 2,
+                        "Value #calls": 3,
+                        "Value #time": 4,
+                        "Value #avg": 5,
+                        "Value #share": 6
                       },
                       "renameByName": {
                         "Value #calls": "calls / s",
@@ -5511,6 +5632,84 @@
                   }
                 },
                 "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "component"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter component to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-component}&var-component=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "pod"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter pod to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
                   {
                     "matcher": {
                       "id": "byName",
@@ -9433,7 +9632,7 @@
         "spec": {
           "id": 69,
           "title": "Entrypoints",
-          "description": "Every entrypoint called in the time range: calls, total time, average per call, CPU and waiting time per call (waiting = time not on the CPU: I/O, sleep, locks), exceptions and aborts, average memory peak, and the last call's duration. Always inclusive: everything the entrypoint called, whatever the mode. Needs php_prometheus.entrypoint_callers; CPU and waiting need php_prometheus.entrypoint_cpu (on by default). Click an entrypoint to focus on it.",
+          "description": "Every entrypoint called in the time range: calls, total time, average per call, CPU and waiting time per call (waiting = time not on the CPU: I/O, sleep, locks), exceptions and aborts, average memory peak, and the last call's duration. Always inclusive: everything the entrypoint called, whatever the mode. Needs php_prometheus.entrypoint_callers; CPU and waiting need php_prometheus.entrypoint_cpu (on by default). Click an entrypoint to focus on it. Split by (top bar) gives one row per component, per pod, or one for the whole selection; shares and per-request figures are then within the row's component or pod.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -9451,7 +9650,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) > 0",
+                        "expr": "label_replace(sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9475,7 +9674,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]))",
+                        "expr": "label_replace(sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9499,7 +9698,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) / (sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) > 0)",
+                        "expr": "label_replace(sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / (sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9523,7 +9722,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) / (sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) > 0)",
+                        "expr": "label_replace(sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / (sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9547,7 +9746,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "clamp_min((sum by (entrypoint) (increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) - sum by (entrypoint) (increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]))) / (sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) > 0), 0)",
+                        "expr": "label_replace(clamp_min((sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) - sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\"))) / (sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0), 0), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9571,7 +9770,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__range])) > 0",
+                        "expr": "label_replace(sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9595,7 +9794,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"abort\"}[$__range])) > 0",
+                        "expr": "label_replace(sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"abort\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9619,7 +9818,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) / (sum by (entrypoint) (increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range])) > 0)",
+                        "expr": "label_replace(sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / (sum by (entrypoint, ${split}) (label_replace(increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9643,7 +9842,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (entrypoint) (php_entrypoint_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})",
+                        "expr": "label_replace(max by (entrypoint, ${split}) (label_replace(php_entrypoint_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -9659,12 +9858,9 @@
               "transformations": [
                 {
                   "kind": "Transformation",
-                  "group": "joinByField",
+                  "group": "merge",
                   "spec": {
-                    "options": {
-                      "byField": "entrypoint",
-                      "mode": "outer"
-                    }
+                    "options": {}
                   }
                 },
                 {
@@ -9693,6 +9889,8 @@
                     "options": {
                       "include": {
                         "names": [
+                          "component",
+                          "pod",
                           "entrypoint",
                           "Value #calls",
                           "Value #time",
@@ -9716,16 +9914,18 @@
                       "excludeByName": {},
                       "includeByName": {},
                       "indexByName": {
-                        "entrypoint": 0,
-                        "Value #calls": 1,
-                        "Value #time": 2,
-                        "Value #avg": 3,
-                        "Value #cpu": 4,
-                        "Value #wait": 5,
-                        "Value #exc": 6,
-                        "Value #abort": 7,
-                        "Value #mem": 8,
-                        "Value #last": 9
+                        "component": 0,
+                        "pod": 1,
+                        "entrypoint": 2,
+                        "Value #calls": 3,
+                        "Value #time": 4,
+                        "Value #avg": 5,
+                        "Value #cpu": 6,
+                        "Value #wait": 7,
+                        "Value #exc": 8,
+                        "Value #abort": 9,
+                        "Value #mem": 10,
+                        "Value #last": 11
                       },
                       "renameByName": {
                         "Value #calls": "calls",
@@ -9789,6 +9989,84 @@
                   }
                 },
                 "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "component"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter component to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-component}&var-component=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "pod"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter pod to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
                   {
                     "matcher": {
                       "id": "byName",
@@ -10909,7 +11187,7 @@
         "spec": {
           "id": 75,
           "title": "Connection Targets",
-          "description": "Every target connected to in the time range, by client type and persistence: connects, failed connects, average and last connect time. The target is read from the connect call (host:port, unix:<path> or localhost), never credentials; type http is curl. Needs php_prometheus.connections (on by default). Click a target to focus on it.",
+          "description": "Every target connected to in the time range, by client type and persistence: connects, failed connects, average and last connect time. The target is read from the connect call (host:port, unix:<path> or localhost), never credentials; type http is curl. Needs php_prometheus.connections (on by default). Click a target to focus on it. Split by (top bar) gives one row per component, per pod, or one for the whole selection; shares and per-request figures are then within the row's component or pod.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -10927,7 +11205,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, target, persistent) (increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"ok\"}[$__range]))",
+                        "expr": "label_replace(sum by (type, target, persistent, ${split}) (label_replace(increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"ok\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -10951,7 +11229,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, target, persistent) (increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range]))",
+                        "expr": "label_replace(sum by (type, target, persistent, ${split}) (label_replace(increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -10975,7 +11253,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, target, persistent) (increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__range])) / (sum by (type, target, persistent) (increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__range])) > 0)",
+                        "expr": "label_replace(sum by (type, target, persistent, ${split}) (label_replace(increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) / (sum by (type, target, persistent, ${split}) (label_replace(increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}[$__range]), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")) > 0), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -10999,7 +11277,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (type, target, persistent) (php_connection_connect_seconds{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"})",
+                        "expr": "label_replace(max by (type, target, persistent, ${split}) (label_replace(php_connection_connect_seconds{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$pod\", target=~\"$target\"}, \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")), \"component\", \"$1\", \"pod\", \"(.+?)-(?:[0-9]+|(?:[bcdfghjklmnpqrstvwxz0-9]{8,10}-)?[bcdfghjklmnpqrstvwxz0-9]{5})\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -11027,6 +11305,8 @@
                     "options": {
                       "include": {
                         "names": [
+                          "component",
+                          "pod",
                           "type",
                           "target",
                           "persistent",
@@ -11047,13 +11327,15 @@
                       "excludeByName": {},
                       "includeByName": {},
                       "indexByName": {
-                        "type": 0,
-                        "target": 1,
-                        "persistent": 2,
-                        "Value #ok": 3,
-                        "Value #err": 4,
-                        "Value #avg": 5,
-                        "Value #last": 6
+                        "component": 0,
+                        "pod": 1,
+                        "type": 2,
+                        "target": 3,
+                        "persistent": 4,
+                        "Value #ok": 5,
+                        "Value #err": 6,
+                        "Value #avg": 7,
+                        "Value #last": 8
                       },
                       "renameByName": {
                         "Value #ok": "connects",
@@ -11112,6 +11394,84 @@
                   }
                 },
                 "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "component"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter component to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-component}&var-component=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "pod"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter pod to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
                   {
                     "matcher": {
                       "id": "byName",
@@ -15419,6 +15779,41 @@
           "multi": true,
           "includeAll": true,
           "allowCustomValue": true
+        }
+      },
+      {
+        "kind": "CustomVariable",
+        "spec": {
+          "name": "split",
+          "query": "component : component, pod : pod, total : php_dashboard_no_split",
+          "current": {
+            "text": "component",
+            "value": "component"
+          },
+          "options": [
+            {
+              "text": "component",
+              "value": "component",
+              "selected": true
+            },
+            {
+              "text": "pod",
+              "value": "pod",
+              "selected": false
+            },
+            {
+              "text": "total",
+              "value": "php_dashboard_no_split",
+              "selected": false
+            }
+          ],
+          "multi": false,
+          "includeAll": false,
+          "allowCustomValue": false,
+          "label": "Split by",
+          "hide": "dontHide",
+          "skipUrlSync": false,
+          "description": "How the tables group their rows: one per component, one per pod, or one for everything selected."
         }
       }
     ]

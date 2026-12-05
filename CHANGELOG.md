@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Grafana: tables per component or pod.** A Split by choice in the top bar
+  (component by default, pod, or total) groups the Functions, Entrypoints,
+  Connection Targets and Categories tables, with component and pod columns
+  you can click to filter. Shares and calls per request are then within the
+  row's component or pod. Pod Status gets a component column. Component is
+  still read from the pod name, so nothing beyond the extension's own metrics
+  is needed.
+
 ## 1.2.1
 
 ### Changed

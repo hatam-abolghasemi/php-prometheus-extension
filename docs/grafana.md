@@ -21,3 +21,12 @@ empty and every panel still works. Panels for settings that are off
 `collect_cpu`, and `collect_memory` or `collect_sizes` if you turn them off)
 say which setting they need.
 Per-call averages assume `sample_rate = 1`.
+
+Split by, at the end of the bar, decides how the tables (Functions,
+Entrypoints, Connection Targets, Categories) group their rows: one per
+component (the default), one per pod, or `total`, one for everything
+selected. With component or pod, a function's share and its calls per request
+are within its own component or pod, so an API and a consumer built from the
+same code show side by side instead of added together. Click a component or
+pod cell to filter the dashboard to it. Pod Status is always one row per pod
+and shows its component too.
