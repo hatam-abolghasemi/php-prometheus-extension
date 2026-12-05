@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Grafana: 0 where a series has no value, "Needs php_prometheus.…" only
+  when nothing is there.** Series go away when idle, so lines broke into
+  pieces and panels showed the "Needs …" text even with the setting on. Time
+  series panels now draw 0 for every series seen in the time range, at the
+  points where it has no value (no calls, so nothing per call; an empty
+  percentile window), and lines are not connected across gaps. Top 10 panels
+  pick their 10 once, over the whole range (`@ end()`, Prometheus 2.33+ or
+  Mimir), instead of again at every point, so a series no longer drops out
+  and back. A panel shows its text (or "0") only when no series was seen in
+  the range, which for a "Needs …" panel means its setting is off. Stat
+  panels show 0 when the metric they need was seen in the range. The
+  duration heatmap and the per-pod panels are unchanged.
+
 ## 1.2.0
 
 ### Added
