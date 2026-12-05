@@ -47,7 +47,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.functions",       "app",           PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.exclude_paths",   DEFAULT_EXCLUDE_PATHS, PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.app_categories",  DEFAULT_APP_CATEGORIES, PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.app_constructors", "1",            PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.app_constructors", "0",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.include",         "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.exclude",         DEFAULT_EXCLUDE, PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.sample_rate",     "1",             PHP_INI_SYSTEM, NULL)
@@ -481,7 +481,7 @@ static void parse_config(void)
 	pp_cfg.enable = ini_bool("php_prometheus.enable", false);
 	parse_mode();
 	parse_functions();
-	pp_cfg.app_constructors = ini_bool("php_prometheus.app_constructors", true);
+	pp_cfg.app_constructors = ini_bool("php_prometheus.app_constructors", false);
 	pp_cfg.sample_rate = ini_uint("php_prometheus.sample_rate", 1, 1000000, 1);
 	pp_cfg.max_functions = ini_uint("php_prometheus.max_functions", 64, 16384, 4096);
 	pp_cfg.max_stack = ini_uint("php_prometheus.max_stack", 64, 8192, 512);

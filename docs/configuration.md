@@ -32,7 +32,7 @@ empty there is no listener and no line.
 | `php_prometheus.functions` | `app` | `app`: your own functions and the built-ins of `app_categories`; `all`: every function ([below](#what-is-tracked)) |
 | `php_prometheus.exclude_paths` | `*/vendor/*,*/var/cache/*` | comma-separated globs on the file a function is defined in; with `functions = app`, functions from matching files are not observed |
 | `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | with `functions = app`, the categories whose built-ins are observed: where code waits, not where it computes |
-| `php_prometheus.app_constructors` | `1` | with `functions = app`, also observe constructors defined in your code; `0`: leave them out |
+| `php_prometheus.app_constructors` | `0` | with `functions = app`, `1` also observes constructors defined in your code |
 | `php_prometheus.include` | empty | comma-separated globs; only matching functions get their own series, the rest go to `name="other"`; a match is observed even outside the app's code |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,...` | comma-separated globs; matching functions are not observed at all |
 | `php_prometheus.sample_rate` | `1` | time 1 call in N; every call is still counted |
@@ -84,7 +84,8 @@ With the default `functions = app`, a function is observed when it is:
 - **yours**: a PHP function, method or closure defined in a file that doesn't
   match `exclude_paths` (default `*/vendor/*,*/var/cache/*`: where Composer
   installs libraries and frameworks, and Symfony's generated code),
-  constructors included (`app_constructors = 0` leaves them out);
+  except constructors, whose time stays in the function that ran `new`
+  (`app_constructors = 1` observes them too);
 - **a built-in where code waits**, in a category listed in `app_categories`:
   `db` (PDO, mysqli, pgsql, MongoDB, …), `cache` (Redis, Memcached, APCu),
   `http` (curl), `net`, `fs`, `proc` (`exec`, `proc_open`, …) and `sleep`,

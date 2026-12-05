@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1
 
 ### Changed
 
@@ -17,11 +17,14 @@
   `entrypoint_label_categories = db,cache,http`, `entrypoint_errors = 1`,
   `entrypoint_connections = 1`, `connection_lifetime = 1`,
   `collect_cpu = 1` (only for functions averaging `cpu_min_duration`, 1 ms),
-  `app_constructors = 1`, `max_functions = 4096` (was 1024: a framework app
+  `max_functions = 4096` (was 1024: a framework app
   ran about 900 of its own functions within an hour on staging) and
-  `slot_idle_expiry = 300` (was 3600). Changing defaults breaks
-  [stability](docs/stability.md)'s promise for 1.x, so the release with this
-  is 2.0.0.
+  `slot_idle_expiry = 300` (was 3600). Constructors of your code stay
+  unobserved (`app_constructors = 0`): their time already counts in the
+  function that ran `new`. This changes defaults within 1.x,
+  against [stability](docs/stability.md)'s promise; it ships as 1.2.1 because
+  nobody runs the extension yet. If you do, add `php_prometheus.enable = 1`
+  before upgrading.
 - **Grafana: 0 where a series has no value, "Needs php_prometheus.…" only
   when nothing is there.** Series go away when idle, so lines broke into
   pieces and panels showed the "Needs …" text even with the setting on. Time

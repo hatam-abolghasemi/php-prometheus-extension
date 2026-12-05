@@ -1048,7 +1048,7 @@ the setting and uses the default.
 | `php_prometheus.functions` | `app` | `app`: user functions outside `exclude_paths` and categorized built-ins; `all` |
 | `php_prometheus.exclude_paths` | `*/vendor/*,*/var/cache/*` | comma-separated globs on the defining file's full path |
 | `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | categories whose built-ins `functions = app` observes |
-| `php_prometheus.app_constructors` | `1` | bool: with `functions = app`, observe constructors defined in the app's code |
+| `php_prometheus.app_constructors` | `0` | bool: with `functions = app`, observe constructors defined in the app's code |
 | `php_prometheus.include` | empty (all) | comma-separated globs on display names |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists` | same |
 | `php_prometheus.sample_rate` | `1` | integer 1 to 1000000; 1 = time every call |
