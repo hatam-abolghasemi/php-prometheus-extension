@@ -9,7 +9,9 @@ Connections, Categories, Resources and Runtime. Import it under Dashboards → N
 The bar at the top filters every tab: cluster (`k8s_source_cluster`), one
 namespace, component and pod, the labels a Kubernetes scrape usually adds.
 Component is the Deployment, StatefulSet, DaemonSet or CronJob, read from the
-pod name, so it needs no kube-state-metrics. Each tab adds its own filters:
+pod name, so it needs no kube-state-metrics, and it narrows every panel even
+while Pod is All; a hidden `pod_suffix` constant holds the pod-name suffixes it
+strips. Each tab adds its own filters:
 category and function on Functions and Resources, category on Categories,
 entrypoint on Entrypoints, client type and target on Connections. Top panels
 show 10. Where your scrapes carry no cluster label, the Cluster filter stays

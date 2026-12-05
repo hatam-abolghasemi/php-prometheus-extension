@@ -12,6 +12,17 @@
   still read from the pod name, so nothing beyond the extension's own metrics
   is needed.
 
+### Fixed
+
+- **Grafana: Component filters every panel.** Panels filtered on Pod only,
+  so with Pod set to All a chosen component changed nothing, and the
+  component list missed pods whose names didn't fit its pattern. Every query
+  now also matches the pod name against the chosen components plus a pod
+  suffix (StatefulSet ordinal, DaemonSet or Job hash, Deployment ReplicaSet
+  and pod hash, CronJob job and pod hash), which also keeps component `api`
+  from matching pods of `api-worker`. Pod Status drops its namespace column:
+  the dashboard shows one namespace at a time.
+
 ## 1.2.1
 
 ### Changed
