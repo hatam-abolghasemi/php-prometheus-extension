@@ -13,17 +13,17 @@
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-04</date>
+ <date>2026-12-05</date>
  <version>
-  <release>1.2.0</release>
-  <api>1.2.0</api>
+  <release>1.2.1</release>
+  <api>1.2.1</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Connections by entrypoint (php_prometheus.entrypoint_connections, off by default), and curl connections a live handle can reuse in php_connections_open{type="http"} with connection_lifetime. See CHANGELOG.md.</notes>
+ <notes>Off until php_prometheus.enable = 1, with defaults for a typical containerized Symfony app (each overridable); Grafana draws 0 where a series has no value. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
