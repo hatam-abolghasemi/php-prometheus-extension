@@ -8,6 +8,8 @@ php_prometheus.enable=1
 php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19829
 php_prometheus.mode=inclusive
+php_prometheus.app_constructors=0
+php_prometheus.entrypoint_label_categories=
 --FILE--
 <?php
 require __DIR__ . '/pp.inc';
