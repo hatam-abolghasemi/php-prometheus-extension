@@ -933,8 +933,10 @@ static bool scrape_step(conn_t *c, out_t *o)
 				return true;
 			}
 			/* name="other", one series per category: its hidden slot. No
-			 * last-value gauge: a hidden slot can't tell which call was last */
-			while (c->fam != F_LAST && c->idx < ns + pp_hdr->ncats) {
+			 * last-value gauge: a hidden slot can't tell which call was last.
+			 * Without function_metrics every call lands there: the category
+			 * totals say the same, so none */
+			while (c->fam != F_LAST && (pp_hdr->flags & PP_F_FN) && c->idx < ns + pp_hdr->ncats) {
 				uint32_t k = c->idx++ - ns;
 				snap_t v;
 				memset(&v, 0, sizeof(v));
@@ -1274,9 +1276,11 @@ static bool scrape_step(conn_t *c, out_t *o)
 						__atomic_load_n(&pp_hdr->conns_untracked, __ATOMIC_RELAXED), false);
 				}
 			}
-			o_simple(o, "php_prometheus_overflow_calls_total", "counter",
-				"Calls counted under name=\"other\": functions over max_functions or outside include.",
-				c->other.calls[0] + c->other.calls[1] + c->other.calls[2], false);
+			if (pp_hdr->flags & PP_F_FN) {
+				o_simple(o, "php_prometheus_overflow_calls_total", "counter",
+					"Calls counted under name=\"other\": functions over max_functions or outside include.",
+					c->other.calls[0] + c->other.calls[1] + c->other.calls[2], false);
+			}
 			o_simple(o, "php_prometheus_recycled_slots_total", "counter",
 				"Named slots freed after php_prometheus.slot_idle_expiry seconds without a call, "
 				"while the table was over 90% full; their counts stay in the category totals.",

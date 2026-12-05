@@ -62,6 +62,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.categories",      "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.duration_histogram", "0",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.category_histogram", "0",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.function_metrics", "0",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.last_duration",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "300",         PHP_INI_SYSTEM, NULL)
@@ -481,6 +482,7 @@ static void parse_config(void)
 	pp_cfg.enable = ini_bool("php_prometheus.enable", false);
 	parse_mode();
 	parse_functions();
+	pp_cfg.function_metrics = ini_bool("php_prometheus.function_metrics", false);
 	pp_cfg.app_constructors = ini_bool("php_prometheus.app_constructors", false);
 	pp_cfg.sample_rate = ini_uint("php_prometheus.sample_rate", 1, 1000000, 1);
 	pp_cfg.max_functions = ini_uint("php_prometheus.max_functions", 64, 16384, 4096);
@@ -545,12 +547,13 @@ static void build_startup_line(void)
 	snprintf(ms, sizeof(ms), "%u", pp_cfg.max_stack);
 	snprintf(pp_cfg.startup_line, sizeof(pp_cfg.startup_line),
 		"php_prometheus " PHP_PROMETHEUS_VERSION ": PHP %s, function_hook=%s (%s), listen=%s%s, "
-		"functions=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s, "
+		"functions=%s%s, function_metrics=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s, "
 		"entrypoint_callers=\"%s\"%s\n",
 		pp_cfg.php_version,
 		pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer", hook_reason,
 		ini("php_prometheus.listen"), dflt("php_prometheus.listen", DEFAULT_LISTEN),
 		pp_cfg.app_only ? "app" : "all", dflt("php_prometheus.functions", "app"),
+		pp_cfg.function_metrics ? "1" : "0", dflt("php_prometheus.function_metrics", "0"),
 		modes[pp_cfg.mode], dflt("php_prometheus.mode", "self"),
 		ini("php_prometheus.exclude_paths"), dflt("php_prometheus.exclude_paths", DEFAULT_EXCLUDE_PATHS),
 		mf, dflt("php_prometheus.max_functions", "4096"),

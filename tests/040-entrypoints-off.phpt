@@ -2,6 +2,7 @@
 Without entrypoint_callers there are no php_entrypoint_* series; an unknown label category warns once
 --INI--
 php_prometheus.enable=1
+php_prometheus.function_metrics=1
 php_prometheus.entrypoint_callers=
 ; counts as each call ends, so a scrape mid-request sees them
 php_prometheus.flush_interval=0

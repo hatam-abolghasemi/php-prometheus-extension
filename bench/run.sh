@@ -6,7 +6,7 @@
 set -euo pipefail
 PHP=$1; SO=$(realpath "$2"); N=${3:-1000000}; RUNS=${4:-7}
 HERE=$(cd "$(dirname "$0")" && pwd)
-EXT="-d extension=$SO -d php_prometheus.enable=1 -d php_prometheus.listen="
+EXT="-d extension=$SO -d php_prometheus.enable=1 -d php_prometheus.function_metrics=1 -d php_prometheus.listen="
 
 median() { sort -n | awk '{a[NR]=$1} END {print a[int((NR+1)/2)]}'; }
 measure() { # args: extra php flags

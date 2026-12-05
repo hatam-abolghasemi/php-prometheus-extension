@@ -2,6 +2,7 @@
 entrypoint_connections: connects and curl transfers by the entrypoint that made them, "" outside any; per-target series unchanged
 --INI--
 php_prometheus.enable=1
+php_prometheus.function_metrics=1
 php_prometheus.listen=127.0.0.1:19859
 php_prometheus.flush_interval=0
 php_prometheus.entrypoint_callers="Kernel::handleRaw"

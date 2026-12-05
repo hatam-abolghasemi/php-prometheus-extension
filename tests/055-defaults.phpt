@@ -8,7 +8,7 @@ var_dump(extension_loaded('php_prometheus'));
 // not enabled: no listener
 $s = @fsockopen('127.0.0.1', 19855, $errno, $errstr, 0.5);
 var_dump($s === false);
-foreach (['enable', 'exclude_paths', 'entrypoint_callers', 'entrypoint_label_categories',
+foreach (['enable', 'function_metrics', 'exclude_paths', 'entrypoint_callers', 'entrypoint_label_categories',
           'entrypoint_errors', 'entrypoint_connections', 'collect_cpu', 'app_constructors',
           'connection_lifetime', 'connections', 'max_functions', 'slot_idle_expiry'] as $k) {
     echo $k, '=', ini_get('php_prometheus.' . $k), "\n";
@@ -18,6 +18,7 @@ foreach (['enable', 'exclude_paths', 'entrypoint_callers', 'entrypoint_label_cat
 bool(true)
 bool(true)
 enable=0
+function_metrics=0
 exclude_paths=*/vendor/*,*/var/cache/*
 entrypoint_callers=Symfony\Component\HttpKernel\HttpKernel::handleRaw
 entrypoint_label_categories=db,cache,http

@@ -6,8 +6,8 @@ Every metric, its labels and what it counts, and how many series to expect.
 
 | Metric | Type | Labels | Default |
 |---|---|---|---|
-| `php_function_calls_total` | counter | `name`, `category`, `status` | on |
-| `php_function_duration_seconds_total` | counter | `name`, `category` | on |
+| `php_function_calls_total` | counter | `name`, `category`, `status` | `function_metrics` |
+| `php_function_duration_seconds_total` | counter | `name`, `category` | `function_metrics` |
 | `php_function_duration_seconds` | gauge, last value | `name`, `category` | `last_duration`; expires after `gauge_expiry` |
 | `php_function_duration_seconds_histogram` | histogram | `name`, `category` | `duration_histogram` |
 | `php_function_cpu_seconds_total` | counter | `name`, `category` | `collect_cpu` |
@@ -43,6 +43,12 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_prometheus_*` | | | about the extension itself |
 
 Each metric's `# HELP` line says exactly what it counts. In short:
+
+- `php_function_*` need `function_metrics = 1`, except the series of
+  functions in `entrypoint_label_categories` (labelled by entrypoint), which
+  are written either way while entrypoints are on. With `function_metrics = 0`
+  calls still count in `php_category_*`, and there is no `name="other"`
+  series and no `php_prometheus_overflow_calls_total`.
 
 - `status="abort"` means the call never returned or threw: `exit()`, a fatal
   error or a timeout ended it.

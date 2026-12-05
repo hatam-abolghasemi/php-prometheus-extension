@@ -595,7 +595,9 @@ pp_slot *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t esl
  *  - excluded (exclude, or functions=app and outside the app's code, unless
  *    include or a user category names it): not observed at all (no handlers,
  *    no time, not a "child")
- *  - outside include: observed, counted in its category's hidden slot ("other")
+ *  - outside include, or function_metrics off (except a function of
+ *    entrypoint_label_categories, with entrypoints on): observed, counted in
+ *    its category's hidden slot, so in the category totals only
  *  - otherwise: its own named slot, or the hidden slot when the table is full
  */
 pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
@@ -613,7 +615,9 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 			|| (pp_cfg.app_only && !included && !user_rule && outside_app(f, r.cat))) {
 		r.flags = PP_CE_EXCLUDED;
 		r.slot = r.cat;
-	} else if (pp_cfg.include.n && !included) {
+	} else if ((pp_cfg.include.n && !included)
+			|| (!pp_cfg.function_metrics
+				&& !(pp_cfg.entrypoints && (pp_cfg.entry_label_cats & (UINT32_C(1) << r.cat))))) {
 		r.slot = r.cat;
 	} else {
 		r.slot = PP_SLOT_PENDING; /* leaf mode must not spend slots on non-leaves */

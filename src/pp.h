@@ -157,6 +157,7 @@ typedef struct {
 #define PP_F_CONN_LIFE 4096u /* php_connections_open, php_connection_age_seconds_max */
 #define PP_F_EP_ERR    8192u /* php_entrypoint_errors_total */
 #define PP_F_EP_CONN   16384u /* php_entrypoint_connection*_, php_entrypoint_http_client_requests_total */
+#define PP_F_FN        32768u /* function_metrics: php_function_* beyond the entrypoint-labelled ones */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -220,6 +221,7 @@ typedef struct {
 	bool     entry_errors;   /* entrypoint_errors: php_entrypoint_errors_total */
 	bool     entry_connections; /* entrypoint_connections: connects and curl transfers by entrypoint */
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
+	bool     function_metrics; /* a series per function; off: categories, and entrypoint-labelled functions only */
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
 	uint32_t slot_idle_expiry_s;

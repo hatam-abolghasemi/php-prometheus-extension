@@ -4,6 +4,7 @@ connections: curl transfers, new and reused connections, phases, curl_multi, fai
 <?php if (!function_exists('curl_init') || !function_exists('proc_open')) die('skip curl and proc_open'); ?>
 --INI--
 php_prometheus.enable=1
+php_prometheus.function_metrics=1
 php_prometheus.listen=127.0.0.1:19845
 --FILE--
 <?php

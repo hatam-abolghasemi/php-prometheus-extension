@@ -4,6 +4,7 @@ flush_interval: counts are held per process and added at request end or after th
 <?php if (!function_exists('pcntl_fork')) die('skip pcntl not available'); ?>
 --INI--
 php_prometheus.enable=1
+php_prometheus.function_metrics=1
 php_prometheus.listen=127.0.0.1:19853
 php_prometheus.flush_interval=1000
 php_prometheus.mode=inclusive

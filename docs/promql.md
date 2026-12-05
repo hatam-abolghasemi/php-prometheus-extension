@@ -88,3 +88,31 @@ Average memory a call needs while working (needs `collect_memory`):
 sum by (name) (rate(php_function_memory_peak_bytes_total[5m]))
   / sum by (name) (rate(php_function_calls_total[5m]))
 ```
+
+## Short-lived processes
+
+A cron run, or any process that ends within a scrape or two, is first scraped
+with its final values, so `rate()` and `increase()` count it as 0. Count a
+series that did not exist when the window started from 0 instead
+([workloads](workloads.md#counting-a-run-from-0)):
+
+```promql
+# calls per function over the last hour, runs that started within it included
+sum by (name) (
+  (max_over_time(php_function_calls_total[1h]) unless php_function_calls_total offset 1h)
+    or increase(php_function_calls_total[1h])
+)
+```
+
+For a rate, divide by the window in seconds:
+
+```promql
+sum by (name) (
+  (max_over_time(php_function_duration_seconds_total[5m]) unless php_function_duration_seconds_total offset 5m)
+    or increase(php_function_duration_seconds_total[5m])
+) / 300
+```
+
+The same form works for every counter here, histogram buckets included. It
+reads each series three times instead of once.
+

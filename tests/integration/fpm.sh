@@ -31,7 +31,7 @@ listen.mode = 0666
 pm = static
 pm.max_children = 4
 CONF
-  "$FPM" -n -R -y "$DIR/fpm.conf" -d extension="$SO" -d php_prometheus.enable=1 -d php_prometheus.listen=127.0.0.1:$PORT \
+  "$FPM" -n -R -y "$DIR/fpm.conf" -d extension="$SO" -d php_prometheus.enable=1 -d php_prometheus.function_metrics=1 -d php_prometheus.listen=127.0.0.1:$PORT \
     -d php_prometheus.mode=inclusive -d php_prometheus.app_categories=db,cache,http,net,fs,proc,sleep,json \
     -d php_prometheus.app_constructors=1 -d memory_limit=32M ${PP_INI:-} &
   for _ in $(seq 100); do [ -S "$DIR/fpm.sock" ] && [ -s "$DIR/fpm.pid" ] && break; sleep 0.1; done

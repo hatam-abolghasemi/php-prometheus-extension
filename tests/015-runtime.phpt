@@ -2,6 +2,7 @@
 Errors, garbage collection and autoloading are counted
 --INI--
 php_prometheus.enable=1
+php_prometheus.function_metrics=1
 php_prometheus.listen=127.0.0.1:19815
 --FILE--
 <?php

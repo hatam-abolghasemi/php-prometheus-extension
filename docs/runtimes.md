@@ -76,10 +76,16 @@ port, and Prometheus scrapes the range.
 
 Every PHP process group starts its own listener, which lives as long as the
 group. That's what you want for long-running CLI workers (queue consumers,
-Swoole servers). For one-shot commands like `composer` or crons it is harmless
-(when the port is taken, for example by php-fpm, the listener retries quietly
-and warns once only if the command still runs after 30 seconds) but wasteful,
-so turn it on only where it is needed: put `php_prometheus.enable = 1` in
-php-fpm's configuration (`/etc/php/8.3/fpm/conf.d/`) rather than one shared
-by every SAPI. Where one ini serves both (a container image), turn it off per
+Swoole servers). A one-shot command usually ends before Prometheus scrapes it;
+for a cron you want metrics from, keep the process up after the work and count
+each run from 0 in the queries ([workloads](workloads.md#cron-functions-on-and-stay-up-to-be-scraped)):
+no Pushgateway needed.
+
+For commands you don't want metrics from, like `composer` or `cache:clear`, it
+is harmless (when the port is taken, for example by php-fpm, the listener
+retries quietly and warns once only if the command still runs after 30
+seconds) but wasteful, so turn it on only where it is needed: put
+`php_prometheus.enable = 1` in php-fpm's configuration
+(`/etc/php/8.3/fpm/conf.d/`) or the cron's own ini, rather than one shared by
+every SAPI. Where one ini serves both (a container image), turn it off per
 command: `php -d php_prometheus.enable=0 bin/console cache:clear`.

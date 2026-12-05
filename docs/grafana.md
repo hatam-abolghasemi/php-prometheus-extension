@@ -9,7 +9,9 @@ Connections, Categories, Resources and Runtime. Import it under Dashboards → N
 The bar at the top filters every tab: cluster (`k8s_source_cluster`), one
 namespace, component and pod, the labels a Kubernetes scrape usually adds.
 Component is the Deployment, StatefulSet, DaemonSet or CronJob, read from the
-pod name, so it needs no kube-state-metrics. Each tab adds its own filters:
+pod name, so it needs no kube-state-metrics, and it narrows every panel, also
+while Pod is All (a hidden `pod_suffix` constant holds the pod-name suffixes it
+strips). Each tab adds its own filters:
 category and function on Functions and Resources, category on Categories,
 entrypoint on Entrypoints, client type and target on Connections. Top panels
 show 10. Where your scrapes carry no cluster label, the Cluster filter stays
@@ -19,5 +21,25 @@ empty and every panel still works. Panels for settings that are off
 `entrypoint_errors`,
 `entrypoint_label_categories`,
 `collect_cpu`, and `collect_memory` or `collect_sizes` if you turn them off)
-say which setting they need.
+say which setting they need. With `function_metrics = 0` (the default, for
+APIs) the Functions and Resources tabs show only the database, cache and HTTP
+functions labelled by entrypoint; Categories and the category panels of
+Overview are complete either way.
 Per-call averages assume `sample_rate = 1`.
+
+The tables (Functions, Entrypoints, Connection Targets, Categories) have one
+row per component: a share or calls per request is within its component. The
+component's colour is its workload kind, read from the pod name like the
+component: blue Deployment, purple CronJob, green StatefulSet, yellow
+DaemonSet or Job, grey anything else. A plain Job's pod is named like a
+DaemonSet's, so it shows yellow. Per-pod panels, Pod Status included, are in
+the collapsed "Per pod" rows of Overview and Runtime: on a production
+namespace with many pods they are useful one pod at a time, not at a glance.
+
+Every counter panel counts a series that first appears inside its window from
+0 ([workloads](workloads.md#counting-a-run-from-0)), so a cron run that lingers
+for a scrape shows on every tab like any other component, and a function first
+called in a long-running process counts from its first call. A short-lived
+series draws as a block about one rate interval wide; table and stat totals
+are exact.
+

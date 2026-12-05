@@ -2,6 +2,7 @@
 connections=0: no connection series, no target slots
 --INI--
 php_prometheus.enable=1
+php_prometheus.function_metrics=1
 php_prometheus.listen=127.0.0.1:19850
 php_prometheus.connections=0
 --FILE--

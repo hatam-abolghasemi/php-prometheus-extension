@@ -2,6 +2,7 @@
 connections: socket connects by target, with status, persistence and time
 --INI--
 php_prometheus.enable=1
+php_prometheus.function_metrics=1
 php_prometheus.entrypoint_callers=
 php_prometheus.listen=127.0.0.1:19842
 --FILE--

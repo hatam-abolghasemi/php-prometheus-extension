@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.2.2
+
+### Changed
+
+- **Breaking: a series per function is off by default, for APIs.** New
+  setting `php_prometheus.function_metrics` (default `0`). Off, calls are
+  still observed and counted in their category (`php_category_*`), and the
+  database, cache and HTTP functions labelled by entrypoint
+  (`entrypoint_label_categories`) keep their series; every other function has
+  none, and `name="other"` and `php_prometheus_overflow_calls_total` are not
+  written. Entrypoints, errors and connections are unchanged. Set
+  `php_prometheus.function_metrics = 1` for queue consumers and crons, or
+  anywhere you want function series back as before. Calls cost the same
+  either way: this saves series, not CPU (`exclude = *` saves both, and drops
+  the categories). Like 1.2.1, this changes a default within 1.x, against
+  [stability](docs/stability.md)'s promise, because nobody runs the extension
+  yet.
+- **Grafana: per-pod panels in collapsed rows.** Pod Status and the per-pod
+  charts of Overview and Runtime moved to collapsed "Per pod" rows. Pod Status
+  shows the component and no longer the namespace.
+
+### Added
+
+- **Crons without a Pushgateway.** [Workloads](docs/workloads.md) describes
+  how a one-shot command is kept up after its work until Prometheus scrapes it
+  (a shutdown function from `auto_prepend_file`, run after every other one,
+  whatever the outcome, exit code kept) and how queries count each run from 0:
+  a series that did not exist when the window started counts at its whole
+  value, `(max_over_time(x[w]) unless x offset w) or increase(x[w])`. Also what
+  to turn on per workload: function series off for APIs (the new default), on
+  for queue consumers and crons.
+- **Grafana: every counter panel counts new series from 0**, with the rule
+  above: cron runs show on every tab, and a function first called in a
+  long-running process counts from its first call. Each counter query reads
+  its series three times instead of once.
+- **Grafana: tables per component.** Functions, Entrypoints, Connection Targets
+  and Categories have one row per component, coloured by workload kind
+  (Deployment, CronJob, StatefulSet, DaemonSet or Job), both read from the pod
+  name. Columns are styled by meaning: pills for categories, client types and
+  versions, thresholds for durations and memory, gauges for shares.
+
+### Fixed
+
+- **Grafana: Component filters every panel.** Panels filtered on Pod only, so
+  with Pod set to All a chosen component changed nothing, and the component
+  list missed pods whose names didn't fit its pattern. Every query now also
+  matches the pod name against the components plus a pod suffix, which keeps
+  component `api` from matching pods of `api-worker`.
+
 ## 1.2.1
 
 ### Changed

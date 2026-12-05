@@ -2,6 +2,7 @@
 Entrypoints: a controller outside the app's code is an entrypoint without a function series, and no one's parent
 --INI--
 php_prometheus.enable=1
+php_prometheus.function_metrics=1
 ; counts as each call ends, so a scrape mid-request sees them
 php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19837

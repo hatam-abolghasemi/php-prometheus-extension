@@ -30,13 +30,17 @@ What you get:
 
 - **Your functions**: calls by outcome, time, memory and argument sizes, for
   the code outside `vendor/` and PHP's own database, cache, HTTP and file
-  calls. Framework internals and small built-ins stay out.
+  calls, with `function_metrics = 1` (for workers and crons; APIs get the
+  category totals). Framework internals and small built-ins stay out.
 - **Your endpoints**: time, CPU, memory, errors, connects and database time per
   controller or route ([entrypoints](docs/entrypoints.md)).
 - **Your dependencies**: which databases, caches, brokers and HTTP hosts the
   app connects to, how often, how long it takes, and how many connections are
   open ([connections](docs/connections.md)).
 - **The runtime**: errors by level, garbage collection, autoloading.
+- **Your crons, without a Pushgateway**: a command that runs for a second is
+  kept up for a scrape, and the queries count each run from 0
+  ([workloads](docs/workloads.md)).
 - **Cheap and out of the way**: about 100 ns per observed call, no
   allocation or lock on the hot path, syscalls only for functions slow
   enough to need CPU time, and a separate process serves
@@ -53,7 +57,7 @@ php-fpm and restart it:
 curl -fsSL https://raw.githubusercontent.com/hatam-abolghasemi/php-prometheus-extension/main/install.sh | sudo sh
 echo 'php_prometheus.enable = 1' | sudo tee /etc/php/8.3/fpm/conf.d/99-php_prometheus-enable.ini
 sudo systemctl restart php8.3-fpm
-curl -s 127.0.0.1:9970/metrics | grep '^php_function_calls_total' | head
+curl -s 127.0.0.1:9970/metrics | grep -E '^php_(entrypoint|category)_calls_total' | head
 ```
 
 In a container built on an official `php` image:
@@ -67,8 +71,10 @@ EXPOSE 9970
 `php_prometheus.enable = 1` is the only setting needed. Point Prometheus at
 port `9970` and import the [Grafana dashboard](grafana/php-dashboard.json).
 
-The defaults suit a Symfony app as they are: entrypoints, errors and
-connections per endpoint, open connections and CPU time are on. Any of them
+The defaults suit a Symfony API as they are: entrypoints, errors and
+connections per endpoint, time by category, open connections and CPU time
+are on; a series per function is off (`function_metrics = 1` for queue
+consumers and crons, see [workloads](docs/workloads.md)). Any of them
 can be overridden ([configuration](docs/configuration.md)). Laravel's
 settings are in [configuration](docs/configuration.md#what-is-tracked) and
 [entrypoints](docs/entrypoints.md). The listener binds to every interface; on
@@ -86,6 +92,7 @@ a machine reachable from outside, set `php_prometheus.listen =
 | [Metrics](docs/metrics.md) | every metric and label, and how many series to expect |
 | [PromQL starters](docs/promql.md) | queries for the first questions |
 | [Grafana dashboard](docs/grafana.md) | the dashboard's tabs and filters |
+| [Workloads](docs/workloads.md) | what to turn on for APIs, consumers and crons; crons without a Pushgateway |
 | [Runtimes](docs/runtimes.md) | PHP 7, PHP 8.1.0 to 8.1.2, Swoole, RoadRunner, short CLI commands |
 | [Troubleshooting](docs/troubleshooting.md) | what to send when PHP crashes, and limits worth knowing |
 | [Cost](docs/cost.md) | what it costs, and how it differs from a profiler |
