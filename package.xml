@@ -15,15 +15,15 @@
  </lead>
  <date>2026-12-05</date>
  <version>
-  <release>1.2.1</release>
-  <api>1.2.1</api>
+  <release>1.2.2</release>
+  <api>1.2.2</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Off until php_prometheus.enable = 1, with defaults for a typical containerized Symfony app (each overridable); Grafana draws 0 where a series has no value. See CHANGELOG.md.</notes>
+ <notes>Function series off by default (php_prometheus.function_metrics = 1 turns them on), suiting APIs; categories, entrypoints and connections stay. Crons without a Pushgateway, and a dashboard that counts new series from 0. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -47,6 +47,7 @@
     <file name="runtimes.md" role="doc"/>
     <file name="stability.md" role="doc"/>
     <file name="troubleshooting.md" role="doc"/>
+    <file name="workloads.md" role="doc"/>
     <dir name="decisions">
      <file name="0001-language.md" role="doc"/>
     </dir>
@@ -119,6 +120,7 @@
     <file name="052-entrypoint-errors.phpt" role="test"/>
     <file name="053-entrypoint-connections.phpt" role="test"/>
     <file name="054-connections-open-curl.phpt" role="test"/>
+    <file name="056-function-metrics-off.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
