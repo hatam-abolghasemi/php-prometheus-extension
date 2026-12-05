@@ -6,7 +6,7 @@ SW=$(realpath "$1"); SO=$(realpath "$2"); PHP=${3:-php}
 cd "$(dirname "$0")"
 # flush_interval=0: these check exact counts right after the work, and a
 # long-running worker holds its counts until its next call with it on
-EXT="-n -d extension=$SW -d swoole.enable_fiber_mock=1 -d extension=$SO -d php_prometheus.flush_interval=0"
+EXT="-n -d extension=$SW -d swoole.enable_fiber_mock=1 -d extension=$SO -d php_prometheus.enable=1 -d php_prometheus.flush_interval=0"
 fail() { echo "FAIL: $*"; exit 1; }
 
 for mode in self inclusive; do
@@ -16,7 +16,7 @@ for mode in self inclusive; do
 done
 
 echo "== coroutines without swoole.enable_fiber_mock: auto picks the execute hook and warns"
-out=$($PHP -n -d extension=$SW -d extension=$SO -d php_prometheus.flush_interval=0 -d display_startup_errors=1 \
+out=$($PHP -n -d extension=$SW -d extension=$SO -d php_prometheus.enable=1 -d php_prometheus.flush_interval=0 -d display_startup_errors=1 \
   -d php_prometheus.listen=127.0.0.1:19964 -d php_prometheus.mode=self swoole-coroutines.php 19964 self 2>&1) \
   || fail "coroutines without fiber_mock: $out"
 echo "$out" | grep -q "using function_hook = execute" || fail "no warning without fiber_mock: $out"

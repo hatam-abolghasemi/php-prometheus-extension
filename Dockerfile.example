@@ -16,11 +16,11 @@ RUN cd /src \
 
 FROM ${PHP_IMAGE}
 COPY --from=build /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
-# Listen on every interface so Prometheus can scrape the container;
+# Turn it on (it listens on 0.0.0.0:9970 by default, for Prometheus);
 # switch off for one-shot CLI commands run in this image with
 # `php -d php_prometheus.enable=0 ...`.
 RUN docker-php-ext-enable php_prometheus \
- && printf 'php_prometheus.listen = 0.0.0.0:9970\n' > "$PHP_INI_DIR/conf.d/zz-php_prometheus.ini"
+ && printf 'php_prometheus.enable = 1\n' > "$PHP_INI_DIR/conf.d/zz-php_prometheus.ini"
 EXPOSE 9970
 
 # Or, instead of building, install the prebuilt .so from the latest release that
@@ -28,4 +28,4 @@ EXPOSE 9970
 # against the release's SHA256SUMS:
 #   FROM ${PHP_IMAGE}
 #   RUN curl -fsSL https://raw.githubusercontent.com/hatam-abolghasemi/php-prometheus-extension/main/install.sh | sh \
-#    && printf 'php_prometheus.listen = 0.0.0.0:9970\n' > "$PHP_INI_DIR/conf.d/zz-php_prometheus.ini"
+#    && printf 'php_prometheus.enable = 1\n' > "$PHP_INI_DIR/conf.d/zz-php_prometheus.ini"

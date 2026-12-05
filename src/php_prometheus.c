@@ -31,30 +31,32 @@ ZEND_DECLARE_MODULE_GLOBALS(php_prometheus)
 pp_config pp_cfg;
 static bool started;
 
-#define DEFAULT_LISTEN  "127.0.0.1:9970"
+#define DEFAULT_LISTEN  "0.0.0.0:9970"
 #define DEFAULT_BUCKETS "0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1"
-#define DEFAULT_EXCLUDE_PATHS "*/vendor/*"
+#define DEFAULT_EXCLUDE_PATHS "*/vendor/*,*/var/cache/*"
+#define DEFAULT_ENTRYPOINT_CALLERS "Symfony\\Component\\HttpKernel\\HttpKernel::handleRaw"
+#define DEFAULT_ENTRYPOINT_LABEL_CATEGORIES "db,cache,http"
 #define DEFAULT_APP_CATEGORIES "db,cache,http,net,fs,proc,sleep"
 #define DEFAULT_EXCLUDE "strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class," \
 	"spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists"
 
 PHP_INI_BEGIN()
-	PHP_INI_ENTRY("php_prometheus.enable",          "1",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.enable",          "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.listen",          DEFAULT_LISTEN,  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.mode",            "self",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.functions",       "app",           PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.exclude_paths",   DEFAULT_EXCLUDE_PATHS, PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.app_categories",  DEFAULT_APP_CATEGORIES, PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.app_constructors", "0",            PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.app_constructors", "1",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.include",         "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.exclude",         DEFAULT_EXCLUDE, PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.sample_rate",     "1",             PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.max_functions",   "1024",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.max_functions",   "4096",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_stack",       "512",           PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.buckets",         DEFAULT_BUCKETS, PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.auth_token_file", "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.user",            "nobody",        PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.collect_cpu",     "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.collect_cpu",     "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.collect_memory",  "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.collect_sizes",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.categories",      "",              PHP_INI_SYSTEM, NULL)
@@ -62,23 +64,23 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.category_histogram", "0",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.last_duration",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "3600",         PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "300",         PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.zero_series",     "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.function_hook",   "auto",          PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.entrypoint_callers",     "",       PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_callers",     DEFAULT_ENTRYPOINT_CALLERS,       PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_passthrough", "",       PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.entrypoint_errors",      "0",      PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.entrypoint_connections", "0",      PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_errors",      "1",      PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_connections", "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_histogram",   "0",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_cpu",         "1",      PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", "",  PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_label_categories", DEFAULT_ENTRYPOINT_LABEL_CATEGORIES,  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_entrypoints",        "256",    PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.cpu_min_duration",       "0.001",  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.flush_interval",         "1000", PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connections",            "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_targets",            "256",    PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connection_targets",     "",       PHP_INI_SYSTEM, NULL)
-	PHP_INI_ENTRY("php_prometheus.connection_lifetime",    "0",      PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.connection_lifetime",    "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.connection_histogram",   "0",      PHP_INI_SYSTEM, NULL)
 PHP_INI_END()
 
@@ -476,14 +478,14 @@ static bool resolve_user(void)
 static void parse_config(void)
 {
 	memset(&pp_cfg, 0, sizeof(pp_cfg));
-	pp_cfg.enable = ini_bool("php_prometheus.enable", true);
+	pp_cfg.enable = ini_bool("php_prometheus.enable", false);
 	parse_mode();
 	parse_functions();
-	pp_cfg.app_constructors = ini_bool("php_prometheus.app_constructors", false);
+	pp_cfg.app_constructors = ini_bool("php_prometheus.app_constructors", true);
 	pp_cfg.sample_rate = ini_uint("php_prometheus.sample_rate", 1, 1000000, 1);
-	pp_cfg.max_functions = ini_uint("php_prometheus.max_functions", 64, 16384, 1024);
+	pp_cfg.max_functions = ini_uint("php_prometheus.max_functions", 64, 16384, 4096);
 	pp_cfg.max_stack = ini_uint("php_prometheus.max_stack", 64, 8192, 512);
-	pp_cfg.collect_cpu = ini_bool("php_prometheus.collect_cpu", false);
+	pp_cfg.collect_cpu = ini_bool("php_prometheus.collect_cpu", true);
 	parse_cpu_min();
 	parse_flush_interval();
 	pp_cfg.collect_memory = ini_bool("php_prometheus.collect_memory", true);
@@ -493,7 +495,7 @@ static void parse_config(void)
 	pp_cfg.buckets = pp_cfg.duration_histogram || pp_cfg.category_histogram;
 	pp_cfg.last_duration = ini_bool("php_prometheus.last_duration", true);
 	pp_cfg.gauge_expiry_s = ini_uint("php_prometheus.gauge_expiry", 0, 86400, 15);
-	pp_cfg.slot_idle_expiry_s = ini_uint("php_prometheus.slot_idle_expiry", 0, 2592000, 3600);
+	pp_cfg.slot_idle_expiry_s = ini_uint("php_prometheus.slot_idle_expiry", 0, 2592000, 300);
 	pp_cfg.zero_series = ini_bool("php_prometheus.zero_series", false);
 	parse_buckets();
 	parse_listen();
@@ -503,14 +505,14 @@ static void parse_config(void)
 	pp_entry_config(ini("php_prometheus.entrypoint_callers"), ini("php_prometheus.entrypoint_passthrough"),
 		ini("php_prometheus.entrypoint_label_categories"));
 	pp_cfg.entry_histogram = ini_bool("php_prometheus.entrypoint_histogram", false);
-	pp_cfg.entry_errors = ini_bool("php_prometheus.entrypoint_errors", false) && pp_cfg.entrypoints;
+	pp_cfg.entry_errors = ini_bool("php_prometheus.entrypoint_errors", true) && pp_cfg.entrypoints;
 	pp_cfg.entry_cpu = ini_bool("php_prometheus.entrypoint_cpu", true);
 	pp_cfg.max_entrypoints = pp_cfg.entrypoints
 		? ini_uint("php_prometheus.max_entrypoints", 16, 4096, 256) : 0; /* no region when off */
 	pp_cfg.connections = ini_bool("php_prometheus.connections", true);
 	pp_cfg.connection_histogram = ini_bool("php_prometheus.connection_histogram", false);
-	pp_cfg.connection_lifetime = ini_bool("php_prometheus.connection_lifetime", false) && pp_cfg.connections;
-	pp_cfg.entry_connections = ini_bool("php_prometheus.entrypoint_connections", false)
+	pp_cfg.connection_lifetime = ini_bool("php_prometheus.connection_lifetime", true) && pp_cfg.connections;
+	pp_cfg.entry_connections = ini_bool("php_prometheus.entrypoint_connections", true)
 		&& pp_cfg.entrypoints && pp_cfg.connections;
 	pp_cfg.max_targets = pp_cfg.connections
 		? ini_uint("php_prometheus.max_targets", 16, 4096, 256) : 0; /* no region when off */
@@ -551,10 +553,10 @@ static void build_startup_line(void)
 		pp_cfg.app_only ? "app" : "all", dflt("php_prometheus.functions", "app"),
 		modes[pp_cfg.mode], dflt("php_prometheus.mode", "self"),
 		ini("php_prometheus.exclude_paths"), dflt("php_prometheus.exclude_paths", DEFAULT_EXCLUDE_PATHS),
-		mf, dflt("php_prometheus.max_functions", "1024"),
+		mf, dflt("php_prometheus.max_functions", "4096"),
 		ms, dflt("php_prometheus.max_stack", "512"),
 		pp_cfg.entrypoints ? ini("php_prometheus.entrypoint_callers") : "",
-		dflt("php_prometheus.entrypoint_callers", ""));
+		dflt("php_prometheus.entrypoint_callers", DEFAULT_ENTRYPOINT_CALLERS));
 }
 
 static PHP_GINIT_FUNCTION(php_prometheus)

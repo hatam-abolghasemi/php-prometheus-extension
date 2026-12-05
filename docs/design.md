@@ -44,7 +44,7 @@ framework and small built-ins (`str_starts_with`, `dirname`,
 `Composer\Autoload\ClassLoader::findFile`), called tens of thousands of times
 for a few hundred nanoseconds each: most of the series and most of the
 overhead, for numbers nobody reads. Since 0.0.5, `functions = app` observes
-functions defined outside `exclude_paths` (default `*/vendor/*`) and built-ins
+functions defined outside `exclude_paths` (default `*/vendor/*,*/var/cache/*`) and built-ins
 with a category; see 3.3. This keeps the rule: the default path pattern is
 Composer's, not a framework's, and categories match PHP extension APIs only.
 
@@ -75,7 +75,7 @@ Composer's, not a framework's, and categories match PHP extension APIs only.
    |  forked workers inherit the mapping and the pipe write end           |
    +----------------------------------------------------------------------+
                                    ^
-                                   | HTTP (127.0.0.1 by default)
+                                   | HTTP (0.0.0.0 by default)
                                Prometheus
 ```
 
@@ -669,7 +669,7 @@ to `name="other"`. Since 0.0.5 the listener frees slots, at scrape time, when:
 - the table is over 90% full (fewer than a tenth of the named slots are free),
   so a table with room keeps every series; and
 - a slot's call count hasn't changed for `slot_idle_expiry` seconds (default
-  3600; `0` turns recycling off), judged from the activity table the listener
+  300; `0` turns recycling off), judged from the activity table the listener
   already keeps for gauge expiry.
 
 It frees only as many slots as needed to get back to a tenth free, in two
@@ -751,7 +751,7 @@ Registering an observer at all switches the VM to its observer-aware handlers,
 which costs a little even for unobserved calls. So `enable=0` means the
 observer is not registered at all: zero cost, not "cheap".
 
-Optional collectors, all off by default and taken only on sampled calls
+Optional collectors, taken only on sampled calls; `collect_cpu` is on by default, the histograms are off
 (measured costs are in `bench/README.md`):
 
 | Collector | What it records per call | Why it costs what it does |
@@ -919,7 +919,7 @@ CLI ini, or `-d php_prometheus.enable=0`, where the CLI is not a long-running wo
 | invalid ini value | startup warning naming the setting; default used | never fails PHP startup |
 | port taken | listener retries every second, one warning | 7.3 |
 | fpm master runs as root | listener drops to `php_prometheus.user` (default `nobody`) right after fork, and sets `PR_SET_NO_NEW_PRIVS` | a network-facing process never runs as root |
-| metrics endpoint exposed | default bind 127.0.0.1; optional token | 7.5 |
+| metrics endpoint exposed | off until `enable = 1`; binds 0.0.0.0 by default (for scraping in containers); `listen = 127.0.0.1:…` or a token where the host is reachable from outside | 7.5 |
 | token leaks via `phpinfo()` or `ini_get()` | token is read from a file (`auth_token_file`) by the listener, not from an ini value | a change from the spec's `.auth_token`, flagged here |
 | argument values in labels | impossible: the only label is the function name | cardinality and privacy |
 | slowloris / huge requests | read timeout, 4 KiB head limit, connection cap | 7.5 |
@@ -968,8 +968,8 @@ Worst case = series per function × `max_functions`:
 
 | max_functions | default (active) | zero_series, both histograms and every collector on |
 |---|---|---|
-| 1024 (default) | about 7,000 | 27,648 |
-| 4096 | about 28,000 | 110,592 |
+| 1024 | about 7,000 | 27,648 |
+| 4096 (default) | about 28,000 | 110,592 |
 
 Measured (0.0.2): a scrape of 200 active functions wrote 632 series (37 KiB) at the
 defaults, and 4,803 (326 KiB) with zero series and both histograms on.
@@ -1041,22 +1041,22 @@ the setting and uses the default.
 
 | Setting | Default | Valid values |
 |---|---|---|
-| `php_prometheus.enable` | `1` | bool; `0` registers no hook at all |
+| `php_prometheus.enable` | `0` | bool; `0` registers no hook at all |
 | `php_prometheus.function_hook` | `auto` | `auto`, `observer` (8.x only), `execute`; see 3.1 and 3.7 |
-| `php_prometheus.listen` | `127.0.0.1:9970` | `host:port`, `host:port-port`; empty disables the listener |
+| `php_prometheus.listen` | `0.0.0.0:9970` | `host:port`, `host:port-port`; empty disables the listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf`, `inclusive` |
 | `php_prometheus.functions` | `app` | `app`: user functions outside `exclude_paths` and categorized built-ins; `all` |
-| `php_prometheus.exclude_paths` | `*/vendor/*` | comma-separated globs on the defining file's full path |
+| `php_prometheus.exclude_paths` | `*/vendor/*,*/var/cache/*` | comma-separated globs on the defining file's full path |
 | `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | categories whose built-ins `functions = app` observes |
-| `php_prometheus.app_constructors` | `0` | bool: with `functions = app`, observe constructors defined in the app's code |
+| `php_prometheus.app_constructors` | `1` | bool: with `functions = app`, observe constructors defined in the app's code |
 | `php_prometheus.include` | empty (all) | comma-separated globs on display names |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists` | same |
 | `php_prometheus.sample_rate` | `1` | integer 1 to 1000000; 1 = time every call |
-| `php_prometheus.max_functions` | `1024` | 64 to 16384 |
+| `php_prometheus.max_functions` | `4096` | 64 to 16384 |
 | `php_prometheus.buckets` | `0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1` | 1 to 15 increasing seconds |
 | `php_prometheus.auth_token_file` | empty (no auth) | path readable at startup |
 | `php_prometheus.user` | `nobody` | user the listener switches to if started as root |
-| `php_prometheus.collect_cpu` | `0` | bool |
+| `php_prometheus.collect_cpu` | `1` | bool |
 | `php_prometheus.cpu_min_duration` | `0.001` | seconds; with `collect_cpu`, the CPU clock is read only for functions averaging this long (5); `0`: every timed call |
 | `php_prometheus.collect_memory` | `1` | bool |
 | `php_prometheus.collect_sizes` | `1` | bool |
@@ -1064,11 +1064,11 @@ the setting and uses the default.
 | `php_prometheus.max_stack` | `512` | 64 to 8192, shadow-stack entries per thread (64 bytes each) |
 | `php_prometheus.last_duration` | `1` | bool: the last-value gauge |
 | `php_prometheus.gauge_expiry` | `15` | 0 to 86400 seconds; 0: gauges never expire |
-| `php_prometheus.slot_idle_expiry` | `3600` | 0 to 2592000 seconds; a function's slot is recycled after this long without a call, while the table is over 90% full; 0: never |
+| `php_prometheus.slot_idle_expiry` | `300` | 0 to 2592000 seconds; a function's slot is recycled after this long without a call, while the table is over 90% full; 0: never |
 | `php_prometheus.duration_histogram` | `0` | bool |
 | `php_prometheus.category_histogram` | `0` | bool |
 | `php_prometheus.zero_series` | `0` | bool: write series whose value is 0 too |
-| `php_prometheus.entrypoint_callers` | empty (off) | comma-separated globs on display names (3.8) |
+| `php_prometheus.entrypoint_callers` | Symfony's `HttpKernel::handleRaw` | comma-separated globs on display names (3.8) |
 | `php_prometheus.entrypoint_passthrough` | empty | same |
 | `php_prometheus.entrypoint_cpu` | `1` | bool; only with `entrypoint_callers` set |
 | `php_prometheus.entrypoint_histogram` | `0` | bool |
@@ -1196,7 +1196,7 @@ count sampled calls only. With `sample_rate=1` the two agree.
 | `status=ok\|exception` | `ok\|exception\|abort` | exit, fatal and timeout would otherwise be recorded wrongly |
 | request metrics, per-request memory peak | left out | not true in worker-mode runtimes (rule in 1) |
 | lock on first slot creation | lock-free CAS claim | a dead lock holder in shared memory blocks everyone |
-| `max_functions` default 4096 | 1024 | 86k worst-case series is too many |
+| `max_functions` default 4096 | 1024, then 4096 again (unreleased) | 1024 was too few for a framework app's own code in an hour; slots are only used, and series only written, for functions that run, and `slot_idle_expiry` (300 s) frees idle ones |
 | `.auth_token` | `.auth_token_file` | an ini value leaks through `phpinfo()` |
 | dedicated thread or forked helper | always a forked helper | one design for every SAPI; isolation from PHP |
 | epoll | poll | at most 17 descriptors; builds on macOS |

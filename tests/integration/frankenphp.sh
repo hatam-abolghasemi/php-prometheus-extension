@@ -16,7 +16,7 @@ run() { # mode: classic | worker; flush_interval
   # worker requests): it adds them at its first call after the interval, so
   # with flush_interval on, worker mode checks that later requests bring the
   # first 100 in
-  printf 'extension=%s\nphp_prometheus.listen=127.0.0.1:%s\nphp_prometheus.mode=inclusive\nphp_prometheus.flush_interval=%s\n' \
+  printf 'extension=%s\nphp_prometheus.enable=1\nphp_prometheus.listen=127.0.0.1:%s\nphp_prometheus.mode=inclusive\nphp_prometheus.flush_interval=%s\n' \
     "$SO" "$PORT" "$2" > "$DIR/pp.ini"
   local args=(php-server --root "$DIR" --listen "127.0.0.1:$HTTP")
   [ "$1" = worker ] && args+=(--worker "$DIR/frankenphp-worker.php")

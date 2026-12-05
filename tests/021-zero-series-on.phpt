@@ -1,6 +1,7 @@
 --TEST--
 zero_series=1 writes every known label value, even at 0
 --INI--
+php_prometheus.enable=1
 php_prometheus.listen=127.0.0.1:19821
 php_prometheus.mode=inclusive
 php_prometheus.zero_series=1

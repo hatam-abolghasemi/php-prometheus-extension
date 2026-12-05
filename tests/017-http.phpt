@@ -1,6 +1,7 @@
 --TEST--
 HTTP: paths, methods and the bearer token
 --INI--
+php_prometheus.enable=1
 php_prometheus.listen=127.0.0.1:19817
 php_prometheus.auth_token_file={PWD}/017-token.txt
 --FILE--

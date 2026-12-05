@@ -11,11 +11,13 @@ last call's duration, memory peak and CPU time. With the nginx or ingress
 latency next to it, `sidecar latency - entrypoint latency` is time spent
 before PHP ran the controller: queueing, bootstrap, too few workers.
 
-It is off until you name the dispatchers. Nothing in the extension knows a
-framework: these are settings, checked against the frameworks' own source.
+The default names Symfony's dispatcher, so Symfony apps get entrypoints with
+no setting. For other frameworks set yours, or set it empty to turn
+entrypoints off. Nothing in the extension's code knows a framework: these
+are settings, checked against the frameworks' own source.
 
 ```ini
-; Symfony 2.8 to 7.4
+; Symfony 2.8 to 7.4 (the default)
 php_prometheus.entrypoint_callers = "Symfony\Component\HttpKernel\HttpKernel::handleRaw"
 
 ; Laravel 5.1 to 12: controllers, and closure routes before and after 9.x

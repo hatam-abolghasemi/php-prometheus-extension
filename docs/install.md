@@ -22,6 +22,12 @@ phpize && ./configure --enable-php-prometheus && make && make test && sudo make 
 
 In a container, see also [Dockerfile.example](../Dockerfile.example).
 
+Turn it on (it is off until this is set), then restart PHP:
+
+```ini
+php_prometheus.enable = 1
+```
+
 Check it is on:
 
 ```bash

@@ -4,6 +4,24 @@
 
 ### Changed
 
+- **Breaking: off until `php_prometheus.enable = 1`, and defaults for a
+  typical app.** Loading the extension no longer turns it on: set
+  `php_prometheus.enable = 1` where you want metrics (php-fpm's ini, not the
+  CLI's), and that one line is enough. Every other default now fits a
+  Symfony app scraped in a container, and each can still be overridden:
+  `listen = 0.0.0.0:9970` (was `127.0.0.1:9970`; on a host reachable from
+  outside, set `127.0.0.1` or `auth_token_file`),
+  `exclude_paths = */vendor/*,*/var/cache/*`,
+  `entrypoint_callers = "Symfony\Component\HttpKernel\HttpKernel::handleRaw"`
+  (set it empty, or to Laravel's, for other apps),
+  `entrypoint_label_categories = db,cache,http`, `entrypoint_errors = 1`,
+  `entrypoint_connections = 1`, `connection_lifetime = 1`,
+  `collect_cpu = 1` (only for functions averaging `cpu_min_duration`, 1 ms),
+  `app_constructors = 1`, `max_functions = 4096` (was 1024: a framework app
+  ran about 900 of its own functions within an hour on staging) and
+  `slot_idle_expiry = 300` (was 3600). Changing defaults breaks
+  [stability](docs/stability.md)'s promise for 1.x, so the release with this
+  is 2.0.0.
 - **Grafana: 0 where a series has no value, "Needs php_prometheus.…" only
   when nothing is there.** Series go away when idle, so lines broke into
   pieces and panels showed the "Needs …" text even with the setting on. Time

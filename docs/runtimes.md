@@ -79,11 +79,7 @@ group. That's what you want for long-running CLI workers (queue consumers,
 Swoole servers). For one-shot commands like `composer` or crons it is harmless
 (when the port is taken, for example by php-fpm, the listener retries quietly
 and warns once only if the command still runs after 30 seconds) but wasteful,
-so turn it off in the CLI configuration:
-
-```ini
-; /etc/php/8.3/cli/conf.d/99-php_prometheus.ini
-php_prometheus.enable = 0
-```
-
-or per command: `php -d php_prometheus.enable=0 bin/console cache:clear`.
+so turn it on only where it is needed: put `php_prometheus.enable = 1` in
+php-fpm's configuration (`/etc/php/8.3/fpm/conf.d/`) rather than one shared
+by every SAPI. Where one ini serves both (a container image), turn it off per
+command: `php -d php_prometheus.enable=0 bin/console cache:clear`.

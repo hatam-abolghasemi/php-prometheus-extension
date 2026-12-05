@@ -1,6 +1,7 @@
 --TEST--
 The smallest limits: a call stack deeper than max_stack and more functions than max_functions keep counting
 --INI--
+php_prometheus.enable=1
 ; counts as each call ends, so a scrape mid-request sees them
 php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19835

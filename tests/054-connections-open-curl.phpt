@@ -3,6 +3,7 @@ connection_lifetime with curl: connections a live handle can still reuse; a new 
 --SKIPIF--
 <?php if (!function_exists('curl_init')) die('skip curl'); ?>
 --INI--
+php_prometheus.enable=1
 php_prometheus.listen=127.0.0.1:19861
 php_prometheus.flush_interval=0
 php_prometheus.connection_lifetime=1

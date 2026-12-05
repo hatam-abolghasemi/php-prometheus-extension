@@ -3,6 +3,7 @@ A fatal error inside an attribute's constructor ends every open call as abort, w
 --SKIPIF--
 <?php if (PHP_VERSION_ID < 80000) die('skip attributes need PHP 8.0');
 --INI--
+php_prometheus.enable=1
 ; counts as each call ends, so a scrape mid-request sees them
 php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19832

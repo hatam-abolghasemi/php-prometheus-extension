@@ -1,6 +1,8 @@
 --TEST--
 connections: connection_targets, max_targets overflow, histogram
 --INI--
+php_prometheus.enable=1
+php_prometheus.entrypoint_callers=
 php_prometheus.listen=127.0.0.1:19847
 php_prometheus.connection_targets=127.0.0.1:198*, unix:*
 php_prometheus.max_targets=16

@@ -38,17 +38,20 @@ What you get:
   open ([connections](docs/connections.md)).
 - **The runtime**: errors by level, garbage collection, autoloading.
 - **Cheap and out of the way**: about 100 ns per observed call, no
-  allocation, lock or syscall on the hot path, and a separate process serves
+  allocation or lock on the hot path, syscalls only for functions slow
+  enough to need CPU time, and a separate process serves
   the scrape ([cost](docs/cost.md)).
 - **Stable**: since 1.0.0 metric names, labels, settings and defaults follow
   semantic versioning ([stability](docs/stability.md)).
 
 ## Quick start
 
-On a server or VM, install the build that matches your PHP and restart it:
+On a server or VM, install the build that matches your PHP, turn it on for
+php-fpm and restart it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/hatam-abolghasemi/php-prometheus-extension/main/install.sh | sudo sh
+echo 'php_prometheus.enable = 1' | sudo tee /etc/php/8.3/fpm/conf.d/99-php_prometheus-enable.ini
 sudo systemctl restart php8.3-fpm
 curl -s 127.0.0.1:9970/metrics | grep '^php_function_calls_total' | head
 ```
@@ -57,21 +60,20 @@ In a container built on an official `php` image:
 
 ```dockerfile
 RUN curl -fsSL https://raw.githubusercontent.com/hatam-abolghasemi/php-prometheus-extension/main/install.sh | sh \
- && printf 'php_prometheus.listen = 0.0.0.0:9970\n' > "$PHP_INI_DIR/conf.d/zz-php_prometheus.ini"
+ && printf 'php_prometheus.enable = 1\n' > "$PHP_INI_DIR/conf.d/zz-php_prometheus.ini"
 EXPOSE 9970
 ```
 
-Point Prometheus at port `9970` and import the
-[Grafana dashboard](grafana/php-dashboard.json). On Symfony, add the
-framework's presets:
+`php_prometheus.enable = 1` is the only setting needed. Point Prometheus at
+port `9970` and import the [Grafana dashboard](grafana/php-dashboard.json).
 
-```ini
-php_prometheus.exclude_paths      = */vendor/*,*/var/cache/*
-php_prometheus.entrypoint_callers = "Symfony\Component\HttpKernel\HttpKernel::handleRaw"
-```
-
-Laravel's are in [configuration](docs/configuration.md#what-is-tracked) and
-[entrypoints](docs/entrypoints.md). The other defaults are meant to be kept.
+The defaults suit a Symfony app as they are: entrypoints, errors and
+connections per endpoint, open connections and CPU time are on. Any of them
+can be overridden ([configuration](docs/configuration.md)). Laravel's
+settings are in [configuration](docs/configuration.md#what-is-tracked) and
+[entrypoints](docs/entrypoints.md). The listener binds to every interface; on
+a machine reachable from outside, set `php_prometheus.listen =
+127.0.0.1:9970` or use `auth_token_file`.
 
 ## Documentation
 

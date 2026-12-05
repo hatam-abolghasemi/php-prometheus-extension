@@ -47,11 +47,8 @@ default socket. Never user, password, database, path or query.
 
 ## Open connections
 
-```ini
-php_prometheus.connection_lifetime = 1
-```
-
-adds how many connections are open now and how old the oldest one is, by
+On by default (`php_prometheus.connection_lifetime = 0` turns it off),
+it adds how many connections are open now and how old the oldest one is, by
 type, target and persistent:
 
 ```

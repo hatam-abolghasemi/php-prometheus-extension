@@ -44,9 +44,10 @@ slower, a profiler tells you why.
 | `entrypoint_callers` set | ~8 ns, ~10 ns when every call's caller is a dispatcher | measured | finding the caller: one name-cache lookup per frame up to the first user function |
 | Contention: many workers calling one hot function | ~50–200 ns per atomic add instead of ~5, so up to ~150–600 ns more per call | estimate | every worker adds to the same slot, so its cache line moves between CPU cores; not in `bench/` yet, which runs one process |
 
-The defaults (memory and sizes on, CPU and histograms off) were chosen from
-this table: the cheap collectors are on, the syscall and the 17 extra series
-are not.
+The defaults (memory, sizes and CPU on, histograms off) were chosen from
+this table: the cheap collectors are on, and so is CPU, because
+`cpu_min_duration` keeps its syscalls to functions averaging 1 ms or more;
+the 17 extra series of the histograms are not.
 
 ## Per request
 
@@ -101,7 +102,8 @@ In order of effect:
    to give series only to the functions you care about.
 2. **`sample_rate = N`**: time 1 call in N; every call is still counted.
    `sample_rate = 10` about halved the measured cost per call (`leaf` mode).
-3. **`collect_cpu` only with `sample_rate`**, or only while investigating.
+3. **`collect_cpu = 0`** if even the functions averaging 1 ms or more are
+   too many to afford two syscalls each, or raise `cpu_min_duration`.
 4. **Turn off what you don't read**: `collect_sizes`, `collect_memory`,
    `last_duration`.
 5. **`enable = 0`** where you don't want it (one-shot CLI commands): zero
@@ -125,7 +127,9 @@ In order of effect:
 - **Memory peak sampled at function boundaries.** An exact per-call peak would
   break the application's own `memory_get_peak_usage()` or cost far more than
   the budget, so the peak is a lower bound. Retained memory is exact.
-- **Wall time, not CPU time, by default.** Wall time is two vDSO reads; CPU
-  time is two syscalls. `wall - cpu` (waiting) needs `collect_cpu`.
+- **CPU time only for slow functions.** Wall time is two vDSO reads; CPU
+  time is two syscalls, so with the default `cpu_min_duration` (1 ms) it is
+  read only for functions that average that long. `wall - cpu` (waiting) is
+  there for the functions where it matters.
 
 How each of these works: [design.md](design.md), sections 5, 6 and 9.

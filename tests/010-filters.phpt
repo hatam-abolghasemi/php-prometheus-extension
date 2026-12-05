@@ -1,6 +1,7 @@
 --TEST--
 include limits named series; exclude stops observation entirely
 --INI--
+php_prometheus.enable=1
 ; counts as each call ends, so a scrape mid-request sees them
 php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19810

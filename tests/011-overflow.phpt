@@ -1,6 +1,7 @@
 --TEST--
 Functions over max_functions are counted under name="other"
 --INI--
+php_prometheus.enable=1
 ; counts as each call ends, so a scrape mid-request sees them
 php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19811

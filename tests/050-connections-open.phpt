@@ -3,6 +3,7 @@ connection_lifetime: open connections and the oldest one's age; a closed handle,
 --SKIPIF--
 <?php if (!function_exists('pcntl_fork') || !function_exists('posix_kill')) die('skip pcntl and posix'); ?>
 --INI--
+php_prometheus.enable=1
 php_prometheus.listen=127.0.0.1:19854
 php_prometheus.connection_lifetime=1
 php_prometheus.flush_interval=0

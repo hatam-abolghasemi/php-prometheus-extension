@@ -1,6 +1,7 @@
 --TEST--
 entrypoint_errors: errors by the entrypoint that raised them and level; "" outside any entrypoint
 --INI--
+php_prometheus.enable=1
 php_prometheus.listen=127.0.0.1:19858
 php_prometheus.flush_interval=0
 php_prometheus.entrypoint_callers="Kernel::handleRaw"

@@ -1,6 +1,7 @@
 --TEST--
 entrypoint_callers or entrypoint_passthrough matching every function: one warning at startup, the setting is kept
 --INI--
+php_prometheus.enable=1
 ; counts as each call ends, so a scrape mid-request sees them
 php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19852

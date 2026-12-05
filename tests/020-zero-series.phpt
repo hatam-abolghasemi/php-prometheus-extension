@@ -1,6 +1,7 @@
 --TEST--
 By default series whose value is 0 are not written, and histograms are off
 --INI--
+php_prometheus.enable=1
 ; counts as each call ends, so a scrape mid-request sees them
 php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19820
