@@ -13,17 +13,17 @@
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-05</date>
+ <date>2026-12-06</date>
  <version>
-  <release>1.2.2</release>
-  <api>1.2.2</api>
+  <release>1.2.3</release>
+  <api>1.2.3</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Function series off by default (php_prometheus.function_metrics = 1 turns them on), suiting APIs; categories, entrypoints and connections stay. Crons without a Pushgateway, and a dashboard that counts new series from 0. See CHANGELOG.md.</notes>
+ <notes>Fixes php-fpm workers crashing on `new` with arguments on a class without a constructor (execute hook, and the observer hook on 8.0 and 8.1). See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -121,6 +121,7 @@
     <file name="053-entrypoint-connections.phpt" role="test"/>
     <file name="054-connections-open-curl.phpt" role="test"/>
     <file name="056-function-metrics-off.phpt" role="test"/>
+    <file name="057-new-without-constructor.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
