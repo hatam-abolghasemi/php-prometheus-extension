@@ -880,7 +880,9 @@ static void (*prev_execute_internal)(zend_execute_data *ex, zval *rv);
 
 static void pp_execute_internal(zend_execute_data *ex, zval *rv)
 {
-	if (!PPG(cache)) {
+	/* the engine's nameless dummy, zend_pass_function: `new` with arguments
+	 * on a class without a constructor runs it to free them */
+	if (!PPG(cache) || !ex->func->common.function_name) {
 		goto passthrough;
 	}
 	const pp_centry *e = pp_resolve(ex->func);

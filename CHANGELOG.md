@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.3
+
+### Fixed
+
+- **php-fpm workers crashed (SIGSEGV) on `new` with arguments on a class
+  without a constructor**, with the execute function hook (always on PHP 7,
+  and on PHP 8 with `function_hook = execute`) and on 8.0 and 8.1 with the
+  observer hook. The engine runs a nameless dummy function
+  (`zend_pass_function`) there to free the arguments, and the internal-function
+  hook read its missing name. Every request that took such a path crashed its
+  worker, so nginx answered 502 and the pod failed its probes without logging
+  an error. A CLI run passes unless its own code does this. Nameless internal
+  calls are now passed through unobserved, as nameless user code already was.
+
 ## 1.2.2
 
 ### Changed
