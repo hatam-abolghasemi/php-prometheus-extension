@@ -1,21 +1,38 @@
 # Workloads
 
-What to turn on for an API, a queue consumer and a cron, and how a cron that runs for a second still reaches Prometheus without a Pushgateway.
+The three types of PHP process, `api`, `worker` and `cron`, what each turns on, and how a cron that runs for a second still reaches Prometheus without a Pushgateway.
 
-The same image usually runs all three: php-fpm serving HTTP, a long-running
-consumer and short commands on a schedule. They want different metrics, so
-give each its own ini file instead of one shared by every SAPI. Each file
-holds only what differs from the defaults.
+A PHP process is one of three types, and each has its own unit of work:
 
-| | API (php-fpm) | Consumer (long-running CLI) | Cron (one-shot CLI) |
+| Type | What runs | Unit of work (the entrypoint) |
+|---|---|---|
+| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, FrankenPHP worker mode, Octane) | the request's controller |
+| `worker` | long-running CLI: queue consumers, daemons and pollers | the message handler, or one loop iteration |
+| `cron` | one-shot CLI: scheduled commands, imports, migrations, batch scripts | the command |
+
+The same image usually runs all three, so give each its own ini file instead
+of one shared by every SAPI, and name its type:
+
+```ini
+php_prometheus.enable = 1
+php_prometheus.type   = worker
+```
+
+`php_prometheus.type` sets the defaults that suit that type; anything written
+in the file still wins ([configuration](configuration.md#types)). With
+`type` unset, the built-in defaults apply, which are an API's.
+
+| | `api` | `worker` | `cron` |
 |---|---|---|---|
-| The unit you care about | the request | the message | the run |
-| Function series | off (default) | on: `function_metrics = 1` | on: `function_metrics = 1` |
-| Entrypoints | on (default) | where the framework calls handlers through a callable | none with Symfony Console |
-| Connections | on (default) | on (default) | on (default) |
-| Extra | | | linger after the work, `flush_interval = 0`, nothing expires |
+| Function series (`function_metrics`) | off | on | on |
+| Entrypoints | on | where the framework calls handlers through a callable, or [named](entrypoints.md#named-entrypoints) | [named](entrypoints.md#named-entrypoints): `App\Command\*::execute` |
+| Connections | on | on | on |
+| Counts reach the shared counters (`flush_interval`) | each request end, at most 1 s apart | at most 1 s apart | at once (`0`) |
+| Idle gauges and slots expire | yes | yes | no (`gauge_expiry = 0`, `slot_idle_expiry = 0`) |
+| Exceptions by class (`entrypoint_exceptions`) | on | on | on |
+| Extra | | | linger after the work |
 
-## API: entrypoints, not functions
+## api: entrypoints, not functions
 
 An API process runs thousands of function calls per request, and across
 endpoints it reaches most of the app's code. Function series then cost the
@@ -26,7 +43,11 @@ That's what the defaults give:
 ```ini
 ; fpm/conf.d/99-prometheus.ini
 php_prometheus.enable = 1
+php_prometheus.type   = api
 ```
+
+`api` keeps the built-in defaults and adds exceptions by class per endpoint
+(`entrypoint_exceptions`), like every type.
 
 With `function_metrics = 0` (the default), calls are still observed, so:
 
@@ -44,25 +65,28 @@ needs a closer look. To spend nothing on functions at all, not even the
 instead: entrypoints, errors and connections still work, and categories go
 too.
 
-## Consumer: functions on
+## worker: functions on
 
-A consumer handles one message after another for hours. Its work is less
+A worker handles one message after another for hours. Its work is less
 varied than an API's, and functions are how you see where a handler spends
 its time:
 
 ```ini
-; the consumer's CLI ini
-php_prometheus.enable           = 1
-php_prometheus.function_metrics = 1
+; the worker's CLI ini
+php_prometheus.enable = 1
+php_prometheus.type   = worker
 ```
 
 Whether each handler becomes an entrypoint depends on how the framework calls
 it: the dispatcher must call it through a callable decided at runtime
 ([entrypoints](entrypoints.md)). Check for `php_entrypoint_calls_total` after a
 few messages. If there is none, the framework calls handlers by a fixed method
-name, and functions are what you have.
+name: name them with `php_prometheus.entrypoints`
+([named entrypoints](entrypoints.md#named-entrypoints)). Then
+`php_entrypoint_memory_retained_bytes_total` per handler shows which one
+leaks.
 
-## Cron: functions on, and stay up to be scraped
+## cron: functions on, and stay up to be scraped
 
 A cron command often finishes in a second, long before Prometheus first
 scrapes it. Its listener lives as long as the PHP process, so the process has
@@ -70,28 +94,28 @@ to wait after the work. Prometheus also has to count each run's counters from
 0, which the [query side](#counting-a-run-from-0) handles.
 
 Symfony Console calls `$this->execute()` by a fixed method name, so a command
-has no entrypoint. Function metrics are how you see a run.
+is not an entrypoint by its caller: name it.
 
 ```ini
 ; cli/conf.d/99-prometheus.ini, mounted only into the cron's container
-extension                       = php_prometheus.so
-php_prometheus.enable           = 1
-php_prometheus.function_metrics = 1
-php_prometheus.flush_interval   = 0
-php_prometheus.gauge_expiry     = 0
-php_prometheus.slot_idle_expiry = 0
-php_prometheus.exclude_paths    = "*/vendor/*,*/var/cache/*,/etc/php/prometheus/*"
-auto_prepend_file               = /etc/php/prometheus/linger.php
+extension                    = php_prometheus.so
+php_prometheus.enable        = 1
+php_prometheus.type          = cron
+php_prometheus.entrypoints   = "App\Command\*::execute"
+php_prometheus.exclude_paths = "*/vendor/*,*/var/cache/*,/etc/php/prometheus/*"
+auto_prepend_file            = /etc/php/prometheus/linger.php
 ```
 
 - `extension`: only where the image loads the extension for php-fpm alone
   (`php -m` in the image doesn't list it). Images built with
   `docker-php-ext-enable` load it for every SAPI already.
-- `flush_interval = 0`: every count reaches the shared counters at once. With
-  the default, the last second of counts would wait for the request end, which
-  comes after the linger.
-- `gauge_expiry = 0`, `slot_idle_expiry = 0`: nothing the run produced
-  expires while it waits.
+- `type = cron` sets `function_metrics = 1`, `flush_interval = 0` (every
+  count reaches the shared counters at once; with the default, the last
+  second of counts would wait for the request end, which comes after the
+  linger) and `gauge_expiry = 0`, `slot_idle_expiry = 0` (nothing the run
+  produced expires while it waits).
+- `entrypoints`: the command's run as one entrypoint, with its time, CPU,
+  memory and outcome (`status="exception"` when it threw).
 - `exclude_paths`: keeps the linger's own code out of the metrics. Setting it
   replaces the default, so the default paths are repeated.
 

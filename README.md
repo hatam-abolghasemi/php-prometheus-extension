@@ -32,8 +32,10 @@ What you get:
   the code outside `vendor/` and PHP's own database, cache, HTTP and file
   calls, with `function_metrics = 1` (for workers and crons; APIs get the
   category totals). Framework internals and small built-ins stay out.
-- **Your endpoints**: time, CPU, memory, errors, connects and database time per
-  controller or route ([entrypoints](docs/entrypoints.md)).
+- **Your endpoints, handlers and commands**: time, CPU, memory (and which one
+  leaks), errors, exceptions by class, connects and database time per
+  controller, route, message handler or console command
+  ([entrypoints](docs/entrypoints.md)).
 - **Your dependencies**: which databases, caches, brokers and HTTP hosts the
   app connects to, how often, how long it takes, and how many connections are
   open ([connections](docs/connections.md)).
@@ -73,8 +75,9 @@ port `9970` and import the [Grafana dashboard](grafana/php-dashboard.json).
 
 The defaults suit a Symfony API as they are: entrypoints, errors and
 connections per endpoint, time by category, open connections and CPU time
-are on; a series per function is off (`function_metrics = 1` for queue
-consumers and crons, see [workloads](docs/workloads.md)). Any of them
+are on; a series per function is off. For queue consumers and crons, add
+`php_prometheus.type = worker` or `cron`: each type turns on what suits it
+([workloads](docs/workloads.md)). Any of them
 can be overridden ([configuration](docs/configuration.md)). Laravel's
 settings are in [configuration](docs/configuration.md#what-is-tracked) and
 [entrypoints](docs/entrypoints.md). The listener binds to every interface; on
@@ -92,7 +95,7 @@ a machine reachable from outside, set `php_prometheus.listen =
 | [Metrics](docs/metrics.md) | every metric and label, and how many series to expect |
 | [PromQL starters](docs/promql.md) | queries for the first questions |
 | [Grafana dashboard](docs/grafana.md) | the dashboard's tabs and filters |
-| [Workloads](docs/workloads.md) | what to turn on for APIs, consumers and crons; crons without a Pushgateway |
+| [Workloads](docs/workloads.md) | the `api`, `worker` and `cron` types; crons without a Pushgateway |
 | [Runtimes](docs/runtimes.md) | PHP 7, PHP 8.1.0 to 8.1.2, Swoole, RoadRunner, short CLI commands |
 | [Troubleshooting](docs/troubleshooting.md) | what to send when PHP crashes, and limits worth knowing |
 | [Cost](docs/cost.md) | what it costs, and how it differs from a profiler |

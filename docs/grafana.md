@@ -18,7 +18,7 @@ show 10. Where your scrapes carry no cluster label, the Cluster filter stays
 empty and every panel still works. Panels for settings that are off
 (`duration_histogram`, `category_histogram`, `entrypoint_histogram`,
 `connection_histogram`, `connection_lifetime`, `entrypoint_callers`, `entrypoint_connections`,
-`entrypoint_errors`,
+`entrypoint_errors`, `entrypoint_exceptions`,
 `entrypoint_label_categories`,
 `collect_cpu`, and `collect_memory` or `collect_sizes` if you turn them off)
 say which setting they need. With `function_metrics = 0` (the default, for
@@ -26,6 +26,11 @@ APIs) the Functions and Resources tabs show only the database, cache and HTTP
 functions labelled by entrypoint; Categories and the category panels of
 Overview are complete either way.
 Per-call averages assume `sample_rate = 1`.
+
+The Entrypoints tab also shows exceptions by class, and peak and retained
+memory per request: in a worker or under Octane, the entrypoint whose retained
+memory stays above 0 is the one that leaks. Pod Status shows each pod's
+`type`.
 
 The tables (Functions, Entrypoints, Connection Targets, Categories) have one
 row per component: a share or calls per request is within its component. The

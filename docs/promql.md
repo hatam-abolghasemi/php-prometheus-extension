@@ -89,6 +89,21 @@ sum by (name) (rate(php_function_memory_peak_bytes_total[5m]))
   / sum by (name) (rate(php_function_calls_total[5m]))
 ```
 
+Which handler or endpoint leaks: memory each call leaves allocated, worth
+watching in workers and under Octane (needs `collect_memory`):
+
+```promql
+topk(10, sum by (entrypoint) (rate(php_entrypoint_memory_retained_bytes_total[5m]))
+  / sum by (entrypoint) (rate(php_entrypoint_calls_total[5m])))
+```
+
+What makes calls fail, by exception class (needs `entrypoint_exceptions`, on
+with any `type`):
+
+```promql
+topk(10, sum by (entrypoint, class) (rate(php_entrypoint_exceptions_total[5m])))
+```
+
 ## Short-lived processes
 
 A cron run, or any process that ends within a scrape or two, is first scraped

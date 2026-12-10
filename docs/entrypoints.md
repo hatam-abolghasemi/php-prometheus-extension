@@ -5,9 +5,11 @@ Per-endpoint metrics: which controller or route is slow, and what it spends its 
 Function metrics say which code is slow; entrypoint metrics say which
 endpoint, as the application sees it. An entrypoint is a function a
 dispatcher calls through a callable, like the controller a framework's kernel
-resolved for a request. Its series are always inclusive (everything it called,
-whatever `mode` is) and every call is timed: calls by outcome, total time, the
-last call's duration, memory peak and CPU time. With the nginx or ingress
+resolved for a request, or a function [named](#named-entrypoints) in
+`php_prometheus.entrypoints`, like a console command's `execute()`. Its series
+are always inclusive (everything it called, whatever `mode` is) and every call
+is timed: calls by outcome, total time, the last call's duration, memory peak
+and retained, and CPU time. With the nginx or ingress
 latency next to it, `sidecar latency - entrypoint latency` is time spent
 before PHP ran the controller: queueing, bootstrap, too few workers.
 
@@ -59,9 +61,35 @@ calls the event dispatcher, and none of those is an entrypoint.
   container factories, autoloaders. The extension warns at startup; use the
   presets above.
 
+- Memory retained (`php_entrypoint_memory_retained_bytes_total`) is heap
+  usage at the call's end minus at its start, when it grew. In a worker or
+  under Octane, an entrypoint whose retained memory per call stays above 0
+  is the one that leaks.
+
 Cost: about 8 ns per observed call for the check with `entrypoint_callers`
 set, and per request about 0.1 µs per entrypoint plus 0.4 µs for its CPU time
 (`bench/`, [cost](cost.md)).
+
+## Named entrypoints
+
+Some units of work are called by a fixed method name, not through a
+callable: Symfony Console's `Command::run()` calls `$this->execute()`, so a
+command is never an entrypoint by its caller. Name those functions directly:
+
+```ini
+; Symfony Console commands (or your own namespace)
+php_prometheus.entrypoints = "App\Command\*::execute"
+```
+
+A function whose display name matches is an entrypoint whoever calls it,
+with the same series, `max_entrypoints` table and nesting as the others. It
+works alongside `entrypoint_callers`; set `entrypoint_callers` empty if you
+want named ones only. The match is decided once per function, in the name
+cache, so it adds nothing per call. Keep the globs narrow: `entrypoints = *`
+makes every function an entrypoint, and the extension warns at startup.
+
+Presets for queue consumers (Symfony Messenger, Laravel queues) will follow
+once they are tested on real apps.
 
 ## Connections per entrypoint
 
@@ -91,3 +119,28 @@ listener before the controller, a CLI command). Errors are counted before
 `error_reporting`, `@` and error handlers apply, as in `php_errors_total`.
 One series per level and entrypoint that raised it, in `max_functions`; when
 that table is full, the error still counts in `php_errors_total`.
+
+## Exceptions per entrypoint
+
+`status="exception"` says a call threw, not what. With
+
+```ini
+php_prometheus.entrypoint_exceptions = 1
+```
+
+(on with any [type](configuration.md#types)), each entrypoint call that ends
+with an exception is also counted by that exception's class:
+
+```
+php_entrypoint_exceptions_total{entrypoint="App\\MessageHandler\\SendInvoice::__invoke",class="App\\Exception\\PaymentDeclined"} 12
+php_entrypoint_exceptions_total{entrypoint="App\\Command\\ImportCommand::execute",class="Doctrine\\DBAL\\Exception\\ConnectionLost"} 1
+```
+
+Only the exception that escapes the entrypoint counts, not ones thrown and
+caught inside it. A nested entrypoint counts its own escaping exception;
+the outer one counts it again only if it escapes the outer call too.
+Classes come from code, so they are bounded; they share the table of
+`max_functions` with errors per entrypoint, and when it is full the call still
+counts as `status="exception"`. Anonymous classes are named up to their
+`@anonymous` suffix.
+

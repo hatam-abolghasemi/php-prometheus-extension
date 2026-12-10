@@ -10,13 +10,31 @@ required: `php_prometheus.enable = 1`. The extension is off until it is set;
 every other setting has a default meant for a typical application, and any
 of them can be overridden.
 
+## Types
+
+`php_prometheus.type` names what kind of process this is, and changes the
+defaults of a few settings to suit it:
+
+| Type | What runs | Changes from the defaults |
+|---|---|---|
+| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1` |
+| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1` |
+| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
+
+A setting written in php.ini (or with `-d`) always wins over its type's
+value, even when it is written with the built-in value. With `type` unset,
+nothing changes: new collectors are on through a type, or when set one by
+one. `ini_get()` and `phpinfo()` show the values in use, and the
+startup line marks the ones that came from the type. What each type is for:
+[workloads](workloads.md).
+
 About 10 seconds after a process group starts, its listener writes one line
 with the effective settings to the group's standard error (`docker logs`,
 php-fpm's log when it runs in the foreground), marking the ones left at their
-default:
+default and the ones set by the [type](#types):
 
 ```
-php_prometheus 1.0.0: PHP 8.1.2, function_hook=execute (auto: PHP 8.1.0 to 8.1.2 crash with observers on attribute instantiation, php-src #81430), listen=0.0.0.0:9970 (default), functions=app (default), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default)
+php_prometheus 1.3.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute"
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -26,6 +44,7 @@ empty there is no listener and no line.
 | Setting | Default | |
 |---|---|---|
 | `php_prometheus.enable` | `0` | `1`: the extension is on. `0`: off, no hook is registered at all, zero cost |
+| `php_prometheus.type` | empty | `api`, `worker` or `cron`: [defaults for that kind of process](#types); empty: the built-in defaults |
 | `php_prometheus.function_hook` | `auto` | how calls are seen: `observer` (the Observer API, PHP 8), `execute` (wrapping `zend_execute_ex`, as on PHP 7); `auto`: `observer`, except `execute` on PHP 7 and on [8.1.0 to 8.1.2](runtimes.md#php-810-to-812) |
 | `php_prometheus.listen` | `0.0.0.0:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |
@@ -56,11 +75,13 @@ empty there is no listener and no line.
 | `php_prometheus.zero_series` | `0` | `1`: also write series whose value is 0 (every status, category and error level) |
 | `php_prometheus.entrypoint_callers` | `Symfony\\Component\\HttpKernel\\HttpKernel::handleRaw` (Symfony) | comma-separated globs on display names: the [dispatchers](entrypoints.md#entrypoints) whose callables are entrypoints |
 | `php_prometheus.entrypoint_passthrough` | empty | comma-separated globs: frames skipped between a dispatcher and its entrypoint (Laravel's `callAction`) |
-| `php_prometheus.entrypoint_cpu` | `1` | thread CPU time per entrypoint call (two syscalls per request); only with `entrypoint_callers` set |
+| `php_prometheus.entrypoints` | empty | comma-separated globs on display names: [functions that are entrypoints](entrypoints.md#named-entrypoints) whoever calls them, like `App\Command\*::execute` |
+| `php_prometheus.entrypoint_cpu` | `1` | thread CPU time per entrypoint call (two syscalls per request); only with entrypoints on (`entrypoint_callers` or `entrypoints` set) |
 | `php_prometheus.entrypoint_histogram` | `0` | `php_entrypoint_duration_seconds_histogram` |
 | `php_prometheus.entrypoint_label_categories` | `db,cache,http` | categories whose functions get an `entrypoint` label, e.g. `db,cache,http`: which endpoint calls the database |
-| `php_prometheus.entrypoint_connections` | `1` | [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with `entrypoint_callers` set and `connections` on |
-| `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with `entrypoint_callers` set |
+| `php_prometheus.entrypoint_connections` | `1` | [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with entrypoints on and `connections` on |
+| `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with entrypoints on |
+| `php_prometheus.entrypoint_exceptions` | `0` (`1` with any type) | [exceptions by class](entrypoints.md#exceptions-per-entrypoint) that escaped an entrypoint, `php_entrypoint_exceptions_total`; only with entrypoints on |
 | `php_prometheus.max_entrypoints` | `256` | entrypoints with their own series (16 to 4096), apart from `max_functions` |
 | `php_prometheus.connections` | `1` | [connect calls and curl transfers](connections.md#connections), by target |
 | `php_prometheus.connection_targets` | empty (all) | comma-separated globs on `target`; other targets count as `target="other"` |

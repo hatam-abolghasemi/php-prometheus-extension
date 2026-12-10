@@ -468,6 +468,22 @@ claimed like any slot: one probe of the shared table per error, never on the
 call path. These slots are not functions: no category totals, never
 recycled (folding them would add errors to a category's calls).
 
+**Named entrypoints** (`entrypoints`, 1.3.0). A function whose display name
+matches gets `PP_CE_NAMED` in the name cache, computed with its name like
+`DISPATCHER` and `PASSTHROUGH`. `entry_call()` checks it first and answers
+yes without walking up to the caller, so named entrypoints cost nothing per
+call beyond the flag already loaded.
+
+**Exceptions per entrypoint** (`entrypoint_exceptions`, 1.3.0). When an
+entrypoint ends with `status="exception"`, `record_entry()` adds 1 to an
+`EP_ERR` slot named `\x1eClass\x1fentrypoint`: the class of `EG(exception)`,
+which `outcome()` has just read. The `\x1e` prefix tells them apart from error
+levels, so they need no slot kind of their own (the `kind` byte has one bit
+left) and are bounded, never recycled, like errors.
+
+**Retained memory** (1.3.0). `record_entry()` reads the heap size once more at
+the end, as function ends do, and adds usage minus the start when it grew.
+
 **Cost** (`bench/`, PHP 8.3, 2 CPUs): with `entrypoint_callers` set, about
 8 ns more per observed call (10 ns when every call's caller is a dispatcher);
 per request, about 0.1 µs per entrypoint, plus 0.4 µs for its CPU time. With
@@ -1150,7 +1166,7 @@ connections on), `php_prometheus_overflow_calls_total`,
 `php_prometheus_workers` (processes that ran code and are still alive, so an
 fpm master that never serves a request is not counted),
 `php_prometheus_scrape_duration_seconds` (the previous scrape's),
-`php_prometheus_shm_bytes`, `php_prometheus_info{version,php_version,mode,function_hook}`
+`php_prometheus_shm_bytes`, `php_prometheus_info{version,php_version,mode,function_hook,type}`
 (`php_version` is the running engine's, since 0.2.4; before, the headers' the
 `.so` was built with).
 

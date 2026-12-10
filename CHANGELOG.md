@@ -1,5 +1,62 @@
 # Changelog
 
+## 1.3.0
+
+Workload types: one setting says whether a process is an API, a worker or a
+cron, and the extension turns on what suits it. Workers and crons get
+entrypoints of their own, and every type learns which exceptions fail its
+units of work and which of them leak memory.
+
+### Added
+
+- **Workload types.** New setting `php_prometheus.type`: `api`, `worker` or
+  `cron` (empty by default). Each type sets the defaults that suit that kind
+  of process:
+  - `api`: `entrypoint_exceptions = 1`, otherwise today's defaults;
+  - `worker`: also `function_metrics = 1`;
+  - `cron`: also `flush_interval = 0`, `gauge_expiry = 0` and
+    `slot_idle_expiry = 0`, the cron settings [workloads](docs/workloads.md)
+    listed until now.
+
+  A setting written in php.ini (or with `-d`) always wins, even when written
+  with the built-in value. With `type` unset nothing changes. `ini_get()` and
+  `phpinfo()` show the values in use, the startup line marks them `(type)` and
+  now also shows `type`, `flush_interval`, `gauge_expiry`, `slot_idle_expiry`
+  and `entrypoints`, and `php_prometheus_info` gets a `type` label.
+- **Named entrypoints.** New setting `php_prometheus.entrypoints` (empty by
+  default): comma-separated globs on display names, like
+  `App\Command\*::execute`. A matching function is an entrypoint whoever
+  calls it, with the same series, `max_entrypoints` table and nesting as the
+  callers' entrypoints, also when it is outside the app's code. Symfony
+  Console commands, which `Command::run()` calls by a fixed name, can now be
+  entrypoints. Decided once per function in the name cache: no cost per call.
+  `entrypoints = *` warns at startup.
+- **Exceptions per entrypoint.** New setting
+  `php_prometheus.entrypoint_exceptions` (`0`; `1` with any type):
+  `php_entrypoint_exceptions_total{entrypoint, class}` counts the class of the
+  exception that escaped an entrypoint's call. Exceptions caught inside the
+  call don't count. Classes share the `max_functions` table with errors per
+  entrypoint, so no new table and no new slot kind.
+- **Entrypoint retained memory.** `php_entrypoint_memory_retained_bytes_total`:
+  heap usage at the end of each entrypoint call minus at its start, when it
+  grew, as functions already have. In workers and under Octane, the handler
+  whose value stays above 0 per call is the one that leaks. On with
+  `collect_memory`, like the peak.
+- **Grafana: exceptions by class, and memory per request.** The Entrypoints
+  tab gets Exceptions per Entrypoint by Class, Peak Memory per Request and
+  Retained Memory per Request (top 10 each). Pod Status shows each pod's
+  `type`.
+
+### Changed
+
+- **[Workloads](docs/workloads.md) is rewritten around the three types.** Each
+  workload's ini file shrinks to `enable` and `type`; the cron's adds
+  `entrypoints` for its command, and the linger lines until the linger moves
+  into the extension. [Entrypoints](docs/entrypoints.md) describes named
+  entrypoints and exceptions per entrypoint, and [PromQL
+  starters](docs/promql.md) has queries for leaking handlers and exception
+  classes.
+
 ## 1.2.3
 
 ### Fixed

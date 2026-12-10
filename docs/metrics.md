@@ -15,13 +15,15 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_function_memory_retained_bytes_total` | counter | `name`, `category` | on (`collect_memory`) |
 | `php_function_input_size_total` | counter | `name`, `category` | on (`collect_sizes`) |
 | `php_function_output_size_total` | counter | `name`, `category` | on (`collect_sizes`) |
-| `php_entrypoint_calls_total` | counter | `entrypoint`, `status` | `entrypoint_callers` |
-| `php_entrypoint_duration_seconds_total` | counter | `entrypoint` | `entrypoint_callers` |
-| `php_entrypoint_duration_seconds` | gauge, last value | `entrypoint` | `entrypoint_callers`; expires after `gauge_expiry` |
+| `php_entrypoint_calls_total` | counter | `entrypoint`, `status` | entrypoints on |
+| `php_entrypoint_duration_seconds_total` | counter | `entrypoint` | entrypoints on |
+| `php_entrypoint_duration_seconds` | gauge, last value | `entrypoint` | entrypoints on; expires after `gauge_expiry` |
 | `php_entrypoint_duration_seconds_histogram` | histogram | `entrypoint` | `entrypoint_histogram` |
-| `php_entrypoint_cpu_seconds_total` | counter | `entrypoint` | `entrypoint_callers` (`entrypoint_cpu`) |
-| `php_entrypoint_memory_peak_bytes_total` | counter | `entrypoint` | `entrypoint_callers` (`collect_memory`) |
+| `php_entrypoint_cpu_seconds_total` | counter | `entrypoint` | entrypoints on (`entrypoint_cpu`) |
+| `php_entrypoint_memory_peak_bytes_total` | counter | `entrypoint` | entrypoints on (`collect_memory`) |
+| `php_entrypoint_memory_retained_bytes_total` | counter | `entrypoint` | entrypoints on (`collect_memory`) |
 | `php_entrypoint_errors_total` | counter | `entrypoint`, `level` | `entrypoint_errors` |
+| `php_entrypoint_exceptions_total` | counter | `entrypoint`, `class` | `entrypoint_exceptions` (on with any `type`) |
 | `php_entrypoint_connections_opened_total` | counter | `entrypoint`, `type`, `target`, `persistent`, `status` | `entrypoint_connections` |
 | `php_entrypoint_connection_connect_seconds_total` | counter | `entrypoint`, `type`, `target`, `persistent` | `entrypoint_connections` |
 | `php_entrypoint_http_client_requests_total` | counter | `entrypoint`, `target`, `connection` | `entrypoint_connections` |

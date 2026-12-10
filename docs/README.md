@@ -7,7 +7,7 @@
 - [Metrics](metrics.md): every metric and label, and how many series to expect
 - [PromQL starters](promql.md): queries for the first questions
 - [Grafana dashboard](grafana.md): the dashboard's tabs and filters
-- [Workloads](workloads.md): what to turn on for APIs, consumers and crons; crons without a Pushgateway
+- [Workloads](workloads.md): the `api`, `worker` and `cron` types; crons without a Pushgateway
 - [Runtimes](runtimes.md): PHP 7, PHP 8.1.0 to 8.1.2, Swoole, RoadRunner, short CLI commands
 - [Troubleshooting](troubleshooting.md): what to send when PHP crashes, and limits worth knowing
 - [Cost](cost.md): what it costs, and how it differs from a profiler
