@@ -96,13 +96,31 @@ void pp_count_entry_exception(uint32_t eslot)
 	char name[PP_NAME_MAX + 1];
 	size_t len = 0;
 	name[len++] = PP_EXC_MARK;
-	const zend_string *cn = exc->ce->name;
-	size_t cl = strnlen(ZSTR_VAL(cn), ZSTR_LEN(cn)); /* class@anonymous: up to its NUL */
-	if (cl > PP_NAME_MAX / 2) {
-		cl = PP_NAME_MAX / 2;
+	const zend_class_entry *ce = exc->ce;
+	const char *cn = ZSTR_VAL(ce->name);
+	size_t cl = ZSTR_LEN(ce->name), room = PP_NAME_MAX / 2;
+	const char *tail = "";
+	if (ce->ce_flags & ZEND_ACC_ANON_CLASS) {
+		/* PHP 8 names it "Parent@anonymous\0<file>:<line>$n": up to the NUL.
+		 * PHP 7 names every one "class@anonymous\0...": name it after its
+		 * parent, as PHP 8 does, so the label is the same on both */
+		cl = strnlen(cn, cl);
+#if PHP_VERSION_ID < 80000
+		if (ce->parent) {
+			cn = ZSTR_VAL(ce->parent->name);
+			cl = ZSTR_LEN(ce->parent->name);
+			tail = "@anonymous";
+			room -= 10;
+		}
+#endif
 	}
-	memcpy(name + len, ZSTR_VAL(cn), cl);
+	if (cl > room) {
+		cl = room;
+	}
+	memcpy(name + len, cn, cl);
 	len += cl;
+	memcpy(name + len, tail, strlen(tail));
+	len += strlen(tail);
 	name[len++] = PP_LABEL_SEP;
 	const char *n = eslot == PP_EP_OTHER ? "other" : pp_slots[eslot].name;
 	size_t el = eslot == PP_EP_OTHER ? 5 : pp_slots[eslot].name_len;

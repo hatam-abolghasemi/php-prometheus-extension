@@ -141,6 +141,6 @@ caught inside it. A nested entrypoint counts its own escaping exception;
 the outer one counts it again only if it escapes the outer call too.
 Classes come from code, so they are bounded; they share the table of
 `max_functions` with errors per entrypoint, and when it is full the call still
-counts as `status="exception"`. Anonymous classes are named up to their
-`@anonymous` suffix.
+counts as `status="exception"`. An anonymous class is named after its parent,
+`RuntimeException@anonymous`, on PHP 7 as on PHP 8.
 
