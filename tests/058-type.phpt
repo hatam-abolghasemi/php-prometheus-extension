@@ -3,7 +3,7 @@ Type: php_prometheus.type sets its settings' defaults; a setting written in php.
 --INI--
 php_prometheus.enable=1
 php_prometheus.type=cron
-php_prometheus.listen=127.0.0.1:19858
+php_prometheus.listen=127.0.0.1:19881
 ; written with the built-in value: still wins over the type's 0
 php_prometheus.slot_idle_expiry=300
 --FILE--
@@ -14,7 +14,7 @@ foreach (['type', 'function_metrics', 'flush_interval', 'gauge_expiry', 'slot_id
 }
 function work() { usleep(1000); return 1; }
 work();
-$m = pp_scrape(19858);
+$m = pp_scrape(19881);
 var_dump(str_contains($m, ',type="cron"} 1'));
 /* function_metrics = 1 and flush_interval = 0 from the type: counted as the call ends */
 var_dump(pp_calls($m, 'work'));

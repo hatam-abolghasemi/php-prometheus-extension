@@ -4,7 +4,7 @@ Entrypoint exceptions: the class of an exception that escaped an entrypoint, on 
 php_prometheus.enable=1
 php_prometheus.type=api
 php_prometheus.flush_interval=0
-php_prometheus.listen=127.0.0.1:19863
+php_prometheus.listen=127.0.0.1:19886
 php_prometheus.entrypoint_callers=
 php_prometheus.entrypoints="App\Handler\*::__invoke"
 --FILE--
@@ -23,7 +23,7 @@ namespace {
 require __DIR__ . '/pp.inc';
 $h = new App\Handler\Pay;
 foreach ([0, 1, 1, 2, 3] as $f) { try { $h($f); } catch (Exception $e) {} }
-$m = pp_scrape(19863);
+$m = pp_scrape(19886);
 $ep = 'App\\\\Handler\\\\Pay::__invoke';
 var_dump(ini_get('php_prometheus.entrypoint_exceptions'));
 var_dump(pp_ep_calls($m, $ep, 'exception'));

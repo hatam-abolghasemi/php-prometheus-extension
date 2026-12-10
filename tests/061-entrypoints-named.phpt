@@ -3,7 +3,7 @@ Named entrypoints: a function matching php_prometheus.entrypoints is an entrypoi
 --INI--
 php_prometheus.enable=1
 php_prometheus.flush_interval=0
-php_prometheus.listen=127.0.0.1:19861
+php_prometheus.listen=127.0.0.1:19884
 php_prometheus.entrypoint_callers=
 php_prometheus.entrypoints="App\Command\*::execute,App\Handler\*::__invoke"
 --FILE--
@@ -26,7 +26,7 @@ $cmd = new App\Command\Import;
 (new App\Runner)->run($cmd, 2);
 $cmd->execute(3);                      /* from top-level code: still one */
 try { (new App\Handler\Mail)(); } catch (RuntimeException $e) {}
-$m = pp_scrape(19861);
+$m = pp_scrape(19884);
 var_dump(pp_ep_calls($m, 'App\\\\Command\\\\Import::execute'));
 var_dump(pp_ep_calls($m, 'App\\\\Handler\\\\Mail::__invoke', 'exception'));
 var_dump(pp_ep_calls($m, 'App\\\\Runner::run'), pp_ep_calls($m, 'App\\\\helper'));
