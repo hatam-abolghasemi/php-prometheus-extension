@@ -300,9 +300,20 @@ static void warn_match_all(const pp_globs *g, const char *setting)
 	}
 }
 
-/* entrypoint_callers, entrypoint_passthrough, entrypoint_label_categories */
-int pp_entry_config(const char *callers, const char *passthrough, const char *label_cats)
+/* entrypoint_callers, entrypoint_passthrough, entrypoints, entrypoint_label_categories */
+int pp_entry_config(const char *callers, const char *passthrough, const char *named, const char *label_cats)
 {
+	if (parse_globs(&pp_cfg.entry_named, named, "php_prometheus.entrypoints") == FAILURE) {
+		pp_cfg.entry_named.n = 0;
+	}
+	for (uint32_t i = 0; i < pp_cfg.entry_named.n; i++) {
+		if (!strcmp(pp_cfg.entry_named.p[i], "*")) {
+			php_error_docref(NULL, E_WARNING,
+				"php_prometheus.entrypoints: \"*\" makes every function an entrypoint; "
+				"name the app's units of work instead, like App\\Command\\*::execute (docs/entrypoints.md)");
+			break;
+		}
+	}
 	if (parse_globs(&pp_cfg.entry_callers, callers, "php_prometheus.entrypoint_callers") == FAILURE) {
 		pp_cfg.entry_callers.n = 0;
 	}
@@ -311,7 +322,7 @@ int pp_entry_config(const char *callers, const char *passthrough, const char *la
 	}
 	warn_match_all(&pp_cfg.entry_callers, "php_prometheus.entrypoint_callers");
 	warn_match_all(&pp_cfg.entry_passthrough, "php_prometheus.entrypoint_passthrough");
-	pp_cfg.entrypoints = pp_cfg.entry_callers.n > 0;
+	pp_cfg.entrypoints = pp_cfg.entry_callers.n > 0 || pp_cfg.entry_named.n > 0;
 
 	pp_cfg.entry_label_cats = 0;
 	const char *p = label_cats;
@@ -631,6 +642,9 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 		}
 		if (pp_cfg.entry_passthrough.n && glob_any(&pp_cfg.entry_passthrough, name, len)) {
 			r.flags |= PP_CE_PASSTHROUGH;
+		}
+		if (pp_cfg.entry_named.n && glob_any(&pp_cfg.entry_named, name, len)) {
+			r.flags |= PP_CE_NAMED;
 		}
 	}
 

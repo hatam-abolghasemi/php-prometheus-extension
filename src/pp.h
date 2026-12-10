@@ -71,6 +71,7 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 #define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR) /* slots that are not php_function_* series */
 #define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_EPPAIR) /* what makes two slots of one name different */
 #define PP_LABEL_SEP       '\x1f'
+#define PP_EXC_MARK        '\x1e' /* first byte of an EP_ERR slot that counts an exception class, not a level */
 
 /* ---- shared memory ---- */
 
@@ -158,6 +159,7 @@ typedef struct {
 #define PP_F_EP_ERR    8192u /* php_entrypoint_errors_total */
 #define PP_F_EP_CONN   16384u /* php_entrypoint_connection*_, php_entrypoint_http_client_requests_total */
 #define PP_F_FN        32768u /* function_metrics: php_function_* beyond the entrypoint-labelled ones */
+#define PP_F_EP_EXC    65536u /* php_entrypoint_exceptions_total */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -205,6 +207,7 @@ typedef struct {
 	bool     enable;
 	uint32_t mode;
 	uint32_t hook;           /* PP_HOOK_*: chosen at MINIT from function_hook and the running PHP */
+	char     type[8];        /* php_prometheus.type: "", api, worker or cron */
 	char     php_version[24];/* of the running engine, not of the headers the .so was built with */
 	char     startup_line[1536]; /* written to stderr once by the listener (pp_http.c) */
 	bool     app_only;       /* functions=app: user code outside exclude_paths + categorized built-ins */
@@ -219,6 +222,7 @@ typedef struct {
 	uint64_t flush_ns;       /* flush_interval: 0 adds to the shared slots on every call */
 	bool     connection_lifetime; /* open connections and their age */
 	bool     entry_errors;   /* entrypoint_errors: php_entrypoint_errors_total */
+	bool     entry_exceptions; /* entrypoint_exceptions: php_entrypoint_exceptions_total */
 	bool     entry_connections; /* entrypoint_connections: connects and curl transfers by entrypoint */
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
 	bool     function_metrics; /* a series per function; off: categories, and entrypoint-labelled functions only */
@@ -232,8 +236,8 @@ typedef struct {
 	uint32_t nuser_rules;    /* rules[0..nuser_rules) come from php_prometheus.categories */
 	/* entrypoints: a function whose caller matches entry_callers (after
 	 * internal frames and entry_passthrough frames) */
-	bool     entrypoints;    /* entry_callers is set */
-	pp_globs entry_callers, entry_passthrough;
+	bool     entrypoints;    /* entry_callers or entry_named is set */
+	pp_globs entry_callers, entry_passthrough, entry_named;
 	bool     entry_histogram, entry_cpu;
 	uint32_t entry_label_cats; /* bit per category whose functions get an entrypoint label */
 	/* connections: connect calls and curl transfers, by target */
@@ -306,6 +310,7 @@ typedef struct {
 #define PP_CE_EXCLUDED    1u
 #define PP_CE_DISPATCHER  2u  /* matches entrypoint_callers */
 #define PP_CE_PASSTHROUGH 4u  /* matches entrypoint_passthrough: skipped looking for the caller */
+#define PP_CE_NAMED       8u  /* matches entrypoints: an entrypoint whoever calls it */
 #define PP_SLOT_PENDING UINT32_MAX /* named slot not claimed yet: claimed at the first recorded call */
 
 ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
@@ -348,7 +353,7 @@ int        pp_names_config(const char *include, const char *exclude, const char 
 pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key);
 uint32_t   pp_claim_for(const zend_function *f, uint8_t cat, uint8_t kind);
 pp_slot   *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t eslot);
-int        pp_entry_config(const char *callers, const char *passthrough, const char *label_cats);
+int        pp_entry_config(const char *callers, const char *passthrough, const char *named, const char *label_cats);
 uint64_t   pp_function_key(const zend_function *f);
 bool       pp_glob(const char *pat, const char *s, size_t len);
 
@@ -392,6 +397,7 @@ void pp_thread_free(void);
 /* ---- runtime hooks (pp_runtime.c) ---- */
 
 void pp_runtime_register(void);
+void   pp_count_entry_exception(uint32_t eslot); /* the class of EG(exception), escaping that entrypoint */
 size_t pp_entry_label(char *out, size_t room); /* the open entrypoint's name ("other", or "" outside any); its length */
 void pp_runtime_unregister(void);
 

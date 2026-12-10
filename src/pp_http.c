@@ -187,7 +187,7 @@ enum { C_FREE, C_READ, C_WRITE };
 
 enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
-	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_CPU, F_EP_ERR,
+	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_RETAINED, F_EP_CPU, F_EP_ERR, F_EP_EXC,
 	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_CN_OPEN, F_CN_AGE, F_HTTP_REQ, F_HTTP_PHASE,
 	F_EPCN_OPENED, F_EPCN_TIME, F_EPHTTP_REQ,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
@@ -735,6 +735,10 @@ static const struct { const char *name, *type, *help; uint32_t need; } ep_fams[]
 	{"php_entrypoint_memory_peak_bytes_total", "counter",
 	 "Sum over entrypoint calls of the highest PHP heap usage seen at observed function boundaries during "
 	 "the call, minus usage at its start. Divide by calls for the average.", PP_F_MEMORY},
+	{"php_entrypoint_memory_retained_bytes_total", "counter",
+	 "Sum over entrypoint calls of PHP heap usage at the call's end minus usage at its start, when it grew: "
+	 "memory the call left allocated. In long-running workers, an entrypoint whose value keeps growing "
+	 "per call leaks.", PP_F_MEMORY},
 	{"php_entrypoint_cpu_seconds_total", "counter",
 	 "Thread CPU time of entrypoint calls, inclusive. duration minus cpu is time spent waiting "
 	 "(I/O, sleep, locks). Under coroutines, an upper bound: other coroutines on the thread count too.", PP_F_EP_CPU},
@@ -874,8 +878,8 @@ static void o_ep_family(out_t *o, int fam, const char *name, size_t len, const s
 	o_str(o, "{entrypoint=\"");
 	o_label(o, name, len);
 	o_str(o, "\"} ");
-	if (fam == F_EP_PEAK) {
-		o_u64(o, v->peak);
+	if (fam == F_EP_PEAK || fam == F_EP_RETAINED) {
+		o_u64(o, fam == F_EP_PEAK ? v->peak : v->retained);
 	} else {
 		o_secs(o, fam == F_EP_TIME ? v->sum : fam == F_EP_CPU ? v->cpu : v->last);
 	}
@@ -1015,6 +1019,9 @@ static bool scrape_step(conn_t *c, out_t *o)
 				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || !(s->kind & PP_KIND_EP_ERR)) {
 					continue;
 				}
+				if (s->name_len && s->name[0] == PP_EXC_MARK) {
+					continue; /* an exception class: php_entrypoint_exceptions_total */
+				}
 				uint64_t n = __atomic_load_n(&s->calls[0], __ATOMIC_RELAXED);
 				const char *sep = memchr(s->name, PP_LABEL_SEP, s->name_len);
 				if ((!n && !z) || !sep) {
@@ -1024,6 +1031,43 @@ static bool scrape_step(conn_t *c, out_t *o)
 				o_label(o, sep + 1, s->name_len - (size_t) (sep + 1 - s->name));
 				o_str(o, "\",level=\"");
 				o_label(o, s->name, (size_t) (sep - s->name));
+				o_str(o, "\"} ");
+				o_u64(o, n);
+				o_str(o, "\n");
+				return true;
+			}
+			c->fam++;
+			c->idx = 0;
+			continue;
+		}
+		if (c->fam == F_EP_EXC) {
+			if (!(pp_hdr->flags & PP_F_EP_EXC)) {
+				c->fam++;
+				c->idx = 0;
+				continue;
+			}
+			if (c->idx == 0) {
+				o_family(o, "php_entrypoint_exceptions_total", "counter",
+					"Entrypoint calls that ended with status=\"exception\", by the class of the exception that "
+					"escaped them; exceptions caught inside the call don't count. php_prometheus.entrypoint_exceptions.");
+				c->idx = PP_FIRST_NAMED;
+			}
+			uint32_t end = PP_FIRST_NAMED + pp_hdr->max_functions;
+			while (c->idx < end) {
+				const pp_slot *s = &pp_slots[c->idx++];
+				if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || !(s->kind & PP_KIND_EP_ERR)
+						|| !s->name_len || s->name[0] != PP_EXC_MARK) {
+					continue;
+				}
+				uint64_t n = __atomic_load_n(&s->calls[0], __ATOMIC_RELAXED);
+				const char *sep = memchr(s->name, PP_LABEL_SEP, s->name_len);
+				if ((!n && !z) || !sep) {
+					continue;
+				}
+				o_str(o, "php_entrypoint_exceptions_total{entrypoint=\"");
+				o_label(o, sep + 1, s->name_len - (size_t) (sep + 1 - s->name));
+				o_str(o, "\",class=\"");
+				o_label(o, s->name + 1, (size_t) (sep - s->name - 1));
 				o_str(o, "\"} ");
 				o_u64(o, n);
 				o_str(o, "\n");
@@ -1303,6 +1347,8 @@ static bool scrape_step(conn_t *c, out_t *o)
 			o_str(o, mode_names[pp_hdr->mode < 3 ? pp_hdr->mode : 0]);
 			o_str(o, "\",function_hook=\"");
 			o_str(o, pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer");
+			o_str(o, "\",type=\"");
+			o_str(o, pp_cfg.type);
 			o_str(o, "\"} 1\n");
 			c->fam++;
 			return true;

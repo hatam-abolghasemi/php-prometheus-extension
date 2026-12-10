@@ -93,6 +93,7 @@ int pp_shm_create(void)
 		| (nopen ? PP_F_CONN_LIFE : 0)
 		| (pp_cfg.entrypoints && pp_cfg.entry_errors ? PP_F_EP_ERR : 0)
 		| (pp_cfg.entry_connections ? PP_F_EP_CONN : 0)
+		| (pp_cfg.entry_exceptions ? PP_F_EP_EXC : 0)
 		| (pp_cfg.function_metrics ? PP_F_FN : 0);
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;

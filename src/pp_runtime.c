@@ -81,6 +81,43 @@ static void count_entry_error(int bit)
 }
 
 /*
+ * entrypoint_exceptions: the class of the exception that escaped an
+ * entrypoint's call, counted in an EP_ERR slot named "\x1eClass\x1fentrypoint",
+ * so it needs no slot kind of its own and is bounded like the errors. When
+ * the table is full it is not counted here; the call still counts as
+ * status="exception" in php_entrypoint_calls_total.
+ */
+void pp_count_entry_exception(uint32_t eslot)
+{
+	const zend_object *exc = EG(exception);
+	if (!exc || eslot == PP_NO_SLOT) {
+		return;
+	}
+	char name[PP_NAME_MAX + 1];
+	size_t len = 0;
+	name[len++] = PP_EXC_MARK;
+	const zend_string *cn = exc->ce->name;
+	size_t cl = strnlen(ZSTR_VAL(cn), ZSTR_LEN(cn)); /* class@anonymous: up to its NUL */
+	if (cl > PP_NAME_MAX / 2) {
+		cl = PP_NAME_MAX / 2;
+	}
+	memcpy(name + len, ZSTR_VAL(cn), cl);
+	len += cl;
+	name[len++] = PP_LABEL_SEP;
+	const char *n = eslot == PP_EP_OTHER ? "other" : pp_slots[eslot].name;
+	size_t el = eslot == PP_EP_OTHER ? 5 : pp_slots[eslot].name_len;
+	if (el > PP_NAME_MAX - len) {
+		el = PP_NAME_MAX - len;
+	}
+	memcpy(name + len, n, el);
+	len += el;
+	uint32_t idx = pp_shm_claim(name, len, 0, PP_KIND_EP_ERR);
+	if (idx >= PP_FIRST_NAMED) {
+		pp_add(&pp_slots[idx].calls[0], 1);
+	}
+}
+
+/*
  * Notified for every error raised, before error_reporting, @ and user error
  * handlers apply (zend_error_impl), so this counts errors raised, including
  * suppressed ones and ones a framework turns into exceptions.

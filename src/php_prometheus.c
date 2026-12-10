@@ -42,6 +42,7 @@ static bool started;
 
 PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.enable",          "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.type",            "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.listen",          DEFAULT_LISTEN,  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.mode",            "self",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.functions",       "app",           PHP_INI_SYSTEM, NULL)
@@ -70,7 +71,9 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.function_hook",   "auto",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_callers",     DEFAULT_ENTRYPOINT_CALLERS,       PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_passthrough", "",       PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoints",            "",       PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_errors",      "1",      PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_exceptions",  "0",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_connections", "1",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_histogram",   "0",      PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_cpu",         "1",      PHP_INI_SYSTEM, NULL)
@@ -109,6 +112,27 @@ static const char *ini(const char *name)
 	return v ? v : "";
 }
 
+/*
+ * php_prometheus.type: the settings each workload type changes from the
+ * built-in defaults. A setting written in php.ini (or with -d) wins over its
+ * type's value, even when it is written with the built-in value: the raw ini
+ * is read with cfg_get_entry(), which only has what was written. The type's
+ * value replaces the entry's value before the settings are read, so ini_get()
+ * and phpinfo() show what runs.
+ */
+enum { PP_TYPE_NONE, PP_TYPE_API, PP_TYPE_WORKER, PP_TYPE_CRON, PP_NTYPES };
+static const char *type_names[PP_NTYPES] = {"", "api", "worker", "cron"};
+static const struct { const char *name; const char *v[PP_NTYPES]; } type_defaults[] = {
+	/*                                    none  api   worker cron */
+	{"php_prometheus.function_metrics", {NULL, NULL, "1",   "1"}},
+	{"php_prometheus.entrypoint_exceptions", {NULL, "1", "1", "1"}},
+	{"php_prometheus.flush_interval",   {NULL, NULL, NULL,  "0"}},
+	{"php_prometheus.gauge_expiry",     {NULL, NULL, NULL,  "0"}},
+	{"php_prometheus.slot_idle_expiry", {NULL, NULL, NULL,  "0"}},
+};
+#define PP_NTYPE_DEFAULTS (sizeof(type_defaults) / sizeof(type_defaults[0]))
+static bool type_set[PP_NTYPE_DEFAULTS]; /* the type's value is in use */
+
 static void bad(const char *name, const char *value, const char *expected, const char *dflt)
 {
 	php_error_docref(NULL, E_WARNING, "%s: invalid value \"%s\", expected %s; using %s",
@@ -141,6 +165,44 @@ static uint32_t ini_uint(const char *name, uint32_t lo, uint32_t hi, uint32_t df
 		return dflt;
 	}
 	return (uint32_t) n;
+}
+
+static bool written(const char *name)
+{
+	return cfg_get_entry((char *) name, strlen(name)) != NULL;
+}
+
+static void apply_type(void)
+{
+	const char *v = ini("php_prometheus.type");
+	int t = PP_TYPE_NONE;
+	for (int k = 1; k < PP_NTYPES; k++) {
+		if (!strcmp(v, type_names[k])) {
+			t = k;
+		}
+	}
+	if (*v && t == PP_TYPE_NONE) {
+		bad("php_prometheus.type", v, "api, worker or cron", "none");
+	}
+	snprintf(pp_cfg.type, sizeof(pp_cfg.type), "%s", type_names[t]);
+	memset(type_set, 0, sizeof(type_set));
+	for (size_t k = 0; k < PP_NTYPE_DEFAULTS; k++) {
+		const char *tv = type_defaults[k].v[t];
+		const char *name = type_defaults[k].name;
+		if (!tv || written(name)) {
+			continue;
+		}
+		zend_ini_entry *e = zend_hash_str_find_ptr(EG(ini_directives), name, strlen(name));
+		if (!e) {
+			continue;
+		}
+		zend_string *old = e->value;
+		e->value = zend_string_init(tv, strlen(tv), 1);
+		if (old) {
+			zend_string_release(old);
+		}
+		type_set[k] = true;
+	}
 }
 
 static void parse_mode(void)
@@ -480,6 +542,7 @@ static void parse_config(void)
 {
 	memset(&pp_cfg, 0, sizeof(pp_cfg));
 	pp_cfg.enable = ini_bool("php_prometheus.enable", false);
+	apply_type();
 	parse_mode();
 	parse_functions();
 	pp_cfg.function_metrics = ini_bool("php_prometheus.function_metrics", false);
@@ -505,9 +568,10 @@ static void parse_config(void)
 		ini("php_prometheus.exclude_paths"), ini("php_prometheus.categories"),
 		ini("php_prometheus.app_categories"));
 	pp_entry_config(ini("php_prometheus.entrypoint_callers"), ini("php_prometheus.entrypoint_passthrough"),
-		ini("php_prometheus.entrypoint_label_categories"));
+		ini("php_prometheus.entrypoints"), ini("php_prometheus.entrypoint_label_categories"));
 	pp_cfg.entry_histogram = ini_bool("php_prometheus.entrypoint_histogram", false);
 	pp_cfg.entry_errors = ini_bool("php_prometheus.entrypoint_errors", true) && pp_cfg.entrypoints;
+	pp_cfg.entry_exceptions = ini_bool("php_prometheus.entrypoint_exceptions", false) && pp_cfg.entrypoints;
 	pp_cfg.entry_cpu = ini_bool("php_prometheus.entrypoint_cpu", true);
 	pp_cfg.max_entrypoints = pp_cfg.entrypoints
 		? ini_uint("php_prometheus.max_entrypoints", 16, 4096, 256) : 0; /* no region when off */
@@ -528,9 +592,15 @@ static void parse_config(void)
 	}
 }
 
-/* " (default)" when the effective ini value is the built-in one */
+/* " (type)" when the value comes from php_prometheus.type, " (default)" when
+ * it is the built-in one */
 static const char *dflt(const char *name, const char *value)
 {
+	for (size_t k = 0; k < PP_NTYPE_DEFAULTS; k++) {
+		if (type_set[k] && !strcmp(type_defaults[k].name, name)) {
+			return " (type)";
+		}
+	}
 	return strcmp(ini(name), value) == 0 ? " (default)" : "";
 }
 
@@ -542,14 +612,18 @@ static const char *dflt(const char *name, const char *value)
 static void build_startup_line(void)
 {
 	static const char *modes[] = {"leaf", "self", "inclusive"};
-	char mf[12], ms[12];
+	char mf[12], ms[12], fi[12], ge[12], se[12];
 	snprintf(mf, sizeof(mf), "%u", pp_cfg.max_functions);
 	snprintf(ms, sizeof(ms), "%u", pp_cfg.max_stack);
+	snprintf(fi, sizeof(fi), "%u", (unsigned) (pp_cfg.flush_ns / 1000000u));
+	snprintf(ge, sizeof(ge), "%u", pp_cfg.gauge_expiry_s);
+	snprintf(se, sizeof(se), "%u", pp_cfg.slot_idle_expiry_s);
 	snprintf(pp_cfg.startup_line, sizeof(pp_cfg.startup_line),
-		"php_prometheus " PHP_PROMETHEUS_VERSION ": PHP %s, function_hook=%s (%s), listen=%s%s, "
+		"php_prometheus " PHP_PROMETHEUS_VERSION ": PHP %s, type=%s, function_hook=%s (%s), listen=%s%s, "
 		"functions=%s%s, function_metrics=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s, "
-		"entrypoint_callers=\"%s\"%s\n",
-		pp_cfg.php_version,
+		"flush_interval=%s%s, gauge_expiry=%s%s, slot_idle_expiry=%s%s, "
+		"entrypoint_callers=\"%s\"%s, entrypoints=\"%s\"%s\n",
+		pp_cfg.php_version, *pp_cfg.type ? pp_cfg.type : "none",
 		pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer", hook_reason,
 		ini("php_prometheus.listen"), dflt("php_prometheus.listen", DEFAULT_LISTEN),
 		pp_cfg.app_only ? "app" : "all", dflt("php_prometheus.functions", "app"),
@@ -558,8 +632,13 @@ static void build_startup_line(void)
 		ini("php_prometheus.exclude_paths"), dflt("php_prometheus.exclude_paths", DEFAULT_EXCLUDE_PATHS),
 		mf, dflt("php_prometheus.max_functions", "4096"),
 		ms, dflt("php_prometheus.max_stack", "512"),
-		pp_cfg.entrypoints ? ini("php_prometheus.entrypoint_callers") : "",
-		dflt("php_prometheus.entrypoint_callers", DEFAULT_ENTRYPOINT_CALLERS));
+		fi, dflt("php_prometheus.flush_interval", "1000"),
+		ge, dflt("php_prometheus.gauge_expiry", "15"),
+		se, dflt("php_prometheus.slot_idle_expiry", "300"),
+		pp_cfg.entry_callers.n ? ini("php_prometheus.entrypoint_callers") : "",
+		dflt("php_prometheus.entrypoint_callers", DEFAULT_ENTRYPOINT_CALLERS),
+		pp_cfg.entry_named.n ? ini("php_prometheus.entrypoints") : "",
+		dflt("php_prometheus.entrypoints", ""));
 }
 
 static PHP_GINIT_FUNCTION(php_prometheus)

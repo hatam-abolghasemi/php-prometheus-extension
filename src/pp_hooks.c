@@ -172,7 +172,8 @@ static bool dynamic_call(const zend_execute_data *caller, bool *is_call)
 }
 
 /*
- * Whether this call is an entrypoint: its caller, the nearest user function
+ * Whether this call is an entrypoint: its name matches php_prometheus.entrypoints,
+ * or its caller, the nearest user function
  * up the chain after skipping internal frames (call_user_func_array and the
  * like) and entrypoint_passthrough frames, matches entrypoint_callers, and
  * called it through a callable: the controller a dispatcher resolved, not the
@@ -184,8 +185,14 @@ static bool dynamic_call(const zend_execute_data *caller, bool *is_call)
 static bool entry_call(const zend_execute_data *ex)
 {
 	const zend_function *f = ex->func;
-	if (f->type != ZEND_USER_FUNCTION || (f->common.fn_flags & ZEND_ACC_GENERATOR)
-			|| (pp_resolve(f)->flags & PP_CE_PASSTHROUGH)) {
+	if (f->type != ZEND_USER_FUNCTION || (f->common.fn_flags & ZEND_ACC_GENERATOR)) {
+		return false;
+	}
+	uint8_t own = pp_resolve(f)->flags;
+	if (own & PP_CE_NAMED) {
+		return true; /* php_prometheus.entrypoints: an entrypoint whoever calls it */
+	}
+	if ((own & PP_CE_PASSTHROUGH) || !pp_cfg.entry_callers.n) {
 		return false;
 	}
 	bool through = false; /* an internal frame or a passthrough between */
@@ -534,6 +541,9 @@ static void record_entry(const pp_frame *f, uint8_t status, uint64_t end, uint64
 	ACC(d, calls[status], 1);
 	ACC(d, timed, 1);
 	ACC(d, sum_ns, ns);
+	if (status == PP_EXCEPTION && UNEXPECTED(pp_cfg.entry_exceptions)) {
+		pp_count_entry_exception(f->eslot);
+	}
 	if (pp_cfg.last_duration) {
 		if (EXPECTED(!pp_cfg.flush_ns)) {
 			__atomic_store_n(&s->last_ns, ns, __ATOMIC_RELAXED);
@@ -553,7 +563,9 @@ static void record_entry(const pp_frame *f, uint8_t status, uint64_t end, uint64
 		ACC(d, cpu_ns, cpu < ns ? cpu : ns);
 	}
 	if (pp_cfg.collect_memory) {
+		size_t u = zend_memory_usage(0);
 		ACC(d, mem_peak, f->mem_max - f->mem0);
+		ACC(d, mem_retained, u > f->mem0 ? u - f->mem0 : 0);
 	}
 }
 
