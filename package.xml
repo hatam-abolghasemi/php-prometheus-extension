@@ -13,17 +13,17 @@
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-06</date>
+ <date>2026-12-10</date>
  <version>
-  <release>1.2.3</release>
-  <api>1.2.3</api>
+  <release>1.3.0</release>
+  <api>1.3.0</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Fixes php-fpm workers crashing on `new` with arguments on a class without a constructor (execute hook, and the observer hook on 8.0 and 8.1). See CHANGELOG.md.</notes>
+ <notes>Workload types: php_prometheus.type (api, worker, cron), named entrypoints (php_prometheus.entrypoints), exceptions by class per entrypoint and entrypoint retained memory. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -122,6 +122,13 @@
     <file name="054-connections-open-curl.phpt" role="test"/>
     <file name="056-function-metrics-off.phpt" role="test"/>
     <file name="057-new-without-constructor.phpt" role="test"/>
+    <file name="058-type.phpt" role="test"/>
+    <file name="059-type-worker-and-unset.phpt" role="test"/>
+    <file name="060-type-worker.phpt" role="test"/>
+    <file name="061-entrypoints-named.phpt" role="test"/>
+    <file name="062-entrypoints-named-excluded.phpt" role="test"/>
+    <file name="063-entrypoint-exceptions.phpt" role="test"/>
+    <file name="064-entrypoint-exceptions-off.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
