@@ -162,13 +162,6 @@ static zend_long port_num(const char *s)
 	return v;
 }
 
-static uint64_t mono_ns(void)
-{
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
-}
-
 /* ---------------------------------------------------------------- open calls */
 
 void pp_conn_begin(const zend_execute_data *ex)
@@ -178,7 +171,7 @@ void pp_conn_begin(const zend_execute_data *ex)
 		return; /* counted at the end without a time */
 	}
 	PPG(conns)[d].ex = ex;
-	PPG(conns)[d].start_ns = mono_ns();
+	PPG(conns)[d].start_ns = pp_mono_ns();
 	PPG(cdepth) = d + 1;
 }
 
@@ -188,7 +181,7 @@ static uint64_t conn_pop(const zend_execute_data *ex)
 	uint32_t d = PPG(cdepth);
 	for (uint32_t k = d; k > 0; k--) {
 		if (PPG(conns)[k - 1].ex == ex) {
-			uint64_t ns = mono_ns() - PPG(conns)[k - 1].start_ns;
+			uint64_t ns = pp_mono_ns() - PPG(conns)[k - 1].start_ns;
 			/* coroutines can end calls out of order: close the gap */
 			memmove(&PPG(conns)[k - 1], &PPG(conns)[k], (d - k) * sizeof(PPG(conns)[0]));
 			PPG(cdepth) = d - 1;
@@ -368,7 +361,7 @@ static uint32_t open_take(uint32_t slot)
 				&& __atomic_compare_exchange_n(&pp_opens[i].pid, &zero, -1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
 			/* -1 while it is filled in: the listener skips it */
 			pp_opens[i].slot = slot;
-			pp_opens[i].opened_ns = mono_ns();
+			pp_opens[i].opened_ns = pp_mono_ns();
 			__atomic_store_n(&pp_opens[i].pid, pid, __ATOMIC_RELEASE);
 			return i;
 		}
@@ -410,8 +403,8 @@ static void open_track(zval *h, uint32_t slot)
 	if (!h || (Z_TYPE_P(h) != IS_OBJECT && Z_TYPE_P(h) != IS_RESOURCE)) {
 		return;
 	}
-	if (!PPG(lconns)) {
-		PPG(lconns) = pecalloc(PP_LOCAL_OPEN, sizeof(pp_lconn), 1);
+	if (!PPG(lconns) && !(PPG(lconns) = pp_lazy_alloc(PP_LOCAL_OPEN * sizeof(pp_lconn)))) {
+		return;
 	}
 	int k = lconn_find(h);
 	if (k >= 0) {
@@ -436,7 +429,7 @@ static void open_track(zval *h, uint32_t slot)
 		l->handle = (uint32_t) Z_RES_P(h)->handle;
 	}
 	if (!PPG(sweep_at)) {
-		PPG(sweep_at) = mono_ns() + 1000000000u;
+		PPG(sweep_at) = pp_mono_ns() + 1000000000u;
 	}
 }
 
@@ -480,7 +473,7 @@ uint32_t pp_conn_target_of(const zend_object *obj)
 
 void pp_open_sweep(void)
 {
-	uint64_t now = mono_ns();
+	uint64_t now = pp_mono_ns();
 	PPG(sweep_at) = now + 1000000000u;
 	if (!PPG(lconns) || !pp_opens) {
 		return;
@@ -510,12 +503,12 @@ static void curl_open(zval *holder, bool easy, uint32_t slot, int64_t conn_id, z
 	if (!holder || (Z_TYPE_P(holder) != IS_OBJECT && Z_TYPE_P(holder) != IS_RESOURCE)) {
 		return;
 	}
-	if (!PPG(lconns)) {
-		PPG(lconns) = pecalloc(PP_LOCAL_OPEN, sizeof(pp_lconn), 1);
+	if (!PPG(lconns) && !(PPG(lconns) = pp_lazy_alloc(PP_LOCAL_OPEN * sizeof(pp_lconn)))) {
+		return;
 	}
 	zend_object *obj = Z_TYPE_P(holder) == IS_OBJECT ? Z_OBJ_P(holder) : NULL;
 	zend_resource *res = obj ? NULL : Z_RES_P(holder);
-	uint64_t now = mono_ns();
+	uint64_t now = pp_mono_ns();
 	uint32_t mine = 0;
 	for (uint32_t k = 0; k < PPG(nlconns); k++) {
 		pp_lconn *l = &PPG(lconns)[k];
@@ -588,6 +581,16 @@ static void curl_open(zval *holder, bool easy, uint32_t slot, int64_t conn_id, z
 	}
 	if (!PPG(sweep_at)) {
 		PPG(sweep_at) = now + 1000000000u;
+	}
+}
+
+/* thread end: release and drop this thread's list */
+void pp_conn_free(void)
+{
+	if (PPG(lconns)) {
+		pp_open_forget(true);
+		pp_lazy_free(PPG(lconns), PP_LOCAL_OPEN * sizeof(pp_lconn));
+		PPG(lconns) = NULL;
 	}
 }
 
@@ -696,19 +699,9 @@ static void split_host_port(const char *s, size_t len, const char **h, size_t *h
 	}
 }
 
-static zval *arg(zend_execute_data *ex, uint32_t n)
-{
-	if (n > ZEND_CALL_NUM_ARGS(ex)) {
-		return NULL;
-	}
-	zval *z = ZEND_CALL_ARG(ex, n);
-	ZVAL_DEREF(z);
-	return Z_TYPE_P(z) == IS_UNDEF ? NULL : z;
-}
-
 static bool arg_str(zend_execute_data *ex, uint32_t n, const char **s, size_t *len)
 {
-	zval *z = arg(ex, n);
+	zval *z = pp_arg(ex, n);
 	if (!z || Z_TYPE_P(z) != IS_STRING) {
 		return false;
 	}
@@ -719,7 +712,7 @@ static bool arg_str(zend_execute_data *ex, uint32_t n, const char **s, size_t *l
 
 static zend_long arg_long(zend_execute_data *ex, uint32_t n, zend_long dflt)
 {
-	zval *z = arg(ex, n);
+	zval *z = pp_arg(ex, n);
 	if (!z || Z_TYPE_P(z) == IS_NULL) {
 		return dflt;
 	}
@@ -1133,7 +1126,7 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 	if (kind == PP_CN_CLOSE_THIS || kind == PP_CN_CLOSE_ARG1) {
 		if (pp_opens) {
 			open_untrack(kind == PP_CN_CLOSE_THIS
-				? (Z_TYPE(ex->This) == IS_OBJECT ? &ex->This : NULL) : arg(ex, 1));
+				? (Z_TYPE(ex->This) == IS_OBJECT ? &ex->This : NULL) : pp_arg(ex, 1));
 		}
 		return;
 	}
@@ -1143,7 +1136,7 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 			return;
 		}
 		if (kind == PP_CN_CURL_EXEC) {
-			zval *h = arg(ex, 1);
+			zval *h = pp_arg(ex, 1);
 			if (h) {
 				record_transfer(h, h, 0, false);
 			}
@@ -1153,7 +1146,7 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 			zval *h = zend_hash_str_find(Z_ARRVAL_P(retval), "handle", 6);
 			zval *r = zend_hash_str_find(Z_ARRVAL_P(retval), "result", 6);
 			if (h) {
-				record_transfer(h, arg(ex, 1), r && Z_TYPE_P(r) == IS_LONG ? Z_LVAL_P(r) : 0, true);
+				record_transfer(h, pp_arg(ex, 1), r && Z_TYPE_P(r) == IS_LONG ? Z_LVAL_P(r) : 0, true);
 			}
 		}
 		return;
@@ -1172,7 +1165,7 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 		if (!arg_str(ex, 1, &s, &len) || !pdo_target(&t, s, len)) {
 			return; /* sqlite, or no DSN: not a connection */
 		}
-		zval *o = arg(ex, 4);
+		zval *o = pp_arg(ex, 4);
 		if (o && Z_TYPE_P(o) == IS_ARRAY) {
 			persistent = truthy(zend_hash_index_find(Z_ARRVAL_P(o), 12)); /* PDO::ATTR_PERSISTENT */
 		}
@@ -1240,8 +1233,8 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 	}
 	case PP_CN_REDIS_CLUSTER: {
 		type = PP_CT_REDIS;
-		persistent = truthy(arg(ex, 5));
-		zval *seeds = arg(ex, 2);
+		persistent = truthy(pp_arg(ex, 5));
+		zval *seeds = pp_arg(ex, 2);
 		zval *first = NULL;
 		if (seeds && Z_TYPE_P(seeds) == IS_ARRAY) {
 			ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(seeds), first) {
@@ -1305,7 +1298,7 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 		break;
 	case PP_CN_SW_MYSQL: {
 		type = PP_CT_SWOOLE;
-		zval *cfg = arg(ex, 1);
+		zval *cfg = pp_arg(ex, 1);
 		zval *h = cfg && Z_TYPE_P(cfg) == IS_ARRAY ? zend_hash_str_find(Z_ARRVAL_P(cfg), "host", 4) : NULL;
 		zval *p = cfg && Z_TYPE_P(cfg) == IS_ARRAY ? zend_hash_str_find(Z_ARRVAL_P(cfg), "port", 4) : NULL;
 		if (h && Z_TYPE_P(h) == IS_STRING) {
@@ -1330,7 +1323,7 @@ void pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, ui
 		switch (kind) {
 		case PP_CN_MYSQLI_REAL_FN:
 		case PP_CN_SOCKET:
-			h = arg(ex, 1);
+			h = pp_arg(ex, 1);
 			break;
 		case PP_CN_PG:
 		case PP_CN_PGP:

@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include <sys/types.h>
 #include <sys/socket.h>
+#include <time.h>
 
 #include "php.h"
 
@@ -33,7 +34,7 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   10
+#define PP_SHM_VERSION   11
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_SOCKET, PP_CT_SWOOLE,
@@ -84,28 +85,41 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 /* ---- shared memory ---- */
 
 /*
- * One function's counters: 512 bytes, 8 cache lines. Line 0 holds what every
- * call touches, lines 1-2 the buckets, line 3 the optional collectors and v2
- * room, line 4 identity, lines 5-7 the name. Reserved fields keep v2 metrics
- * (inflight, max, self, slow calls, exemplars) inside the same layout.
+ * A slot's counters: everything a call adds to. Also the unit a worker holds
+ * per slot between flushes (flush_interval), so it is kept apart from the
+ * slot's identity: 240 bytes.
+ */
+#define PP_COUNT_FIELDS \
+	uint64_t calls[3];          /* by PP_OK / PP_EXCEPTION / PP_ABORT */ \
+	uint64_t sum_ns; \
+	uint64_t last_ns;           /* a gauge: the last duration */ \
+	uint64_t cpu_ns; \
+	uint64_t mem_peak; \
+	uint64_t mem_retained; \
+	uint64_t in_bytes; \
+	uint64_t out_bytes; \
+	uint64_t timed;             /* calls whose duration was measured */ \
+	uint64_t cpu_calls;         /* calls whose CPU time was read (cpu_min_duration) */ \
+	uint64_t inner_calls;       /* entrypoints: observed calls made during them, nested ones included */ \
+	uint64_t last_end_ms;       /* a gauge, entrypoint_liveness: unix ms of the last call's end */ \
+	uint64_t buckets[PP_MAX_BUCKETS]; /* last: not cumulative, the last used one +Inf; only with a histogram on */
+
+typedef struct {
+	PP_COUNT_FIELDS
+} pp_counts;
+
+/*
+ * One slot: a function, an entrypoint, a target, a pair or a query shape.
+ * 512 bytes, 8 cache lines: the counters a call touches first (lines 0-3),
+ * then its identity, then its name. The bytes left over keep the name at the
+ * end and the slot a whole number of lines; a slot costs memory only once
+ * something claims it (the block's pages are untouched until then).
  */
 typedef struct {
-	uint64_t calls[3];          /* by PP_OK / PP_EXCEPTION / PP_ABORT */
-	uint64_t sum_ns;
-	uint64_t last_ns;
-	uint64_t cpu_ns;
-	uint64_t mem_peak;
-	uint64_t mem_retained;
-
-	uint64_t buckets[PP_MAX_BUCKETS]; /* not cumulative; the last used one is +Inf; only with a histogram on */
-
-	uint64_t in_bytes;
-	uint64_t out_bytes;
-	uint64_t timed;             /* calls whose duration was measured */
-	uint64_t cpu_calls;         /* calls whose CPU time was read (cpu_min_duration) */
-	uint64_t inner_calls;       /* entrypoints: observed calls made during them, nested ones included */
-	uint64_t last_end_ms;       /* entrypoint_liveness: unix ms of the last call's end (a gauge) */
-	uint64_t reserved_v2[2];
+	union {
+		pp_counts n;
+		struct { PP_COUNT_FIELDS };
+	};
 
 	uint64_t hash;
 	uint32_t state;
@@ -113,13 +127,20 @@ typedef struct {
 	uint16_t name_len;
 	uint16_t kind;
 	uint8_t  category;
-	uint8_t  reserved8[3];
+	uint8_t  pad[3];
 	uint32_t gen;               /* bumped when the slot is recycled: process caches holding another gen re-resolve */
-	uint32_t reserved32;
-	uint64_t reserved_exemplar[4];
+	uint8_t  spare[52];
 
 	char name[PP_NAME_MAX + 1];
 } pp_slot;
+
+/* a worker's counts for one slot between flushes (flush_interval); without
+ * a histogram on, a delta stops before n.buckets (pp_delta_size): 112 bytes */
+typedef struct {
+	uint32_t  slot;
+	uint32_t  gen;              /* the slot's gen when counting began: a recycled slot's counts are dropped */
+	pp_counts n;
+} pp_delta;
 
 typedef struct {
 	uint64_t magic;
@@ -244,7 +265,6 @@ extern pp_slot   *pp_slots;
 extern size_t     pp_shm_size;
 
 int      pp_shm_create(void);
-void     pp_shm_destroy(void);
 uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t kind);
 void     pp_shm_register_pid(void);
 void     pp_shm_note_process(void);
@@ -401,6 +421,7 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	uint32_t   cap;
 	pp_centry *cache;
 	uint32_t   cache_mask;
+	uint32_t   cache_used;  /* entries taken: the cache doubles at a safe point once half full */
 	pp_centry  scratch;     /* used when the cache is full */
 	uint32_t   rng;
 	uint32_t   calls_since_pid_check;
@@ -409,9 +430,11 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	uint32_t   cdepth;      /* open connect calls, matched by frame like pp_frame */
 	struct { const zend_execute_data *ex; uint64_t start_ns; } conns[8];
 	/* flush_interval: this thread's counts not yet added to the shared slots,
-	 * indexed like pp_slots (only the counters and gen are used) */
-	pp_slot   *deltas;
-	uint32_t  *dirty;       /* indexes of the deltas holding counts */
+	 * packed in the order slots were first counted in; didx maps a slot to
+	 * its delta (index + 1, 0: none). Both reserved, not written, up front:
+	 * only what is used costs memory. */
+	char      *deltas;      /* pp_delta entries, pp_delta_size bytes apart */
+	uint32_t  *didx;
 	uint32_t   ndirty;
 	uint64_t   flush_at;    /* monotonic ns of the next flush on the hot path */
 	int        delta_pid;   /* the process the deltas belong to: a fork's child drops its parent's */
@@ -482,6 +505,7 @@ uint8_t pp_conn_kind(const char *name, size_t len); /* PP_CN_* for a function's 
 void    pp_conn_begin(const zend_execute_data *ex);
 void    pp_open_sweep(void);              /* free the entries of connections whose object or resource is gone */
 void    pp_open_forget(bool release);     /* drop this thread's list; release: free its entries too */
+void    pp_conn_free(void);               /* thread end */
 void    pp_conn_end(zend_execute_data *ex, const zend_function *f, zval *retval, uint8_t kind);
 int     pp_conn_config(const char *targets);
 const char *pp_conn_type_name(uint8_t type);
@@ -496,6 +520,9 @@ void pp_flush_forget(void); /* drop them: a fork's child holds its parent's */  
 int  pp_thread_alloc(void);
 void pp_thread_free(void);
 void pp_running_forget(void); /* request end: free the in-progress entries this thread still holds */
+void *pp_lazy_alloc(size_t size); /* zeroed memory whose pages cost nothing until written */
+void  pp_lazy_free(void *p, size_t size);
+void  pp_cache_grow(void);   /* double the name cache once half full; only where no entry pointer is held */
 
 /* ---- runtime hooks (pp_runtime.c) ---- */
 
@@ -514,6 +541,43 @@ void pp_listener_stop(void);
 static zend_always_inline uint64_t pp_add(uint64_t *p, uint64_t v)
 {
 	return __atomic_fetch_add(p, v, __ATOMIC_RELAXED);
+}
+
+/* the clocks: through the vDSO on Linux, no syscall; safe in the listener too */
+static zend_always_inline uint64_t pp_mono_ns(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
+}
+
+static zend_always_inline uint64_t pp_unix_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return (uint64_t) ts.tv_sec * 1000u + (uint64_t) ts.tv_nsec / 1000000u;
+}
+
+/* the splitmix64 finalizer: spreads a key's bits for the hash tables */
+static zend_always_inline uint64_t pp_mix(uint64_t x)
+{
+	x ^= x >> 30;
+	x *= UINT64_C(0xbf58476d1ce4e5b9);
+	x ^= x >> 27;
+	x *= UINT64_C(0x94d049bb133111eb);
+	x ^= x >> 31;
+	return x;
+}
+
+/* argument n (from 1) of an internal call, dereferenced; NULL when not passed */
+static zend_always_inline zval *pp_arg(zend_execute_data *ex, uint32_t n)
+{
+	if (n > ZEND_CALL_NUM_ARGS(ex)) {
+		return NULL;
+	}
+	zval *z = ZEND_CALL_ARG(ex, n);
+	ZVAL_DEREF(z);
+	return Z_TYPE_P(z) == IS_UNDEF ? NULL : z;
 }
 
 #endif

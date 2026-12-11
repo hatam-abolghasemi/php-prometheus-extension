@@ -170,23 +170,6 @@ int pp_shm_create(void)
 	return SUCCESS;
 }
 
-void pp_shm_destroy(void)
-{
-	if (pp_hdr) {
-		munmap(pp_hdr, pp_shm_size);
-		pp_hdr = NULL;
-		pp_slots = NULL;
-		pp_opens = NULL;
-	}
-}
-
-static uint64_t mono_ns(void)
-{
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
-}
-
 /* Write a claimed slot's identity and publish it. */
 static uint32_t fill(uint32_t idx, uint64_t h, const char *name, size_t len, uint8_t category, uint16_t kind)
 {
@@ -268,9 +251,9 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t w
 			}
 			if (st == PP_SLOT_CLAIMING) {
 				/* another worker is writing this slot's name: wait up to 10 ms */
-				uint64_t until = mono_ns() + 10000000u;
+				uint64_t until = pp_mono_ns() + 10000000u;
 				while ((st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) == PP_SLOT_CLAIMING
-						&& mono_ns() < until) {
+						&& pp_mono_ns() < until) {
 #if defined(__x86_64__) || defined(__i386__)
 					__builtin_ia32_pause();
 #elif defined(__aarch64__)

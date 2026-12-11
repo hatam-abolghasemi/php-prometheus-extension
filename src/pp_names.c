@@ -356,17 +356,6 @@ int pp_cat_list(const char *list, const char *setting, uint32_t *bits)
 
 /* ---- function identity and display names ---- */
 
-static zend_always_inline uint64_t mix(uint64_t x)
-{
-	/* splitmix64 finalizer */
-	x ^= x >> 30;
-	x *= UINT64_C(0xbf58476d1ce4e5b9);
-	x ^= x >> 27;
-	x *= UINT64_C(0x94d049bb133111eb);
-	x ^= x >> 31;
-	return x;
-}
-
 static zend_always_inline bool is_closure(const zend_function *f)
 {
 #ifdef PP_NO_FAKE_CLOSURE_FLAG
@@ -394,13 +383,13 @@ uint64_t pp_function_key(const zend_function *f)
 {
 	uint64_t k = UINT64_C(0x9e3779b97f4a7c15);
 	if (f->common.function_name) {
-		k = mix(k ^ zend_string_hash_val(f->common.function_name));
+		k = pp_mix(k ^ zend_string_hash_val(f->common.function_name));
 	}
 	if (f->common.scope) {
-		k = mix(k ^ zend_string_hash_val(f->common.scope->name) ^ UINT64_C(0x5555));
+		k = pp_mix(k ^ zend_string_hash_val(f->common.scope->name) ^ UINT64_C(0x5555));
 	}
 	if (is_closure(f)) {
-		k = mix(k ^ zend_string_hash_val(f->op_array.filename) ^ ((uint64_t) f->op_array.line_start << 32));
+		k = pp_mix(k ^ zend_string_hash_val(f->op_array.filename) ^ ((uint64_t) f->op_array.line_start << 32));
 	}
 	return k | 1;
 }
@@ -610,6 +599,7 @@ static pp_slot *pair_slot(const zend_function *f, const pp_centry *fe, uint64_t 
 	}
 	uint32_t idx = pp_shm_claim(name, len, fe->cat, kind);
 	if (hit) { /* no room in the probe window: claim again next time (slow, still counted right) */
+		PPG(cache_used) += hit->key == 0;
 		hit->key = key;
 		hit->slot = idx;
 		hit->cat = fe->cat;
@@ -714,6 +704,7 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	for (uint32_t i = 0; i < 16; i++) {
 		pp_centry *e = &c[(key + i) & mask];
 		if (e->key == 0 || e->key == key) {
+			PPG(cache_used) += e->key == 0;
 			*e = r;
 			return e;
 		}
@@ -721,4 +712,47 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	/* probe window full: answer without caching (slow, but counted as normal) */
 	PPG(scratch) = r;
 	return &PPG(scratch);
+}
+
+/*
+ * The name cache starts at 1024 entries and doubles once half full, up to
+ * four entries per max_functions slot (at least 4096). Called only where no
+ * caller holds an entry pointer (the start of a call's end), since every
+ * entry moves. An entry that finds no room in its probe window is dropped:
+ * it is resolved again at its next call.
+ */
+void pp_cache_grow(void)
+{
+	uint32_t max = 4096;
+	while (max < pp_cfg.max_functions * 4) {
+		max <<= 1;
+	}
+	uint32_t old = PPG(cache_mask) + 1, size = old * 2;
+	if (size > max) {
+		PPG(cache_used) = 0; /* full size: stop checking */
+		return;
+	}
+	pp_centry *c = pecalloc(size, sizeof(pp_centry), 1);
+	if (!c) {
+		return;
+	}
+	pp_centry *from = PPG(cache);
+	uint32_t used = 0;
+	for (uint32_t k = 0; k < old; k++) {
+		if (!from[k].key) {
+			continue;
+		}
+		for (uint32_t i = 0; i < 16; i++) {
+			pp_centry *e = &c[(from[k].key + i) & (size - 1)];
+			if (!e->key) {
+				*e = from[k];
+				used++;
+				break;
+			}
+		}
+	}
+	pefree(from, 1);
+	PPG(cache) = c;
+	PPG(cache_mask) = size - 1;
+	PPG(cache_used) = used;
 }

@@ -449,8 +449,8 @@ static uint64_t fingerprint(zend_string *sql)
 
 static pp_stmt *stmt_entry(const zend_object *o)
 {
-	if (!PPG(stmts)) {
-		PPG(stmts) = pecalloc(PP_STMTS, sizeof(pp_stmt), 1);
+	if (!PPG(stmts) && !(PPG(stmts) = pp_lazy_alloc(PP_STMTS * sizeof(pp_stmt)))) {
+		return NULL;
 	}
 	return &PPG(stmts)[o->handle % PP_STMTS];
 }
@@ -467,14 +467,6 @@ static const shape_t *stmt_shape(const zend_object *o)
 }
 
 /* ---- slots ---- */
-
-static uint64_t mix(uint64_t x)
-{
-	x ^= x >> 33;
-	x *= UINT64_C(0xff51afd7ed558ccd);
-	x ^= x >> 33;
-	return x;
-}
 
 /* a field of a slot name "a\x1fb\x1f...": field k */
 static const char *field(const pp_slot *s, int k, size_t *len)
@@ -506,12 +498,12 @@ static void put(char *name, size_t *n, const char *s, size_t len)
 static pp_slot *query_slot(const shape_t *q, const zend_function *caller)
 {
 	uint64_t th = q->tslot == PP_NO_SLOT ? 3 : __atomic_load_n(&pp_slots[q->tslot].hash, __ATOMIC_RELAXED);
-	uint64_t key = mix(pp_fnv1a(q->table, q->tlen) ^ ((uint64_t) q->op << 56) ^ ((uint64_t) q->type << 48)
-			^ (q->clen ? mix(pp_fnv1a(q->cmd, q->clen)) : 0))
-		^ mix(th) ^ mix(caller ? pp_function_key(caller) : 5) ^ mix(q->qid * 7 + 11);
+	uint64_t key = pp_mix(pp_fnv1a(q->table, q->tlen) ^ ((uint64_t) q->op << 56) ^ ((uint64_t) q->type << 48)
+			^ (q->clen ? pp_mix(pp_fnv1a(q->cmd, q->clen)) : 0))
+		^ pp_mix(th) ^ pp_mix(caller ? pp_function_key(caller) : 5) ^ pp_mix(q->qid * 7 + 11);
 	key |= 1;
-	if (!PPG(qcache)) {
-		PPG(qcache) = pecalloc(PP_QCACHE, sizeof(pp_qcache), 1);
+	if (!PPG(qcache) && !(PPG(qcache) = pp_lazy_alloc(PP_QCACHE * sizeof(pp_qcache)))) {
+		return &pp_slots[PP_QUERY_OTHER]; /* no memory for the cache: counted, as "other" */
 	}
 	pp_qcache *c = &PPG(qcache)[key % PP_QCACHE];
 	if (c->key == key && (c->slot < PP_FIRST_NAMED
@@ -562,19 +554,9 @@ static pp_slot *query_slot(const shape_t *q, const zend_function *caller)
 	return &pp_slots[idx];
 }
 
-static zval *arg(zend_execute_data *ex, uint32_t n)
-{
-	if (n > ZEND_CALL_NUM_ARGS(ex)) {
-		return NULL;
-	}
-	zval *z = ZEND_CALL_ARG(ex, n);
-	ZVAL_DEREF(z);
-	return Z_TYPE_P(z) == IS_UNDEF ? NULL : z;
-}
-
 static const zend_object *arg_obj(zend_execute_data *ex, uint32_t n)
 {
-	zval *z = arg(ex, n);
+	zval *z = pp_arg(ex, n);
 	return z && Z_TYPE_P(z) == IS_OBJECT ? Z_OBJ_P(z) : NULL;
 }
 
@@ -586,7 +568,7 @@ static const zend_object *this_obj(zend_execute_data *ex)
 /* the shape of a query whose SQL is argument n, run on connection conn */
 static bool shape_of(zend_execute_data *ex, uint32_t n, const zend_object *conn, uint8_t type, shape_t *q)
 {
-	zval *z = arg(ex, n);
+	zval *z = pp_arg(ex, n);
 	if (!z || Z_TYPE_P(z) != IS_STRING) {
 		return false;
 	}
@@ -622,6 +604,9 @@ void pp_query_end(zend_execute_data *ex, zval *retval, uint8_t kind, uint8_t sta
 				return;
 			}
 			pp_stmt *e = stmt_entry(Z_OBJ_P(retval));
+			if (!e) {
+				return;
+			}
 			e->obj = Z_OBJ_P(retval);
 			e->handle = Z_OBJ_P(retval)->handle;
 			e->shape = q;
@@ -679,11 +664,11 @@ void pp_query_end(zend_execute_data *ex, zval *retval, uint8_t kind, uint8_t sta
 void pp_query_free(void)
 {
 	if (PPG(stmts)) {
-		pefree(PPG(stmts), 1);
+		pp_lazy_free(PPG(stmts), PP_STMTS * sizeof(pp_stmt));
 		PPG(stmts) = NULL;
 	}
 	if (PPG(qcache)) {
-		pefree(PPG(qcache), 1);
+		pp_lazy_free(PPG(qcache), PP_QCACHE * sizeof(pp_qcache));
 		PPG(qcache) = NULL;
 	}
 	if (PPG(fpbuf)) {

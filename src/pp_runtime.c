@@ -31,13 +31,6 @@ static zif_handler prev_autoload_call;
 static void (*prev_error_cb)(int type, const char *file, const uint32_t line, const char *format, va_list args);
 #endif
 
-static uint64_t now_ns(void)
-{
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
-}
-
 static const char *level_names[15] = {
 	"error", "warning", "parse", "notice", "core_error", "core_warning",
 	"compile_error", "compile_warning", "user_error", "user_warning", "user_notice",
@@ -224,19 +217,19 @@ static int pp_gc(void)
 #if PHP_VERSION_ID >= 80000
 static zend_class_entry *pp_autoload(zend_string *name, zend_string *lc_name)
 {
-	uint64_t t0 = now_ns();
+	uint64_t t0 = pp_mono_ns();
 	zend_class_entry *ce = prev_autoload(name, lc_name);
 	pp_add(&pp_hdr->autoload_calls, 1);
-	pp_add(&pp_hdr->autoload_ns, now_ns() - t0);
+	pp_add(&pp_hdr->autoload_ns, pp_mono_ns() - t0);
 	return ce;
 }
 #else
 static ZEND_NAMED_FUNCTION(pp_autoload_call)
 {
-	uint64_t t0 = now_ns();
+	uint64_t t0 = pp_mono_ns();
 	prev_autoload_call(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 	pp_add(&pp_hdr->autoload_calls, 1);
-	pp_add(&pp_hdr->autoload_ns, now_ns() - t0);
+	pp_add(&pp_hdr->autoload_ns, pp_mono_ns() - t0);
 }
 
 static zend_internal_function *autoload_call_fn(void)

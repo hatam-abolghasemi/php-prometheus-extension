@@ -34,13 +34,6 @@ pp_config pp_cfg;
 static bool started;
 static pid_t main_pid; /* the process that started PHP: the only one that lingers */
 
-static uint64_t now_unix_ms(void)
-{
-	struct timespec ts;
-	clock_gettime(CLOCK_REALTIME, &ts);
-	return (uint64_t) ts.tv_sec * 1000u + (uint64_t) ts.tv_nsec / 1000000u;
-}
-
 #define DEFAULT_LISTEN  "0.0.0.0:9970"
 #define DEFAULT_BUCKETS "0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1"
 #define DEFAULT_EXCLUDE_PATHS "*/vendor/*,*/var/cache/*"
@@ -791,7 +784,7 @@ static PHP_RINIT_FUNCTION(php_prometheus)
 		uint32_t zero = 0; /* the first request of the group is the run */
 		if (__atomic_compare_exchange_n(&pp_hdr->run_state, &zero, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
 			pp_hdr->run_pid = (int32_t) getpid();
-			pp_hdr->run_start_ms = now_unix_ms();
+			pp_hdr->run_start_ms = pp_unix_ms();
 		}
 	}
 	if (pp_workers) {
@@ -811,7 +804,7 @@ static PHP_RSHUTDOWN_FUNCTION(php_prometheus)
 		/* the run ends here: shutdown functions have run, so exit_status is final */
 		if (pp_cfg.run_metrics && pp_hdr->run_pid == (int32_t) getpid()
 				&& __atomic_load_n(&pp_hdr->run_state, __ATOMIC_ACQUIRE) == 1) {
-			pp_hdr->run_end_ms = now_unix_ms();
+			pp_hdr->run_end_ms = pp_unix_ms();
 			pp_hdr->run_exit = (int32_t) EG(exit_status);
 			__atomic_store_n(&pp_hdr->run_state, 2, __ATOMIC_RELEASE);
 		}
