@@ -15830,6 +15830,260 @@
           },
           "transparent": true
         }
+      },
+      "panel-104": {
+        "kind": "Panel",
+        "spec": {
+          "id": 104,
+          "title": "Query Time by Table, Top 10",
+          "description": "Seconds per second spent in database queries, by operation and table (the first table after FROM, INTO or UPDATE). Needs php_prometheus.queries (on with any type); target needs connection_lifetime (on by default).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum by (operation, table) ((((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (operation, table) topk(10, (sum by (operation, table) (((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (operation, table) (((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0)",
+                        "legendFormat": "{{operation}} {{table}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-105": {
+        "kind": "Panel",
+        "spec": {
+          "id": 105,
+          "title": "Queries by Caller, Top 10",
+          "description": "Queries per second by the function of yours that ran them, with their operation and table: a repository method or entity getter behind a burst of queries. caller=\"other\": shapes outside the top set (function_metrics = top). Needs php_prometheus.queries (on with any type); target needs connection_lifetime (on by default).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum by (caller, operation, table) ((((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (caller, operation, table) topk(10, (sum by (caller, operation, table) (((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (caller, operation, table) (((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0)",
+                        "legendFormat": "{{caller}}: {{operation}} {{table}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
       }
     },
     "layout": {
@@ -16862,6 +17116,46 @@
                                   "element": {
                                     "kind": "ElementReference",
                                     "name": "panel-87"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "kind": "RowsLayoutRow",
+                      "spec": {
+                        "title": "Queries",
+                        "collapse": true,
+                        "layout": {
+                          "kind": "GridLayout",
+                          "spec": {
+                            "items": [
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-104"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 0,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-105"
                                   }
                                 }
                               }
