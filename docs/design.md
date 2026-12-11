@@ -643,6 +643,18 @@ They are not more calls: no category totals, and `fold()` drops them. With
 `top`, a fourth ranked set (`TOP_QUERY`); the rest are grouped by all but
 the caller, the same sort as caller pairs.
 
+**Fingerprint** (`query_fingerprint`, 1.7.0). `normalize()` rewrites the
+statement into a per-thread buffer (16 KiB, made at the first query):
+literals, numbers and placeholders as `?`, `(?, ?)` collapsed to `(?)` and
+`(?), (?)` to `(?)` as each `)` is written, comments and extra spaces
+dropped. Its FNV-1a hash, 48 bits, is the `query_id`, a field of the query
+slot's name before the caller (so `caller="other"` groups keep it). The
+text goes once into a shared store of `max_queries` entries of 1 KiB,
+claimed by `query_id` with a CAS, never freed; full, the id is `other`. A
+thread maps each SQL string to its id through a direct-mapped table keyed by
+the string's own hash (`zend_string_hash_val`), cached in the string by
+PHP: a string run again is never normalized again.
+
 ### 3.11 Runs, liveness and lifecycle
 
 **Run and linger** (`run_metrics`, `linger`, 1.5.0, CLI only). The first
@@ -1020,7 +1032,7 @@ CLI ini, or `-d php_prometheus.enable=0`, where the CLI is not a long-running wo
 | fpm master runs as root | listener drops to `php_prometheus.user` (default `nobody`) right after fork, and sets `PR_SET_NO_NEW_PRIVS` | a network-facing process never runs as root |
 | metrics endpoint exposed | off until `enable = 1`; binds 0.0.0.0 by default (for scraping in containers); `listen = 127.0.0.1:…` or a token where the host is reachable from outside | 7.5 |
 | token leaks via `phpinfo()` or `ini_get()` | token is read from a file (`auth_token_file`) by the listener, not from an ini value | a change from the spec's `.auth_token`, flagged here |
-| argument values in labels | impossible: the only label is the function name | cardinality and privacy |
+| argument values in labels | never: labels are names (functions, entrypoints, connection targets, query tables and operations). With `query_fingerprint`, statements are normalized before they are stored: literals, numbers and placeholders become `?`, double-quoted text included; they do show the schema, which is why it is off by default | cardinality and privacy |
 | slowloris / huge requests | read timeout, 4 KiB head limit, connection cap | 7.5 |
 | reading arguments for sizes | type and length only, no `__toString`, no object reads | 5 |
 
@@ -1157,6 +1169,7 @@ the setting and uses the default.
 | `php_prometheus.caller_categories` | empty | categories whose calls are counted by caller (3.10) |
 | `php_prometheus.queries` | `0` | bool (3.12) |
 | `php_prometheus.max_queries` | `512` | 16 to 4096; its own region, only with `queries` on |
+| `php_prometheus.query_fingerprint` | `0` | bool, with `queries` (3.12) |
 | `php_prometheus.run_metrics` | `0` | bool, CLI only (3.11) |
 | `php_prometheus.linger` | `0` | 0 to 3600 seconds, CLI only (3.11) |
 | `php_prometheus.entrypoint_liveness` | `0` | bool, with entrypoints on (3.11) |

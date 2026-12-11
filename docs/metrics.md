@@ -40,6 +40,7 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_function_cpu_calls_total` | counter | `name`, `category` | `collect_cpu` |
 | `php_db_queries_total` | counter | `type`, `target`, `operation`, `table`, `caller`, `status` | `queries` (on with any `type`) |
 | `php_db_query_duration_seconds_total` | counter | `type`, `target`, `operation`, `table`, `caller` | `queries` |
+| `php_db_query_info` | gauge, always 1 | `query_id`, `statement` | `query_fingerprint`, which also adds `query_id` to both query counters |
 | `php_caller_calls_total` | counter | `name`, `category`, `caller`, `status` | `caller_categories` (on with any `type`) |
 | `php_caller_duration_seconds_total` | counter | `name`, `category`, `caller` | `caller_categories` (on with any `type`) |
 | `php_connections_opened_total` | counter | `type`, `target`, `persistent`, `status` | on (`connections`) |

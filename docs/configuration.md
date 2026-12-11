@@ -34,7 +34,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 1.6.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
+php_prometheus 1.7.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -85,7 +85,8 @@ empty there is no listener and no line.
 | `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with entrypoints on |
 | `php_prometheus.entrypoint_exceptions` | `0` (`1` with any type) | [exceptions by class](entrypoints.md#exceptions-per-entrypoint) that escaped an entrypoint, `php_entrypoint_exceptions_total`; only with entrypoints on |
 | `php_prometheus.queries` | `0` (`1` with any type) | [database queries](#queries) by operation, table, target and caller, `php_db_*` |
-| `php_prometheus.max_queries` | `512` | query shapes with their own series (16 to 4096), in a region of their own; beyond it, every label `other` |
+| `php_prometheus.max_queries` | `512` | query shapes with their own series (16 to 4096), in a region of their own; beyond it, every label `other`; also how many statements `query_fingerprint` stores |
+| `php_prometheus.query_fingerprint` | `0` | with `queries`: a [`query_id`](#query-fingerprint) label per normalized statement, and its text in `php_db_query_info`; puts the schema on `/metrics` |
 | `php_prometheus.entrypoint_liveness` | `0` (`1` with `type = worker`) | [entrypoint calls in progress](entrypoints.md#liveness), how long the oldest has run, and when the last one ended; only with entrypoints on |
 | `php_prometheus.worker_lifecycle` | `0` (`1` with `api` and `worker`) | [each process's age, units of work and memory](#worker-lifecycle), `php_worker_*` and `php_memory_limit_bytes` |
 | `php_prometheus.run_metrics` | `0` (`1` with `type = cron`) | CLI only: the [run's](workloads.md#cron-stay-up-to-be-scraped) start, end, duration and exit code, `php_run_*` |
@@ -199,6 +200,42 @@ php_db_query_duration_seconds_total{type="pdo",target="db-main:3306",operation="
   `execute()`, +60 ns per `query()`); 512 bytes of shared memory per shape,
   and about 30 KiB per thread for the statements and shapes it has seen,
   made at its first query.
+
+### Query fingerprint
+
+`query_fingerprint = 1` (off by default, in every type) tells statements
+apart, not only tables: a `query_id` label on both query counters, and the
+statement itself, once, in `php_db_query_info`:
+
+```
+php_db_queries_total{type="pdo",target="db-main:3306",operation="select",table="users",query_id="27ffff8de39f",caller="App\\Repository\\UserRepository::find",status="ok"} 1840
+php_db_query_info{query_id="27ffff8de39f",statement="SELECT id, name FROM users WHERE id = ? AND name <> ? LIMIT ?"} 1
+```
+
+- Normalized: string literals, numbers and placeholders (`?`, `:name`,
+  `$1`) become `?`; a list of only `?` becomes `(?)`, so `IN (1, 2, 3)` and
+  `IN (4)` are one statement; rows of `VALUES` collapse to one; comments go
+  and whitespace is one space. A double-quoted text is taken for a value
+  (MySQL's strings), never kept, so no value reaches `/metrics`; PostgreSQL
+  and SQLite identifiers quoted that way show as `?`.
+- `query_id` is 12 hex digits of a hash of the normalized statement: the
+  same statement has the same id in every pod and every release.
+- Statements are stored in shared memory, `max_queries` of them (1 KiB
+  each, cut at 1008 bytes), made only when on. Once it is full, new
+  statements count with `query_id="other"` and have no info series.
+- Cost: a prepared statement is normalized once, at `prepare()`. A thread
+  remembers each SQL string's `query_id` by the hash PHP already keeps in the
+  string, so SQL that is run again (an ORM's query cache, a literal in the
+  code) costs one lookup: nothing measurable. SQL with values written into
+  it is new text at every call and is normalized each time: about 0.3 µs for
+  a 70-byte statement (measured, PHP 8.3).
+- ⚠️ `php_db_query_info` puts your schema (tables, columns, statement
+  shapes) on `/metrics`, and `listen` binds to `0.0.0.0` by default: protect
+  it with `auth_token_file`, or listen on an address only Prometheus
+  reaches. That is why it is off by default.
+
+The Grafana dashboard's Queries row shows the statements taking the most
+time (Statement Time, Top 10).
 
 ## Worker lifecycle
 

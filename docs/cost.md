@@ -45,6 +45,7 @@ slower, a profiler tells you why.
 | Function calls per request (entrypoints on) | ~1 ns | estimate | one add to the open entrypoint's frame, in the thread's own memory |
 | `caller_categories` (on with any type) | about one more add per call of those categories, ~20 ns | estimate | the caller is already known (the frame below); one name-cache lookup for the pair and one more slot add, on database, cache and HTTP calls only |
 | `queries` (on with any type) | +17 ns per prepared `execute()`, +60 ns per direct `query()` | measured (SQLite, PHP 8.3) | a lookup of the statement's shape; a direct query's SQL is scanned up to its first table |
+| `query_fingerprint` (off) | 0 for SQL already seen (a lookup by the string's own hash); ~0.3 µs per query whose SQL text is new (values written into it) | measured (SQLite, PHP 8.3) | normalizes and hashes the statement; once per `prepare()` |
 | `entrypoint_liveness` | 0 per function call; two atomic operations per entrypoint call | by design | a compare-and-swap to take an in-progress entry at the start, one to free it at the end, and a clock read for the end time |
 | `worker_lifecycle` | 0 per function call; two atomic writes per outermost entrypoint call | by design | units and memory of the process's own entry |
 | `run_metrics`, `linger` | 0 per call | by design | a few writes at request start and end; the linger is a sleep after the run |

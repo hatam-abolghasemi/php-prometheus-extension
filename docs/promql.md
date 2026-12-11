@@ -118,6 +118,14 @@ topk(10, sum by (operation, table) (rate(php_db_query_duration_seconds_total[5m]
 topk(10, sum by (caller, operation, table) (rate(php_db_queries_total[5m])))
 ```
 
+The statements taking the most time, with their text (needs
+`query_fingerprint`):
+
+```promql
+topk(10, sum by (query_id) (rate(php_db_query_duration_seconds_total[5m])))
+  * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info)
+```
+
 Prepared statements executed per request, by entrypoint (a jump after a
 deploy is usually an N+1; needs `entrypoint_label_categories` with `db`, the
 default):

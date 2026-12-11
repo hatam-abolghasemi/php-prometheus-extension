@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.7.0
+
+Query fingerprint: which statement, not only which table.
+
+### Added
+
+- **Query fingerprint.** New setting `php_prometheus.query_fingerprint`
+  (`0`, in every type; needs `queries`): a `query_id` label on both
+  `php_db_*` counters, and `php_db_query_info{query_id, statement}` with the
+  normalized statement: literals, numbers and placeholders as `?`, lists as
+  `(?)`, `VALUES` rows collapsed, comments dropped. No value reaches
+  `/metrics`. Statements live in a shared store of `max_queries` entries,
+  made only when on; once it is full, `query_id="other"`. SQL run again costs
+  one lookup, by the hash PHP keeps in the string; SQL with values written
+  into it about 0.3 µs per query. It puts the schema on `/metrics`: protect
+  it with `auth_token_file`. ([configuration](docs/configuration.md#query-fingerprint))
+- **Grafana.** Statement Time, Top 10, in the Queries row.
+
+### Changed
+
+- Shared memory layout version 10.
+
 ## 1.6.0
 
 Queries: each database query by its shape (operation and table), its
