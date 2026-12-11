@@ -89,6 +89,9 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   `php_function_cpu_calls_total`. Divide by that, not by all calls.
 - `php_errors_total` counts errors raised, before `error_reporting`, `@` and
   error handlers apply.
+- With opcache on, a function whose body only returns a constant
+  (`function enabled() { return true; }`) is inlined by the optimizer: it never
+  runs, so it is never counted.
 
 ## Cardinality
 
