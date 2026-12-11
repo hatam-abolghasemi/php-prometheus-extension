@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Open an issue before large changes, so we can agree on the approach first. [docs/design.md](docs/design.md) explains how the extension works and why; read the parts your change touches.
+Thanks for helping. Open an issue before large changes, so we can agree on the approach first. [docs/design.md](docs/design.md) explains how the extension works and why; the [maintainer docs](docs/maintainers/README.md) explain where that lives in the code, the rules every change keeps, and checklists for common changes. Read the parts your change touches.
 
 ## Develop
 
@@ -24,25 +24,27 @@ tests/integration/swoole.sh path/to/swoole.so modules/php_prometheus.so
 tests/integration/frankenphp.sh path/to/frankenphp modules/php_prometheus.so
 ```
 
-Overhead:
+Overhead per call, and memory per php-fpm worker:
 
 ```bash
 bench/run.sh php modules/php_prometheus.so
+bench/memory.sh /usr/sbin/php-fpm8.3 modules/php_prometheus.so
+```
+
+The build CI runs, in an official PHP image (PHP 7.0 and the newest 8.x catch most breakage):
+
+```bash
+docker run --rm -v "$PWD:/src" php:7.0-cli-alpine /src/.github/scripts/build.sh
 ```
 
 ## Rules the code keeps
 
-- No code path knows which framework, SAPI or process manager is running.
-- The hot path (every observed call) allocates nothing, takes no lock and makes no syscall besides vDSO clock reads. Measure before and after any change there with `bench/run.sh`.
-- The listener uses raw syscalls only: it may run after a fork from a multi-threaded process.
-- Every metric means exactly what its `# HELP` line says; a new label never takes unbounded values.
-- Every setting is a `php_prometheus.*` ini entry with a documented default; an invalid value warns and falls back, never fails PHP startup.
-- Nothing [docs/stability.md](docs/stability.md) keeps changes in a 1.x release: no renamed or removed metric, label or setting, no changed default.
+[docs/maintainers/rules.md](docs/maintainers/rules.md): PHP comes first, no framework in the code, a small hot path, pay as you go, bounded labels, a listener that never runs PHP, every setting kept, metrics that mean what they say, numbers measured, and nothing [docs/stability.md](docs/stability.md) keeps changes in a 1.x release.
 
 ## Pull requests
 
 - One topic per PR, with a test for every behavior change; a bug fix starts with a test that fails without it.
-- CI builds with `-Werror` on PHP 8.1 to 8.6, NTS and ZTS, runs the tests without opcache, with opcache and with the JIT, under AddressSanitizer and UndefinedBehaviorSanitizer, and under php-fpm, Swoole and FrankenPHP.
+- CI builds with `-Werror` on PHP 7.0 to 7.4 and 8.1 to 8.6, NTS and ZTS, runs the tests without opcache, with opcache and with the JIT, under AddressSanitizer and UndefinedBehaviorSanitizer, and under php-fpm, Swoole and FrankenPHP.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) subjects: `type(scope): description`.
 - Describe what changes for users in `CHANGELOG.md`.
 

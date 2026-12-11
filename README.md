@@ -120,6 +120,7 @@ FrankenPHP, Swoole and RoadRunner; any framework. Details in
 ## Contributing
 
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+To change the code, start with the [maintainer docs](docs/maintainers/README.md).
 Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 

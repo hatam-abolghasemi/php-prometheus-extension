@@ -15,7 +15,7 @@ body:
   - type: textarea
     attributes:
       label: Settings and output
-      description: Your `php_prometheus.*` settings, any startup warnings, and the relevant lines of `/metrics`.
+      description: The startup line (`php_prometheus X.Y.Z: ...`, it lists the effective settings), any startup warnings, and the relevant lines of `/metrics`. For a crash, see docs/troubleshooting.md.
       render: text
   - type: input
     attributes:

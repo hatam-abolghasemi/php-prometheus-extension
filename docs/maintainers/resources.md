@@ -1,0 +1,57 @@
+# Resource ledger
+
+What the extension holds and spends, what each item buys, and the
+objections written down for what was kept. [Rule 4](rules.md#4-pay-as-you-go)
+applies: an entry without a reason is a bug to fix, and a change that adds
+an entry adds its reason here. The sizes themselves live in
+[design.md](../design.md) (sections 4 and 5) and the per-call costs in
+[cost.md](../cost.md); this page holds the verdicts.
+
+Measured with `bench/memory.sh` (php-fpm, 4 workers, `Private_Dirty`
+from `smaps_rollup`), `bench/run.sh` (ns per call) and the listener's own
+`php_prometheus_scrape_duration_seconds`, on PHP 8.3, unless noted.
+
+## Per PHP process or thread
+
+| What | Size | Verdict |
+|---|---|---|
+| Flush copies (`flush_interval`, on by default) | 112 B per slot counted between flushes (248 with a histogram on) + a 4 B index per slot, mapped, written only for slots counted | **Shrunk in 1.7.0.** Until 1.6.0 each thread held a full 512 B slot per slot of the table, allocated at startup: about 2.9 MiB per php-fpm worker at the defaults whatever the app did. Now ~110 KiB for a small app, ~250–500 KiB for one calling 2,000 functions. Kept because it turns per-call atomic adds into plain adds (140 ns instead of 402 with two workers on one function) |
+| Name cache | starts at 1024 × 24 B, doubles at a safe point when half full, up to max(4096, 4 × `max_functions`) | **Made to grow in 1.7.0.** It was allocated at its largest (384 KiB at the defaults) and spread by hashing, so most pages were touched. Kept because it makes every call after the first a lookup instead of a name build |
+| Shadow stack | `max_stack` (512) × 120 B, mapped | **Kept.** Only the pages as deep as calls go are written. The entrypoint fields sit in every frame; splitting them out would save a few KiB at most and add a second stack to keep in step |
+| Connection list | 256 × 72 B, mapped at the first connect | **Made lazy in 1.7.0**: a worker that never connects holds none |
+| Prepared statements and query cache | 256 × 128 B + 512 × 16 B, mapped at the first query | **Made lazy in 1.7.0.** Direct-mapped: a collision costs a rescan of the SQL, not a wrong count |
+| Fingerprint buffer | 16 KiB + 4 KiB, at the first query, only with `query_fingerprint` | **Kept.** Statements are stored cut at 1,008 B, but the hash covers up to 16 KiB of normalized text so two long statements that differ late get different ids |
+
+## Shared, once per process group
+
+| What | Size | Verdict |
+|---|---|---|
+| Function slots | `max_functions` × 512 B | **Kept, with an objection.** A slot is 240 B of counters, 24 B of identity and a 192 B name: 456 B, more than 7 cache lines, so 8 lines it is. The 52 spare bytes are what is left of the old reserve for future metrics; dropping them would need a shorter name. Pages of unclaimed slots cost nothing |
+| Entrypoint, target and query regions | 512 B per slot each | **Kept.** One slot type for every region keeps one claim, flush and scrape path. A region whose collector is off takes no room. A query slot's name is mostly unused, but a used shape costs one page share, not a region |
+| Open connections | 4096 × 16 B, with `connection_lifetime` | **Kept**: the size bounds the table, pages follow use |
+| Entrypoint calls in progress, worker lifecycle | 1024 × 24 B each, only when on | **Kept.** The listener scans the in-progress table per entrypoint per scrape (1024 × entrypoints reads; estimate: about a millisecond at 256 entrypoints, not measured) |
+| Statement texts | `max_queries` × 1 KiB, only with `query_fingerprint` | **Kept**: never freed while the group lives, by design; bounded by `max_queries`, then `query_id="other"` |
+
+## The listener
+
+| What | Size | Verdict |
+|---|---|---|
+| Output buffer | 24 KiB per connection, up to 16 connections | **Kept**: fixed, so the listener never allocates; only connections in use touch theirs |
+| `seen[]` | 32 B per slot, for gauge expiry and recycling | **Kept** |
+| Caller list | 4 B × `max_functions` × 16 connections, reserved, only with `top` and callers | **Kept**: untouched pages are free; not measured yet |
+| Scrape time | ~1 ms for an API pod, ~5–7 ms for 3,500 functions in `worker` (31,000 lines) | **Kept.** `rank_top` is N passes over the function table, fine at N = 10 |
+
+## Per call
+
+The costs are in [cost.md](../cost.md). Reviewed in 1.7.0: the work for a
+setting that is off is a predictable branch on `pp_cfg`, and the choices
+that can be made once (which handler, which copy size) are made at MINIT.
+Per-call time did not change in 1.7.0 (within the VM's noise, `bench/run.sh`
+and a request-shaped loop).
+
+## Open
+
+- Label values are written as they are, except bytes that aren't valid
+  UTF-8 (U+FFFD since 1.7.0). A pathological name, 191 bytes of `\` or
+  invalid bytes, can make one histogram step larger than the listener's
+  10 KiB unit: the output is cut, not overrun. No real name comes close.

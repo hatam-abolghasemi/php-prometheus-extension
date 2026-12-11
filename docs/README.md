@@ -14,3 +14,4 @@
 - [Design](design.md): how it works, and why
 - [Stability](stability.md): what 1.x keeps compatible
 - [Decisions](decisions/): records of the larger choices
+- [Maintainers](maintainers/README.md): for people changing the code: architecture, rules, checklists, PHP version traps, debugging, the resource ledger
