@@ -33,7 +33,7 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   8
+#define PP_SHM_VERSION   9
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_SOCKET, PP_CT_SWOOLE,
@@ -51,7 +51,8 @@ enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_
 #define PP_TG_OTHER      (2 * PP_MAX_CATS + 2)           /* + type * 2 + persistent */
 #define PP_HTTP_OTHER    (PP_TG_OTHER + 2 * PP_CT_END)
 #define PP_CALLER_OTHER  (PP_HTTP_OTHER + 1)              /* + category */
-#define PP_FIRST_NAMED   (PP_CALLER_OTHER + PP_MAX_CATS)
+#define PP_QUERY_OTHER   (PP_CALLER_OTHER + PP_MAX_CATS) /* queries over max_queries */
+#define PP_FIRST_NAMED   (PP_QUERY_OTHER + 1)
 
 enum { PP_MODE_LEAF = 0, PP_MODE_SELF = 1, PP_MODE_INCLUSIVE = 2 };
 /* how calls are seen: the Observer API (8.x), or wrapping zend_execute_ex and
@@ -72,9 +73,10 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 #define PP_KIND_TARGET     (PP_KIND_CONN | PP_KIND_HTTP)
 #define PP_KIND_EPPAIR     64 /* a target slot for one entrypoint: its name ends in "\x1fentrypoint" */
 #define PP_KIND_CALLER     128 /* a function called by one observed function: name is "function\x1fcaller" */
-#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_CALLER) /* slots that are not php_function_* series */
+#define PP_KIND_QUERY      256 /* a query shape: name is "type\x1ftarget\x1foperation\x1ftable\x1fcaller" */
+#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_CALLER | PP_KIND_QUERY) /* slots that are not php_function_* series */
 #define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_EPPAIR \
-                            | PP_KIND_CALLER) /* what makes two slots of one name different */
+                            | PP_KIND_CALLER | PP_KIND_QUERY) /* what makes two slots of one name different */
 #define PP_LABEL_SEP       '\x1f'
 #define PP_EXC_MARK        '\x1e' /* first byte of an EP_ERR slot that counts an exception class, not a level */
 
@@ -125,6 +127,7 @@ typedef struct {
 	uint32_t max_functions;  /* named function slots; the hidden slots come first */
 	uint32_t max_entrypoints; /* named entrypoint slots, after the function slots */
 	uint32_t max_targets;    /* named target slots, after the entrypoint slots */
+	uint32_t max_queries;    /* query slots, after the target slots; 0 when queries are off */
 	uint32_t nslots;
 	uint32_t nbounds;
 	uint32_t mode;
@@ -186,6 +189,7 @@ typedef struct {
 #define PP_F_RUN       262144u /* php_run_* (run_metrics, CLI) */
 #define PP_F_LIVE      524288u /* php_entrypoint*_in_progress*, php_entrypoint_last_end_time_seconds */
 #define PP_F_LIFE      1048576u /* php_worker_*, php_memory_limit_bytes */
+#define PP_F_QUERY     2097152u /* php_db_* (queries) */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -282,6 +286,8 @@ typedef struct {
 	uint32_t linger_s;       /* CLI: seconds to keep the listener up after the run */
 	bool     entry_liveness; /* entrypoint calls in progress and the last one's end */
 	bool     worker_lifecycle; /* each process's age, units of work and memory */
+	bool     queries;        /* php_db_*: database queries by operation, table, target and caller */
+	uint32_t max_queries;
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
 	uint32_t slot_idle_expiry_s;
@@ -364,6 +370,7 @@ typedef struct {
 	uint32_t eslot; /* its entrypoint slot, PP_SLOT_PENDING until it is one */
 	uint16_t egen;
 	uint8_t  conn;  /* PP_CN_*: a connect function or a curl transfer end, with connections on */
+	uint8_t  query; /* PP_QK_*: a function that runs or prepares SQL, with queries on (the entry's spare byte) */
 } pp_centry;
 
 #define PP_CE_EXCLUDED    1u
@@ -399,6 +406,9 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	/* entrypoint_liveness */
 	uint32_t   owner;       /* this thread's token in the in-progress table */
 	uint32_t   nrunning;    /* entries it holds */
+	/* queries: prepared statements' shapes, and query slots, made at first use */
+	struct pp_stmt *stmts;
+	struct pp_qcache *qcache;
 ZEND_END_MODULE_GLOBALS(php_prometheus)
 
 ZEND_EXTERN_MODULE_GLOBALS(php_prometheus)
@@ -437,6 +447,16 @@ static zend_always_inline pp_centry *pp_resolve(const zend_function *f)
 	}
 	return pp_resolve_slow(f, key);
 }
+
+/* ---- queries (pp_query.c) ---- */
+
+uint8_t pp_query_kind(const char *name, size_t len); /* PP_QK_* for a function's display name, or 0 */
+void    pp_query_end(zend_execute_data *ex, zval *retval, uint8_t kind, uint8_t status, uint64_t ns, bool timed,
+                     const zend_function *caller);
+void    pp_query_free(void);                         /* thread end */
+uint32_t pp_conn_target_of(const zend_object *obj);  /* the connection slot of a live PDO or mysqli object, or PP_NO_SLOT */
+void    pp_count(pp_slot *s, uint8_t status, uint64_t ns, bool timed); /* a call, held per flush_interval */
+size_t  pp_display_name(const zend_function *f, char *out); /* the series name; out holds PP_NAME_MAX + 1 */
 
 /* ---- connections (pp_conn.c) ---- */
 

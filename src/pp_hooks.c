@@ -569,6 +569,17 @@ void pp_flush_forget(void)
 	PPG(delta_pid) = (int) getpid();
 }
 
+/* one call in a slot that isn't a function's own: a caller pair, a query */
+void pp_count(pp_slot *s, uint8_t status, uint64_t ns, bool timed)
+{
+	pp_slot *d = acc(s);
+	ACC(d, calls[status], 1);
+	if (timed) {
+		ACC(d, timed, 1);
+		ACC(d, sum_ns, ns);
+	}
+}
+
 static zend_always_inline void observe(pp_slot *s, uint64_t ns)
 {
 	pp_slot *d = acc(s);
@@ -841,12 +852,14 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 	/* caller_categories: the call again, in the slot of its pair with the
 	 * nearest observed function below it */
 	if (UNEXPECTED(pp_cfg.caller_cats & (UINT32_C(1) << e->cat))) {
-		pp_slot *d = acc(pp_caller_slot(func, e, parent >= 0 ? fr[parent].func : NULL));
-		ACC(d, calls[status], 1);
-		if (f->flags & PP_FR_TIMED) {
-			ACC(d, timed, 1);
-			ACC(d, sum_ns, end - f->start_ns); /* the whole call, whatever the mode */
-		}
+		/* the whole call, whatever the mode */
+		pp_count(pp_caller_slot(func, e, parent >= 0 ? fr[parent].func : NULL), status, end - f->start_ns,
+			(f->flags & PP_FR_TIMED) != 0);
+	}
+	/* queries: the call's SQL shape, by the same caller */
+	if (UNEXPECTED(e->query)) {
+		pp_query_end((zend_execute_data *) ex, retval, e->query, status, end - f->start_ns,
+			(f->flags & PP_FR_TIMED) != 0, parent >= 0 ? fr[parent].func : NULL);
 	}
 	if (UNEXPECTED(f->flags & PP_FR_ENTRY)) {
 		record_entry(fr, f, status, end, cpu_end);
@@ -1151,6 +1164,7 @@ void pp_thread_free(void)
 		PPG(dirty) = NULL;
 		PPG(ndirty) = 0;
 	}
+	pp_query_free();
 	if (PPG(frames)) {
 		pefree(PPG(frames), 1);
 		pefree(PPG(cache), 1);

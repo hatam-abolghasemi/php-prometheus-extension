@@ -54,7 +54,8 @@ static size_t round_up(size_t v, size_t a)
 
 int pp_shm_create(void)
 {
-	uint32_t nslots = PP_FIRST_NAMED + pp_cfg.max_functions + pp_cfg.max_entrypoints + pp_cfg.max_targets;
+	uint32_t nslots = PP_FIRST_NAMED + pp_cfg.max_functions + pp_cfg.max_entrypoints + pp_cfg.max_targets
+		+ pp_cfg.max_queries;
 	size_t head = round_up(sizeof(pp_header), 4096);
 	size_t body = head + (size_t) nslots * sizeof(pp_slot);
 	uint32_t nopen = pp_cfg.connections && pp_cfg.connection_lifetime ? PP_MAX_OPEN : 0;
@@ -87,6 +88,7 @@ int pp_shm_create(void)
 	pp_hdr->max_functions = pp_cfg.max_functions;
 	pp_hdr->max_entrypoints = pp_cfg.max_entrypoints;
 	pp_hdr->max_targets = pp_cfg.max_targets;
+	pp_hdr->max_queries = pp_cfg.max_queries;
 	pp_hdr->nslots = nslots;
 	pp_hdr->nbounds = pp_cfg.nbounds;
 	pp_hdr->mode = pp_cfg.mode;
@@ -110,7 +112,8 @@ int pp_shm_create(void)
 		| (pp_cfg.caller_cats ? PP_F_CALLER : 0)
 		| (pp_cfg.run_metrics ? PP_F_RUN : 0)
 		| (nrun ? PP_F_LIVE : 0)
-		| (pp_workers ? PP_F_LIFE : 0);
+		| (pp_workers ? PP_F_LIFE : 0)
+		| (pp_cfg.max_queries ? PP_F_QUERY : 0);
 	pp_hdr->fn_series = pp_cfg.function_metrics ? pp_cfg.function_series : 0;
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
@@ -149,6 +152,11 @@ int pp_shm_create(void)
 		s->kind = PP_KIND_CALLER;
 		s->state = PP_SLOT_READY;
 	}
+	/* queries over max_queries: every label "other" */
+	pp_slots[PP_QUERY_OTHER].name_len = (uint16_t) snprintf(pp_slots[PP_QUERY_OTHER].name,
+		sizeof(pp_slots[PP_QUERY_OTHER].name), "other\x1fother\x1fother\x1fother\x1fother");
+	pp_slots[PP_QUERY_OTHER].kind = PP_KIND_QUERY;
+	pp_slots[PP_QUERY_OTHER].state = PP_SLOT_READY;
 	memcpy(pp_slots[PP_HTTP_OTHER].name, "other", 6);
 	pp_slots[PP_HTTP_OTHER].name_len = 5;
 	pp_slots[PP_HTTP_OTHER].kind = PP_KIND_HTTP;
@@ -212,7 +220,10 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t w
 	uint64_t h = pp_fnv1a(name, len) ^ ((uint64_t) want * UINT64_C(0x9e3779b97f4a7c14));
 	/* entrypoints and targets have regions of their own: functions never crowd them out */
 	uint32_t base = PP_FIRST_NAMED, n = pp_hdr->max_functions;
-	if (want & PP_KIND_TARGET) {
+	if (want & PP_KIND_QUERY) {
+		base += pp_hdr->max_functions + pp_hdr->max_entrypoints + pp_hdr->max_targets;
+		n = pp_hdr->max_queries;
+	} else if (want & PP_KIND_TARGET) {
 		base += pp_hdr->max_functions + pp_hdr->max_entrypoints;
 		n = pp_hdr->max_targets;
 	} else if (want & PP_KIND_ENTRY) {
@@ -285,6 +296,9 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t w
 	}
 	/* full: the hidden slot, exported as name="other" (or entrypoint="other",
 	 * or caller="other"); a target's caller passes its hidden slot as the category */
+	if (want & PP_KIND_QUERY) {
+		return PP_QUERY_OTHER;
+	}
 	if (want & PP_KIND_CALLER) {
 		return PP_CALLER_OTHER + (category < PP_MAX_CATS ? category : 0);
 	}

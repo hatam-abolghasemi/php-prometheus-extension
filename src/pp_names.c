@@ -547,6 +547,11 @@ static bool outside_app(const zend_function *f, uint8_t cat)
 	return file && glob_any(&pp_cfg.exclude_paths, ZSTR_VAL(file), ZSTR_LEN(file));
 }
 
+size_t pp_display_name(const zend_function *f, char *out)
+{
+	return display_name(f, out);
+}
+
 uint32_t pp_claim_for(const zend_function *f, uint8_t cat, uint16_t kind)
 {
 	char name[PP_NAME_MAX + 1];
@@ -688,6 +693,9 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	}
 	if (pp_cfg.connections && f->type == ZEND_INTERNAL_FUNCTION) {
 		r.conn = pp_conn_kind(name, len);
+	}
+	if (pp_cfg.queries && f->type == ZEND_INTERNAL_FUNCTION) {
+		r.query = pp_query_kind(name, len);
 	}
 	if (pp_cfg.entrypoints) {
 		if (glob_any(&pp_cfg.entry_callers, name, len)) {

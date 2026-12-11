@@ -80,6 +80,8 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.linger",          "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.entrypoint_liveness", "0",         PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.worker_lifecycle", "0",            PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.queries",         "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.max_queries",     "512",           PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.last_duration",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "300",         PHP_INI_SYSTEM, NULL)
@@ -144,6 +146,7 @@ static const struct { const char *name; const char *v[PP_NTYPES]; } type_default
 	{"php_prometheus.caller_categories", {NULL, "db,cache,http", "db,cache,http", "db,cache,http"}},
 	{"php_prometheus.entrypoint_exceptions", {NULL, "1", "1", "1"}},
 	{"php_prometheus.entrypoint_liveness", {NULL, NULL, "1", NULL}},
+	{"php_prometheus.queries",          {NULL, "1",  "1",   "1"}},
 	{"php_prometheus.worker_lifecycle", {NULL, "1",  "1",   NULL}},
 	{"php_prometheus.run_metrics",      {NULL, NULL, NULL,  "1"}},
 	{"php_prometheus.linger",           {NULL, NULL, NULL,  "45"}},
@@ -619,6 +622,8 @@ static void parse_config(void)
 		pp_cfg.linger_s = 0;
 	}
 	pp_cfg.worker_lifecycle = ini_bool("php_prometheus.worker_lifecycle", false);
+	pp_cfg.queries = ini_bool("php_prometheus.queries", false);
+	pp_cfg.max_queries = pp_cfg.queries ? ini_uint("php_prometheus.max_queries", 16, 4096, 512) : 0; /* no region when off */
 	pp_cfg.entry_histogram = ini_bool("php_prometheus.entrypoint_histogram", false);
 	pp_cfg.entry_errors = ini_bool("php_prometheus.entrypoint_errors", true) && pp_cfg.entrypoints;
 	pp_cfg.entry_exceptions = ini_bool("php_prometheus.entrypoint_exceptions", false) && pp_cfg.entrypoints;

@@ -184,6 +184,7 @@ typedef struct {
 #define TOP_TIME   1u /* the function series with the most own time */
 #define TOP_MEMORY 2u /* ... with the most retained memory */
 #define TOP_CALLER 4u /* the caller pairs with the most time */
+#define TOP_QUERY  8u /* the query shapes with the most time */
 
 static seen_t *seen;
 
@@ -194,7 +195,7 @@ enum { C_FREE, C_READ, C_WRITE };
 enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
 	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_RETAINED, F_EP_CPU, F_EP_FN_CALLS, F_EP_ERR, F_EP_EXC,
-	F_CALLER_CALLS, F_CALLER_TIME, F_EP_RUNNING, F_EP_OLDEST, F_EP_LAST_END, F_RUN, F_WORKER,
+	F_CALLER_CALLS, F_CALLER_TIME, F_DB_CALLS, F_DB_TIME, F_EP_RUNNING, F_EP_OLDEST, F_EP_LAST_END, F_RUN, F_WORKER,
 	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_CN_OPEN, F_CN_AGE, F_HTTP_REQ, F_HTTP_PHASE,
 	F_EPCN_OPENED, F_EPCN_TIME, F_EPHTTP_REQ,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
@@ -220,6 +221,8 @@ typedef struct {
 	snap_t   cat_other[PP_MAX_CATS]; /* function_metrics = top: functions outside the top set, by category */
 	uint32_t *hid;       /* ... caller pairs outside it, sorted by function: written as caller="other" */
 	uint32_t nhid;
+	uint32_t *qhid;      /* ... query shapes outside it, sorted by all but the caller */
+	uint32_t nqhid;
 	uint64_t tracked, ep_tracked, tg_tracked, sampled, workers;
 	uint32_t naliases;
 	uint32_t alias_from[MAX_ALIASES], alias_to[MAX_ALIASES];
@@ -273,8 +276,8 @@ static void fold(uint32_t i)
 	pp_slot *s = &pp_slots[i];
 	pp_slot *r = (s->kind & PP_KIND_ENTRY) ? &pp_slots[PP_EP_RETIRED]
 		: &pp_slots[PP_RETIRED_BASE + (s->category < PP_MAX_CATS ? s->category : 0)];
-	pp_slot drop; /* a caller pair counts calls its function's slot has already counted */
-	if (s->kind & PP_KIND_CALLER) {
+	pp_slot drop; /* a caller pair or a query counts calls its function's slot has already counted */
+	if (s->kind & (PP_KIND_CALLER | PP_KIND_QUERY)) {
 		memset(&drop, 0, sizeof(drop));
 		r = &drop;
 	}
@@ -361,6 +364,10 @@ static void recycle(uint64_t now_ms)
 	if (pp_hdr->max_entrypoints) {
 		recycle_region(now_ms, expiry_ms, PP_FIRST_NAMED + pp_hdr->max_functions, pp_hdr->max_entrypoints);
 	}
+	if (pp_hdr->max_queries) {
+		recycle_region(now_ms, expiry_ms, PP_FIRST_NAMED + pp_hdr->max_functions + pp_hdr->max_entrypoints
+			+ pp_hdr->max_targets, pp_hdr->max_queries);
+	}
 }
 
 /* per slot, the call count at this scrape and when it last changed */
@@ -428,7 +435,8 @@ static uint32_t alias_target(const conn_t *c, uint32_t i)
 	return i;
 }
 
-/* a plain function slot (TOP_TIME, TOP_MEMORY) or a caller pair (TOP_CALLER) */
+/* a plain function slot (TOP_TIME, TOP_MEMORY), a caller pair (TOP_CALLER)
+ * or a query shape (TOP_QUERY) */
 static bool top_candidate(uint32_t i, uint32_t set)
 {
 	const pp_slot *s = &pp_slots[i];
@@ -436,7 +444,12 @@ static bool top_candidate(uint32_t i, uint32_t set)
 		return false;
 	}
 	uint16_t k = s->kind & PP_KIND_MASK;
-	return set == TOP_CALLER ? k == PP_KIND_CALLER : k == 0;
+	return set == TOP_CALLER ? k == PP_KIND_CALLER : set == TOP_QUERY ? k == PP_KIND_QUERY : k == 0;
+}
+
+static uint32_t query_lo(void)
+{
+	return PP_FIRST_NAMED + pp_hdr->max_functions + pp_hdr->max_entrypoints + pp_hdr->max_targets;
 }
 
 /*
@@ -449,6 +462,10 @@ static bool top_candidate(uint32_t i, uint32_t set)
 static void rank_top(const conn_t *c, uint32_t n, uint32_t set)
 {
 	uint32_t lo = PP_FIRST_NAMED, hi = PP_FIRST_NAMED + pp_hdr->max_functions, have = 0;
+	if (set == TOP_QUERY) {
+		lo = query_lo();
+		hi = lo + pp_hdr->max_queries;
+	}
 	for (uint32_t i = lo; i < hi; i++) {
 		if ((seen[i].top & set) && top_candidate(i, set)) {
 			have++;
@@ -484,18 +501,23 @@ static bool shown(const conn_t *c, uint32_t i)
 	}
 	const pp_slot *s = &pp_slots[i];
 	uint16_t k = s->kind & PP_KIND_MASK;
-	if (k != 0 && k != PP_KIND_CALLER) {
+	if (k != 0 && k != PP_KIND_CALLER && k != PP_KIND_QUERY) {
 		return true; /* entrypoint-labelled functions and the rest: always */
 	}
 	uint32_t t = alias_target(c, i);
-	return (seen[t].top & (k == PP_KIND_CALLER ? TOP_CALLER : TOP_TIME | TOP_MEMORY)) != 0;
+	return (seen[t].top & (k == PP_KIND_CALLER ? TOP_CALLER : k == PP_KIND_QUERY ? TOP_QUERY
+		: TOP_TIME | TOP_MEMORY)) != 0;
 }
 
-/* "function<0x1f>caller": the length of the function part */
+/* "function<0x1f>caller", "type<0x1f>...<0x1f>caller": the length of all
+ * but the caller, the part a caller="other" series is grouped by */
 static size_t fn_part(const pp_slot *s)
 {
-	const char *sep = memchr(s->name, PP_LABEL_SEP, s->name_len);
-	return sep ? (size_t) (sep - s->name) : s->name_len;
+	const char *p = s->name + s->name_len;
+	while (p > s->name && p[-1] != PP_LABEL_SEP) {
+		p--;
+	}
+	return p > s->name ? (size_t) (p - 1 - s->name) : s->name_len;
 }
 
 static int hid_cmp(uint32_t a, uint32_t b)
@@ -546,6 +568,7 @@ static void prepare_top(conn_t *c)
 {
 	uint32_t nb = pp_hdr->nbounds, n = pp_hdr->fn_series;
 	c->nhid = 0;
+	c->nqhid = 0;
 	if (!n || !seen) {
 		return;
 	}
@@ -556,6 +579,16 @@ static void prepare_top(conn_t *c)
 	if (pp_hdr->flags & PP_F_CALLER) {
 		rank_top(c, n, TOP_CALLER);
 	}
+	if (pp_hdr->flags & PP_F_QUERY) {
+		rank_top(c, n, TOP_QUERY);
+	}
+	c->nqhid = 0;
+	for (uint32_t i = query_lo(); c->qhid && i < query_lo() + pp_hdr->max_queries; i++) {
+		if (live(__atomic_load_n(&pp_slots[i].state, __ATOMIC_ACQUIRE)) && !shown(c, i)) {
+			c->qhid[c->nqhid++] = i;
+		}
+	}
+	hid_sort(c->qhid, c->nqhid);
 	for (uint32_t i = PP_FIRST_NAMED; i < PP_FIRST_NAMED + pp_hdr->max_functions; i++) {
 		const pp_slot *s = &pp_slots[i];
 		if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || shown(c, i)) {
@@ -592,9 +625,9 @@ static void scrape_prepare(conn_t *c)
 			continue;
 		}
 		if (i == PP_EP_OTHER || i == PP_EP_RETIRED || (i >= PP_CALLER_OTHER && i < PP_FIRST_NAMED)) {
-			continue; /* entrypoints and caller pairs are not more calls: no category totals */
+			continue; /* entrypoints, caller pairs and queries are not more calls: no category totals */
 		}
-		if (s->kind & PP_KIND_CALLER) {
+		if (s->kind & (PP_KIND_CALLER | PP_KIND_QUERY)) {
 			find_alias(c, i, s);
 			continue;
 		}
@@ -1401,6 +1434,120 @@ static bool scrape_caller(conn_t *c, out_t *o)
 	return false;
 }
 
+/* type="...",target="...",operation="...",table="...",caller="..." from
+ * a query slot's name; the first k fields from it, the rest "other" */
+static void o_query_labels(out_t *o, const pp_slot *s, int k)
+{
+	static const char *names[5] = {"type", "target", "operation", "table", "caller"};
+	const char *p = s->name, *end = s->name + s->name_len;
+	for (int f = 0; f < 5; f++) {
+		const char *sep = p < end ? memchr(p, PP_LABEL_SEP, (size_t) (end - p)) : NULL;
+		const char *fe = sep ? sep : end;
+		o_str(o, f ? "\",": "");
+		o_str(o, names[f]);
+		o_str(o, "=\"");
+		if (f < k) {
+			o_label(o, p, p < end ? (size_t) (fe - p) : 0);
+		} else {
+			o_str(o, "other");
+		}
+		p = sep ? sep + 1 : end;
+	}
+	o_str(o, "\"");
+}
+
+static void o_query(out_t *o, bool calls, const pp_slot *s, int k, const snap_t *v)
+{
+	static const char *st[3] = {"ok", "exception", "abort"};
+	bool z = zeros();
+	if (!calls) {
+		if (v->timed || z) {
+			o_str(o, "php_db_query_duration_seconds_total{");
+			o_query_labels(o, s, k);
+			o_str(o, "} ");
+			o_secs(o, v->sum);
+			o_str(o, "\n");
+		}
+		return;
+	}
+	for (int j = 0; j < 3; j++) {
+		if (v->calls[j] || z) {
+			o_str(o, "php_db_queries_total{");
+			o_query_labels(o, s, k);
+			o_str(o, ",status=\"");
+			o_str(o, st[j]);
+			o_str(o, "\"} ");
+			o_u64(o, v->calls[j]);
+			o_str(o, "\n");
+		}
+	}
+}
+
+/*
+ * One step of php_db_queries_total or php_db_query_duration_seconds_total:
+ * the shapes with series of their own, then (function_metrics = top) one
+ * caller="other" series per shape for those outside the top set, then the
+ * all-"other" slot over max_queries. False once the family is out.
+ */
+static bool scrape_query(conn_t *c, out_t *o)
+{
+	uint32_t nb = pp_hdr->nbounds, lo = query_lo(), end = lo + pp_hdr->max_queries;
+	bool calls = c->fam == F_DB_CALLS;
+
+	if (c->idx == 0) {
+		o_family(o, calls ? "php_db_queries_total" : "php_db_query_duration_seconds_total", "counter", calls
+			? "Database queries by client type, target (from the connection, with connection_lifetime), "
+			  "operation (the first keyword: select, insert, update, delete, other), table (the first after "
+			  "FROM, INTO or UPDATE, lowercased; \"\" when none), caller (the nearest observed function below) "
+			  "and status. Never their values. caller=\"other\": shapes outside the top set (function_metrics = "
+			  "top); every label \"other\": shapes over php_prometheus.max_queries."
+			: "Total wall time of the sampled queries counted in php_db_queries_total.");
+		c->idx = lo;
+	}
+	while (c->idx < end) {
+		uint32_t i = c->idx++;
+		const pp_slot *s = &pp_slots[i];
+		if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || !(s->kind & PP_KIND_QUERY)
+				|| is_alias(c, i) || !shown(c, i)) {
+			continue;
+		}
+		snap_t v;
+		memset(&v, 0, sizeof(v));
+		snap_add(&v, s, nb);
+		for (uint32_t a = 0; a < c->naliases; a++) {
+			if (c->alias_to[a] == i) {
+				snap_add(&v, &pp_slots[c->alias_from[a]], nb);
+			}
+		}
+		o_query(o, calls, s, 5, &v);
+		return true;
+	}
+	while (c->idx < end + c->nqhid) {
+		uint32_t g = c->idx - end;
+		const pp_slot *s = &pp_slots[c->qhid[g]];
+		snap_t v;
+		memset(&v, 0, sizeof(v));
+		do {
+			snap_add(&v, &pp_slots[c->qhid[g]], nb);
+			g++;
+		} while (g < c->nqhid && hid_cmp(c->qhid[g - 1], c->qhid[g]) == 0);
+		c->idx = end + g;
+		o_query(o, calls, s, 4, &v);
+		return true;
+	}
+	if (c->idx == end + c->nqhid) {
+		c->idx++;
+		snap_t v;
+		memset(&v, 0, sizeof(v));
+		snap_add(&v, &pp_slots[PP_QUERY_OTHER], nb);
+		if (v.calls[0] + v.calls[1] + v.calls[2]) {
+			o_query(o, calls, &pp_slots[PP_QUERY_OTHER], 0, &v);
+			return true;
+		}
+	}
+	return false;
+}
+
 /* Write one bounded step of the scrape. Returns false once everything is out. */
 static bool scrape_step(conn_t *c, out_t *o)
 {
@@ -1585,6 +1732,19 @@ static bool scrape_step(conn_t *c, out_t *o)
 				continue;
 			}
 			if (scrape_caller(c, o)) {
+				return true;
+			}
+			c->fam++;
+			c->idx = 0;
+			continue;
+		}
+		if (c->fam == F_DB_CALLS || c->fam == F_DB_TIME) {
+			if (!(pp_hdr->flags & PP_F_QUERY)) {
+				c->fam++;
+				c->idx = 0;
+				continue;
+			}
+			if (scrape_query(c, o)) {
 				return true;
 			}
 			c->fam++;
@@ -2231,11 +2391,13 @@ static void listener_main(int live_rd)
 	seen = p == MAP_FAILED ? NULL : p; /* without it, gauges just never expire */
 	/* function_metrics = top with caller_categories: per connection, the caller
 	 * pairs outside the top set (pages are only touched as they're used) */
-	if (pp_hdr->fn_series && (pp_hdr->flags & PP_F_CALLER)) {
+	if (pp_hdr->fn_series && (pp_hdr->flags & (PP_F_CALLER | PP_F_QUERY))) {
 		size_t one = (size_t) pp_hdr->max_functions * sizeof(uint32_t);
-		void *h = mmap(NULL, one * MAX_CONNS, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		size_t qone = (size_t) pp_hdr->max_queries * sizeof(uint32_t);
+		void *h = mmap(NULL, (one + qone) * MAX_CONNS, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 		for (int i = 0; h != MAP_FAILED && i < MAX_CONNS; i++) {
-			conns[i].hid = (uint32_t *) ((char *) h + one * (size_t) i);
+			conns[i].hid = (uint32_t *) ((char *) h + (one + qone) * (size_t) i);
+			conns[i].qhid = qone ? (uint32_t *) ((char *) conns[i].hid + one) : NULL;
 		}
 	}
 

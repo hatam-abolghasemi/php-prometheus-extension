@@ -465,6 +465,19 @@ static bool lconn_alive(const pp_lconn *l)
 	return zv && Z_TYPE_P(zv) == IS_RESOURCE && Z_RES_P(zv) == l->res && l->res->type == l->res_type;
 }
 
+/* queries: the connection slot of a PDO or mysqli object this thread
+ * connected (connection_lifetime), or PP_NO_SLOT */
+uint32_t pp_conn_target_of(const zend_object *obj)
+{
+	for (uint32_t k = 0; obj && k < PPG(nlconns); k++) {
+		const pp_lconn *l = &PPG(lconns)[k];
+		if (l->obj == obj && !l->curl && l->handle == obj->handle) {
+			return pp_opens[l->entry].slot; /* its open entry, taken at the connect */
+		}
+	}
+	return PP_NO_SLOT;
+}
+
 void pp_open_sweep(void)
 {
 	uint64_t now = mono_ns();
