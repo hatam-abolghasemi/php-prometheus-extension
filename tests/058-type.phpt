@@ -3,6 +3,8 @@ Type: php_prometheus.type sets its settings' defaults; a setting written in php.
 --INI--
 php_prometheus.enable=1
 php_prometheus.type=cron
+; no linger in a test (the type sets 45)
+php_prometheus.linger=0
 php_prometheus.listen=127.0.0.1:19881
 ; written with the built-in value: still wins over the type's 0
 php_prometheus.slot_idle_expiry=300
