@@ -32,7 +32,10 @@ in the file still wins ([configuration](configuration.md#types)). With
 | Counts reach the shared counters (`flush_interval`) | each request end, at most 1 s apart | at most 1 s apart | at once (`0`) |
 | Idle gauges and slots expire | yes | yes | no (`gauge_expiry = 0`, `slot_idle_expiry = 0`) |
 | Exceptions by class (`entrypoint_exceptions`) | on | on | on |
-| Extra | | | linger after the work |
+| Calls in progress, stuck handlers (`entrypoint_liveness`) | off | on | |
+| Process age, units and memory (`worker_lifecycle`) | on | on | |
+| The run: start, end, duration, exit code (`run_metrics`) | | | on |
+| Stays up after the work to be scraped (`linger`) | | | 45 s |
 
 ## api: entrypoints, and the top functions
 
@@ -92,21 +95,23 @@ php_prometheus.enable = 1
 php_prometheus.type   = worker
 ```
 
-Whether each handler becomes an entrypoint depends on how the framework calls
-it: the dispatcher must call it through a callable decided at runtime
-([entrypoints](entrypoints.md)). Check for `php_entrypoint_calls_total` after a
-few messages. If there is none, the framework calls handlers by a fixed method
-name: name them with `php_prometheus.entrypoints`
-([named entrypoints](entrypoints.md#named-entrypoints)). Then
-`php_entrypoint_memory_retained_bytes_total` per handler shows which one
-leaks.
+Each handler should be an entrypoint: [presets](entrypoints.md#workers-and-commands)
+for Symfony Messenger and Laravel queues. Then a worker gets:
 
-## cron: functions on, and stay up to be scraped
+- `php_entrypoint_memory_retained_bytes_total` per handler: which one leaks;
+- [liveness](entrypoints.md#liveness): handlers running now, how long the
+  oldest has run (a stuck one shows before it ends), and when each kind last
+  finished;
+- [lifecycle](configuration.md#worker-lifecycle): the oldest process's age
+  and units handled, and the highest memory against `memory_limit`.
+
+## cron: stay up to be scraped
 
 A cron command often finishes in a second, long before Prometheus first
 scrapes it. Its listener lives as long as the PHP process, so the process has
-to wait after the work. Prometheus also has to count each run's counters from
-0, which the [query side](#counting-a-run-from-0) handles.
+to wait after the work: `type = cron` sets `linger = 45`. Prometheus also has
+to count each run's counters from 0, which the
+[query side](#counting-a-run-from-0) handles.
 
 Symfony Console calls `$this->execute()` by a fixed method name, so a command
 is not an entrypoint by its caller: name it.
@@ -117,8 +122,6 @@ extension                    = php_prometheus.so
 php_prometheus.enable        = 1
 php_prometheus.type          = cron
 php_prometheus.entrypoints   = "App\Command\*::execute"
-php_prometheus.exclude_paths = "*/vendor/*,*/var/cache/*,/etc/php/prometheus/*"
-auto_prepend_file            = /etc/php/prometheus/linger.php
 ```
 
 - `extension`: only where the image loads the extension for php-fpm alone
@@ -131,35 +134,36 @@ auto_prepend_file            = /etc/php/prometheus/linger.php
   produced expires while it waits).
 - `entrypoints`: the command's run as one entrypoint, with its time, CPU,
   memory and outcome (`status="exception"` when it threw).
-- `exclude_paths`: keeps the linger's own code out of the metrics. Setting it
-  replaces the default, so the default paths are repeated.
+- `type = cron` also sets `run_metrics = 1`:
 
-### linger.php
-
-```php
-<?php
-// Waits with time_sleep_until and logs with error_log: neither is in an
-// observed category, and this file is in exclude_paths, so the wait adds
-// nothing to the metrics.
-register_shutdown_function(static function (): void {
-    register_shutdown_function(static function (): void {
-        $seconds = 45;
-        error_log(sprintf('php_prometheus linger: start %s, %ds', date('H:i:s'), $seconds));
-        time_sleep_until(microtime(true) + $seconds);
-        error_log(sprintf('php_prometheus linger: done %s', date('H:i:s')));
-    });
-});
+```
+php_run_start_time_seconds 1765450800.112
+php_run_end_time_seconds 1765450803.904
+php_run_duration_seconds 3.792
+php_run_exit_code 0
 ```
 
-A shutdown function registered from a shutdown function runs after all the
-others, so the wait starts once the command and the framework's own shutdown
-code are done. It runs whether the command succeeded, failed or called
-`exit()`, and the exit code is unchanged. A shell wrapper (`php …; sleep 45`)
-does not work: the listener exits with the last PHP process.
+  "Did it run" is whether the series exist; "did it succeed" is
+  `php_run_exit_code == 0`. The end is taken after the shutdown functions
+  ran, so the exit code is final: `exit(n)` gives n, an uncaught exception or
+  a fatal error 255. Overlapping and missed runs are Kubernetes' to tell
+  (`kube_job_*`, `kube_cronjob_*`).
+
+### The linger
+
+`linger = <seconds>` keeps the listener up that long after the run ended:
+the counts are flushed when the script ends, the run's end is recorded, and
+the process waits at module shutdown before it exits. The exit code is
+unchanged. Only the CLI lingers, and only the process that started PHP (a
+forked child doesn't): a php-fpm reload or a Swoole server stop is never
+delayed, whatever the setting says. A shell wrapper (`php …; sleep 45`) does
+not work: the listener exits with the last PHP process.
 
 How long: discovery of the new pod, Prometheus applying discovery changes (at
 most every 5 seconds), then up to one scrape interval before the first scrape.
-About three scrape intervals is safe: 45 seconds for 15-second scrapes.
+About three scrape intervals is safe: 45 seconds, the `cron` default, for
+15-second scrapes. Until 1.5.0 this needed `auto_prepend_file` and a
+`linger.php`; remove them when upgrading, or the run waits twice.
 
 ### Scraping a Job's pods
 

@@ -17,9 +17,9 @@ defaults of a few settings to suit it:
 
 | Type | What runs | Changes from the defaults |
 |---|---|---|
-| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1`, `function_metrics = top`, `caller_categories = db,cache,http` |
-| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http` |
-| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
+| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1`, `function_metrics = top`, `caller_categories = db,cache,http`, `worker_lifecycle = 1` |
+| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `entrypoint_liveness = 1`, `worker_lifecycle = 1` |
+| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `run_metrics = 1`, `linger = 45`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
 
 A setting written in php.ini (or with `-d`) always wins over its type's
 value, even when it is written with the built-in value. With `type` unset,
@@ -34,7 +34,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 1.4.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type)
+php_prometheus 1.5.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -84,6 +84,10 @@ empty there is no listener and no line.
 | `php_prometheus.entrypoint_connections` | `1` | [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with entrypoints on and `connections` on |
 | `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with entrypoints on |
 | `php_prometheus.entrypoint_exceptions` | `0` (`1` with any type) | [exceptions by class](entrypoints.md#exceptions-per-entrypoint) that escaped an entrypoint, `php_entrypoint_exceptions_total`; only with entrypoints on |
+| `php_prometheus.entrypoint_liveness` | `0` (`1` with `type = worker`) | [entrypoint calls in progress](entrypoints.md#liveness), how long the oldest has run, and when the last one ended; only with entrypoints on |
+| `php_prometheus.worker_lifecycle` | `0` (`1` with `api` and `worker`) | [each process's age, units of work and memory](#worker-lifecycle), `php_worker_*` and `php_memory_limit_bytes` |
+| `php_prometheus.run_metrics` | `0` (`1` with `type = cron`) | CLI only: the [run's](workloads.md#cron-stay-up-to-be-scraped) start, end, duration and exit code, `php_run_*` |
+| `php_prometheus.linger` | `0` (`45` with `type = cron`) | CLI only: seconds to keep the listener up after the run ends, so Prometheus scrapes it (0 to 3600); never in php-fpm or other servers |
 | `php_prometheus.max_entrypoints` | `256` | entrypoints with their own series (16 to 4096), apart from `max_functions` |
 | `php_prometheus.connections` | `1` | [connect calls and curl transfers](connections.md#connections), by target |
 | `php_prometheus.connection_targets` | empty (all) | comma-separated globs on `target`; other targets count as `target="other"` |
@@ -153,6 +157,27 @@ php_caller_duration_seconds_total{name="PDOStatement::execute",category="db",cal
 
 An entity getter that triggers lazy loading shows up as the caller of the
 queries it runs: usually where an N+1 sits.
+
+## Worker lifecycle
+
+`worker_lifecycle = 1` (on with `api` and `worker`) follows the processes
+themselves: in a long-running worker, memory that only grows ends in a
+`memory_limit` fatal error, and a recycled worker resets its age.
+
+```
+php_worker_age_seconds_max 7212.5        # the oldest live process
+php_worker_units_handled_max 18234       # entrypoint calls that one has handled
+php_worker_memory_bytes_max 96468992     # highest heap usage at a unit's end, any process
+php_memory_limit_bytes 134217728
+```
+
+`memory_bytes_max` against `memory_limit_bytes` shows a worker growing
+towards its limit; which handler leaks is
+`php_entrypoint_memory_retained_bytes_total`. Aggregated per process group,
+no `pid` label. Units are outermost entrypoint calls, so they need
+entrypoints. Cost: 24 bytes of shared memory per process (24 KiB, made only
+when the setting is on) and two atomic writes per unit, none per function
+call.
 
 ## What is tracked
 

@@ -88,8 +88,63 @@ want named ones only. The match is decided once per function, in the name
 cache, so it adds nothing per call. Keep the globs narrow: `entrypoints = *`
 makes every function an entrypoint, and the extension warns at startup.
 
-Presets for queue consumers (Symfony Messenger, Laravel queues) will follow
-once they are tested on real apps.
+## Workers and commands
+
+The unit of work of a queue consumer is the message handler, and of a
+console command the command. Presets, checked against each framework's
+source:
+
+```ini
+; Symfony Messenger 5.4 to 8.x: every handler, whatever its method is named
+php_prometheus.entrypoint_callers = "Symfony\Component\Messenger\Middleware\HandleMessageMiddleware::handle,Symfony\Component\Messenger\Middleware\HandleMessageMiddleware::callHandler"
+
+; Laravel queues: jobs with their own handle(), and queued listeners
+php_prometheus.entrypoints = "App\Jobs\*::handle,App\Listeners\*::handle"
+
+; Symfony Console: classic commands, and invokable ones (7.3+)
+php_prometheus.entrypoints = "App\Command\*::execute,App\Command\*::__invoke"
+```
+
+- **Messenger** calls each handler through a callable, `$handler($message)`
+  up to 6.1 and `$handler(...$arguments)` from 6.2, so the middleware is a
+  dispatcher. The handler is wrapped in `Closure::fromCallable()`, which the
+  extension names after the method it wraps: the series is
+  `App\MessageHandler\SendMail::__invoke`, or `App\MessageHandler\Resize::onResize`
+  for `#[AsMessageHandler(method: 'onResize')]`, never `{closure}` (tested).
+  Keep the Symfony default caller too in an app that also serves HTTP.
+- **Laravel queues** call a job's `handle()` through the container
+  (`BoundMethod::call`), which also runs service providers' `boot()` and
+  Artisan commands: as a caller preset it would catch all of them. Name the
+  jobs instead. A job dispatched to a separate handler class (`Bus::map`) is
+  named by that class's method.
+- **Invokable commands** (Symfony 7.3+) are called through
+  `Closure::fromCallable()` too, and named after `__invoke`.
+
+Check for `php_entrypoint_calls_total` after a few messages; if a handler
+doesn't show, name it.
+
+## Liveness
+
+`php_prometheus.entrypoint_liveness = 1` (on with `type = worker`) answers
+"is it stuck?". Counters only move when a call ends, so a handler blocked
+for 20 minutes shows nothing until it ends; liveness shows it while it runs:
+
+```
+php_entrypoints_in_progress{entrypoint="App\\MessageHandler\\Import::__invoke"} 1
+php_entrypoint_oldest_in_progress_seconds{entrypoint="App\\MessageHandler\\Import::__invoke"} 1212.4
+php_entrypoint_last_end_time_seconds{entrypoint="App\\MessageHandler\\SendMail::__invoke"} 1765450912.137
+```
+
+- `in_progress`: calls running now, over every worker of the group.
+- `oldest_in_progress_seconds`: how long the oldest of them has run. Alert
+  on it above the longest a handler should take.
+- `last_end_time_seconds`: when the last call ended. `time() -` it is how
+  long nothing of that kind has finished: a consumer that stopped consuming.
+- Aggregated per process group, no `pid` label. Each entrypoint call in
+  progress takes an entry in a shared table of 1024 per group (16 KiB, made
+  only when the setting is on), with one atomic compare-and-swap at its
+  start and one at its end; per function call it costs nothing. Calls beyond
+  1024 at once are counted in `php_prometheus_entrypoints_untracked_total`.
 
 ## Connections per entrypoint
 

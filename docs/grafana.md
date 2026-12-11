@@ -37,6 +37,12 @@ and calls by the function of yours that made them (Database, Cache and HTTP
 Time by Caller; Calls by Caller), which need `caller_categories`, on with any
 `type`. Pod Status shows each pod's `type`.
 
+Collapsed rows for the long-running and one-shot processes: Liveness on the
+Entrypoints tab (calls in progress, the oldest call still running, time since
+the last end: `entrypoint_liveness`), and Workers (oldest worker age, memory
+against `memory_limit`: `worker_lifecycle`) and Cron Runs (duration and
+failed runs per component: `run_metrics`) on the Runtime tab.
+
 The tables (Functions, Entrypoints, Connection Targets, Categories) have one
 row per component: a share or calls per request is within its component. The
 component's colour is its workload kind, read from the pod name like the

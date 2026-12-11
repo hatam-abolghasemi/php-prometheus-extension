@@ -83,6 +83,32 @@ topk(10, sum by (caller) (rate(php_caller_duration_seconds_total{category="db"}[
 topk(10, sum by (caller, name) (rate(php_caller_calls_total{category="db"}[5m])))
 ```
 
+A handler stuck right now, and a consumer that stopped finishing work (needs
+`entrypoint_liveness`, on with `type = worker`):
+
+```promql
+max by (entrypoint) (php_entrypoint_oldest_in_progress_seconds) > 600
+
+time() - max by (entrypoint) (php_entrypoint_last_end_time_seconds) > 900
+```
+
+Workers growing towards `memory_limit` (needs `worker_lifecycle`):
+
+```promql
+max by (namespace, pod) (php_worker_memory_bytes_max)
+  / max by (namespace, pod) (php_memory_limit_bytes) > 0.8
+```
+
+Cron runs of the last day that failed, and how long each run took (needs
+`run_metrics`, on with `type = cron`); each run is a pod, so one series per
+run:
+
+```promql
+max_over_time(php_run_exit_code[1d]) != 0
+
+max_over_time(php_run_duration_seconds[1d])
+```
+
 Connect rate and average connect time per target:
 
 ```promql

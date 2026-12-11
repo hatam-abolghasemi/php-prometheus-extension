@@ -626,6 +626,32 @@ function.
 `kind` is 16 bits wide since 1.4.0: `CALLER` took the last bit of the old
 byte, and the next collectors need their own.
 
+### 3.11 Runs, liveness and lifecycle
+
+**Run and linger** (`run_metrics`, `linger`, 1.5.0, CLI only). The first
+request of the group (CAS on `run_state`) records the start; its RSHUTDOWN,
+after the shutdown functions, records the end and `EG(exit_status)`, then
+publishes `run_state = 2`. MSHUTDOWN of the process that started PHP sleeps
+`linger` seconds before closing its end of the listener's pipe: the counts
+were flushed at RSHUTDOWN, so the listener serves final values while it
+waits. Other SAPIs never linger: a php-fpm master's shutdown and reloads go
+through MSHUTDOWN.
+
+**Liveness** (`entrypoint_liveness`, 1.5.0). A table of 1024 entries
+(`pid`, thread token, entrypoint slot, start), made only when the setting is
+on, mapped after the open-connections table. An entrypoint call takes a
+free entry with a CAS on `pid` at its begin, starting at a place of its own
+per thread, and frees it at its end. A thread that still holds entries at
+request end (an abandoned coroutine) frees them by its token; the listener
+frees those of dead processes, as for open connections. The last end time is
+a gauge in the entrypoint's slot, held in the flush deltas like the last
+duration.
+
+**Lifecycle** (`worker_lifecycle`, 1.5.0). `pp_worker[1024]`, parallel to
+`pids[]`, made only when the setting is on. A process's entry is reset when
+it registers (its first call); each outermost entrypoint end adds one unit
+and stores the heap usage. The listener reads the live ones.
+
 ## 4. Shared memory layout
 
 One `MAP_SHARED|MAP_ANONYMOUS` mapping created at MINIT. Sizes at default
@@ -1112,6 +1138,10 @@ the setting and uses the default.
 | `php_prometheus.function_metrics` | `0` | `0`, `1`, `top` (3.10) |
 | `php_prometheus.function_series` | `10` | 1 to 1000; with `function_metrics = top` (3.10) |
 | `php_prometheus.caller_categories` | empty | categories whose calls are counted by caller (3.10) |
+| `php_prometheus.run_metrics` | `0` | bool, CLI only (3.11) |
+| `php_prometheus.linger` | `0` | 0 to 3600 seconds, CLI only (3.11) |
+| `php_prometheus.entrypoint_liveness` | `0` | bool, with entrypoints on (3.11) |
+| `php_prometheus.worker_lifecycle` | `0` | bool (3.11) |
 | `php_prometheus.buckets` | `0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1` | 1 to 15 increasing seconds |
 | `php_prometheus.auth_token_file` | empty (no auth) | path readable at startup |
 | `php_prometheus.user` | `nobody` | user the listener switches to if started as root |

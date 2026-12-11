@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.5.0
+
+CLI and long-running processes: a cron run's outcome and the linger in the
+extension, workers that are stuck or growing towards their memory limit, and
+presets for queue consumers.
+
+### Added
+
+- **Runs.** New setting `php_prometheus.run_metrics` (`0`; `1` with
+  `type = cron`, CLI only): `php_run_start_time_seconds`, and once the run
+  ended `php_run_end_time_seconds`, `php_run_duration_seconds` and
+  `php_run_exit_code`, taken after the shutdown functions, so the exit code
+  is final. One process group is one run: no label needed.
+- **Linger.** New setting `php_prometheus.linger` (`0`; `45` with
+  `type = cron`, CLI only): seconds the process keeps its listener up after
+  the run, so Prometheus scrapes its final counts. Replaces the
+  `auto_prepend_file` and `linger.php` of earlier versions. Only the process
+  that started PHP lingers, and never under php-fpm or other servers.
+- **Liveness.** New setting `php_prometheus.entrypoint_liveness` (`0`; `1`
+  with `type = worker`): `php_entrypoints_in_progress`,
+  `php_entrypoint_oldest_in_progress_seconds` and
+  `php_entrypoint_last_end_time_seconds`, per entrypoint over every worker.
+  A stuck handler shows while it runs, a consumer that stopped finishing
+  work by its last end. A shared table of 1024 calls in progress, made only
+  when on; two atomic operations per entrypoint call, none per function
+  call. Overflow in `php_prometheus_entrypoints_untracked_total`.
+- **Worker lifecycle.** New setting `php_prometheus.worker_lifecycle` (`0`;
+  `1` with `api` and `worker`): `php_worker_age_seconds_max`,
+  `php_worker_units_handled_max`, `php_worker_memory_bytes_max` and
+  `php_memory_limit_bytes`, per process group.
+- **Worker presets** ([entrypoints](docs/entrypoints.md#workers-and-commands)):
+  Symfony Messenger (callers `HandleMessageMiddleware::handle` and
+  `::callHandler`; handlers are named after their method, tested), Laravel
+  queues (named `App\Jobs\*::handle`), invokable Symfony Console commands
+  (named `App\Command\*::__invoke`).
+- **Grafana.** Collapsed rows: Liveness on the Entrypoints tab, Workers and
+  Cron Runs on the Runtime tab.
+
+### Changed
+
+- **`type = cron` lingers 45 seconds.** Remove `auto_prepend_file` and
+  `linger.php` when upgrading, or the run waits twice. A test or script run
+  with `type = cron` sets `linger = 0`.
+- The startup line shows `linger`. Shared memory layout version 8.
+
 ## 1.4.0
 
 Production scale: function series that are safe to leave on in production,

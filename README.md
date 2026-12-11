@@ -46,8 +46,10 @@ What you get:
   open ([connections](docs/connections.md)).
 - **The runtime**: errors by level, garbage collection, autoloading.
 - **Your crons, without a Pushgateway**: a command that runs for a second is
-  kept up for a scrape, and the queries count each run from 0
-  ([workloads](docs/workloads.md)).
+  kept up for a scrape (`linger`), with its start, duration and exit code,
+  and the queries count each run from 0 ([workloads](docs/workloads.md)).
+- **Your workers**: handlers stuck right now, consumers that stopped
+  finishing work, and processes growing towards `memory_limit`.
 - **Cheap and out of the way**: about 100 ns per observed call, no
   allocation or lock on the hot path, syscalls only for functions slow
   enough to need CPU time, and a separate process serves

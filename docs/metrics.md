@@ -24,6 +24,15 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_entrypoint_memory_retained_bytes_total` | counter | `entrypoint` | entrypoints on (`collect_memory`) |
 | `php_entrypoint_function_calls_total` | counter | `entrypoint` | entrypoints on |
 | `php_entrypoint_errors_total` | counter | `entrypoint`, `level` | `entrypoint_errors` |
+| `php_entrypoints_in_progress` | gauge | `entrypoint` | `entrypoint_liveness` (on with `type = worker`) |
+| `php_entrypoint_oldest_in_progress_seconds` | gauge | `entrypoint` | `entrypoint_liveness` |
+| `php_entrypoint_last_end_time_seconds` | gauge | `entrypoint` | `entrypoint_liveness` |
+| `php_worker_age_seconds_max` | gauge | | `worker_lifecycle` (on with `api` and `worker`) |
+| `php_worker_units_handled_max` | gauge | | `worker_lifecycle` |
+| `php_worker_memory_bytes_max` | gauge | | `worker_lifecycle` |
+| `php_memory_limit_bytes` | gauge | | `worker_lifecycle`, when `memory_limit` is set |
+| `php_run_start_time_seconds` | gauge | | `run_metrics` (on with `type = cron`) |
+| `php_run_end_time_seconds`, `php_run_duration_seconds`, `php_run_exit_code` | gauge | | `run_metrics`, once the run ended |
 | `php_entrypoint_exceptions_total` | counter | `entrypoint`, `class` | `entrypoint_exceptions` (on with any `type`) |
 | `php_entrypoint_connections_opened_total` | counter | `entrypoint`, `type`, `target`, `persistent`, `status` | `entrypoint_connections` |
 | `php_entrypoint_connection_connect_seconds_total` | counter | `entrypoint`, `type`, `target`, `persistent` | `entrypoint_connections` |
@@ -63,6 +72,9 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   app's code path changes, not when a library's does.
 - `php_caller_*` count the calls of `caller_categories` by the nearest
   observed function below them ([callers](configuration.md#callers)).
+- `php_run_*` describe one CLI run: one process group is one run, so they
+  need no label; the pod names the run. "Did it run" is whether the series
+  exist, "did it succeed" is `php_run_exit_code == 0`.
 
 - `status="abort"` means the call never returned or threw: `exit()`, a fatal
   error or a timeout ended it.
