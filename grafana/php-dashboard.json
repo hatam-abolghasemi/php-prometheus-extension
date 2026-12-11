@@ -16211,6 +16211,678 @@
           },
           "transparent": true
         }
+      },
+      "panel-107": {
+        "kind": "Panel",
+        "spec": {
+          "id": 107,
+          "title": "Queries",
+          "description": "Every query shape run in the time range, per component: database queries by type, target, operation and first table, and Redis commands (type redis, operation the command), by the function of yours that ran them (caller). Queries, total time, average per query and errors (status other than ok). With php_prometheus.query_fingerprint, the normalized statement too. caller=\"other\": shapes outside the top set (function_metrics = top). Needs php_prometheus.queries (on with any type); target needs connection_lifetime (on by default). One row per component; component colour is the workload kind.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "((sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "calls",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "((sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "time",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "((sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) / (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) / (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "avg",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "((sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "err",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "merge",
+                  "spec": {
+                    "options": {}
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "filterByValue",
+                  "spec": {
+                    "options": {
+                      "filters": [
+                        {
+                          "config": {
+                            "id": "isNull",
+                            "options": {}
+                          },
+                          "fieldName": "Value #calls"
+                        }
+                      ],
+                      "match": "any",
+                      "type": "exclude"
+                    }
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
+                  "spec": {
+                    "options": {
+                      "include": {
+                        "names": [
+                          "component",
+                          "type",
+                          "target",
+                          "operation",
+                          "table",
+                          "caller",
+                          "statement",
+                          "Value #calls",
+                          "Value #time",
+                          "Value #avg",
+                          "Value #err",
+                          "style"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "organize",
+                  "spec": {
+                    "options": {
+                      "excludeByName": {},
+                      "includeByName": {},
+                      "indexByName": {
+                        "component": 0,
+                        "type": 1,
+                        "target": 2,
+                        "operation": 3,
+                        "table": 4,
+                        "caller": 5,
+                        "statement": 6,
+                        "Value #calls": 7,
+                        "Value #time": 8,
+                        "Value #avg": 9,
+                        "Value #err": 10
+                      },
+                      "renameByName": {
+                        "Value #calls": "queries",
+                        "Value #time": "time",
+                        "Value #avg": "avg / query",
+                        "Value #err": "errors"
+                      }
+                    }
+                  }
+                }
+              ],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "table",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "cellHeight": "sm",
+                "enablePagination": true,
+                "showHeader": true,
+                "sortBy": [
+                  {
+                    "displayName": "time",
+                    "desc": true
+                  }
+                ]
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "align": "auto",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "filterable": false,
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "component"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "fixed",
+                          "fixedColor": "text"
+                        }
+                      },
+                      {
+                        "id": "custom.styleField",
+                        "value": "style"
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter component to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-component}&var-component=${__value.raw}"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "type"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 70
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "target"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "operation"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 95
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "table"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "caller"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "statement"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "queries"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 90
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#9b759b",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "unit",
+                        "value": "short"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "time"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 85
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#74afe3",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "unit",
+                        "value": "s"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 2
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "avg / query"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 95
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "thresholds"
+                        }
+                      },
+                      {
+                        "id": "unit",
+                        "value": "s"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 2
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "value": 0,
+                              "color": "#74afe3"
+                            },
+                            {
+                              "value": 0.01,
+                              "color": "#7fb87a"
+                            },
+                            {
+                              "value": 0.2,
+                              "color": "#d6c36a"
+                            },
+                            {
+                              "value": 0.5,
+                              "color": "#e0a960"
+                            },
+                            {
+                              "value": 1,
+                              "color": "#e0566b"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "errors"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 95
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "value": 0,
+                              "color": "#7fb87a"
+                            },
+                            {
+                              "value": 1,
+                              "color": "#e0a960"
+                            },
+                            {
+                              "value": 100,
+                              "color": "#e0566b"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "thresholds"
+                        }
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "style"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.hideFrom.viz",
+                        "value": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "transparent": true
+        }
       }
     },
     "layout": {
@@ -17265,6 +17937,19 @@
                                 "spec": {
                                   "x": 0,
                                   "y": 0,
+                                  "width": 24,
+                                  "height": 12,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-107"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 12,
                                   "width": 12,
                                   "height": 10,
                                   "element": {
@@ -17277,7 +17962,7 @@
                                 "kind": "GridLayoutItem",
                                 "spec": {
                                   "x": 12,
-                                  "y": 0,
+                                  "y": 12,
                                   "width": 12,
                                   "height": 10,
                                   "element": {
@@ -17290,7 +17975,7 @@
                                 "kind": "GridLayoutItem",
                                 "spec": {
                                   "x": 0,
-                                  "y": 10,
+                                  "y": 22,
                                   "width": 24,
                                   "height": 10,
                                   "element": {
