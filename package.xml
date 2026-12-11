@@ -15,15 +15,15 @@
  </lead>
  <date>2026-12-11</date>
  <version>
-  <release>1.5.0</release>
-  <api>1.5.0</api>
+  <release>1.6.0</release>
+  <api>1.6.0</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>CLI and long-running processes: run metrics and the linger in the extension (php_prometheus.run_metrics, php_prometheus.linger), entrypoint liveness, worker lifecycle and worker presets. See CHANGELOG.md.</notes>
+ <notes>Queries: database queries and Redis commands by operation, table, target and caller (php_prometheus.queries), never their values; the query fingerprint (php_prometheus.query_fingerprint). See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -57,6 +57,7 @@
     <file name="php_prometheus.h" role="src"/>
     <file name="pp.h" role="src"/>
     <file name="pp_conn.c" role="src"/>
+    <file name="pp_query.c" role="src"/>
     <file name="pp_hooks.c" role="src"/>
     <file name="pp_http.c" role="src"/>
     <file name="pp_names.c" role="src"/>
@@ -137,6 +138,10 @@
     <file name="070-entrypoint-liveness.phpt" role="test"/>
     <file name="071-worker-lifecycle.phpt" role="test"/>
     <file name="072-entrypoint-messenger-shape.phpt" role="test"/>
+    <file name="073-queries.phpt" role="test"/>
+    <file name="074-queries-top.phpt" role="test"/>
+    <file name="075-query-fingerprint.phpt" role="test"/>
+    <file name="076-queries-redis.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
