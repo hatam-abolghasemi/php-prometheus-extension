@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.6.0
+
+Queries: each database query by its shape (operation and table), its
+connection's target and the function of yours that ran it, never its values.
+
+### Added
+
+- **Queries.** New settings `php_prometheus.queries` (`0`; `1` with any
+  type) and `php_prometheus.max_queries` (`512`):
+  `php_db_queries_total{type, target, operation, table, caller, status}` and
+  `php_db_query_duration_seconds_total`. The operation is the first keyword,
+  the table the first after `FROM`, `INTO` or `UPDATE`, read by a small
+  scanner (comments, strings and subqueries skipped, at most 4 KiB). PDO
+  (`query`, `exec`, `prepare` + `execute`) and mysqli (`query`, `real_query`,
+  `prepare` + `execute`, methods and functions). A prepared statement is read
+  once at `prepare()`. `target` needs `connection_lifetime` (on by default).
+  With `function_metrics = top` (the `api` default), only the
+  `function_series` shapes with the most time get series of their own, the
+  rest are summed with `caller="other"`; over `max_queries`, every label
+  `other`. Measured: +17 ns per prepared execute, +60 ns per direct query.
+  ([configuration](docs/configuration.md#queries))
+- **Grafana.** A collapsed Queries row on the Connections tab: Query Time by
+  Table and Queries by Caller (top 10 each).
+
+### Changed
+
+- Every `type` sets `queries = 1`. With `type` unset it stays off.
+- Shared memory layout version 9.
+
 ## 1.5.0
 
 CLI and long-running processes: a cron run's outcome and the linger in the

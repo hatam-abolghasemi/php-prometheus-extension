@@ -109,6 +109,24 @@ max_over_time(php_run_exit_code[1d]) != 0
 max_over_time(php_run_duration_seconds[1d])
 ```
 
+The tables that take the most query time, and the functions of yours
+running the most queries (needs `queries`, on with any `type`):
+
+```promql
+topk(10, sum by (operation, table) (rate(php_db_query_duration_seconds_total[5m])))
+
+topk(10, sum by (caller, operation, table) (rate(php_db_queries_total[5m])))
+```
+
+Prepared statements executed per request, by entrypoint (a jump after a
+deploy is usually an N+1; needs `entrypoint_label_categories` with `db`, the
+default):
+
+```promql
+sum by (entrypoint) (rate(php_function_calls_total{name="PDOStatement::execute"}[5m]))
+  / sum by (entrypoint) (rate(php_entrypoint_calls_total[5m]))
+```
+
 Connect rate and average connect time per target:
 
 ```promql

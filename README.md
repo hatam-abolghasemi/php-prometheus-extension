@@ -34,7 +34,8 @@ What you get:
   slowest and the 10 most memory-keeping functions per pod with
   `function_metrics = top` (for APIs). Framework internals and small built-ins
   stay out.
-- **Who calls the database**: database, cache and HTTP calls by the function
+- **Who calls the database**: each query's operation and table by the
+  function of yours that ran it, database, cache and HTTP calls by the function
   of yours that made them, and function calls per request, which jump when a
   deploy adds a loop or an N+1.
 - **Your endpoints, handlers and commands**: time, CPU, memory (and which one

@@ -626,6 +626,23 @@ function.
 `kind` is 16 bits wide since 1.4.0: `CALLER` took the last bit of the old
 byte, and the next collectors need their own.
 
+### 3.12 Queries
+
+**Queries** (`queries`, 1.6.0). The functions that run SQL are marked once
+per function in the name cache, in the entry's spare byte (`query`), as
+connects are (`conn`). At the end of such a call, `pp_query_end()` finds the
+query's shape: a direct query's SQL is scanned (`sql_shape`: comments,
+strings and parentheses skipped, stopping at the first table, at most
+4 KiB); a prepare stores the shape in a direct-mapped per-thread table of 256
+statements keyed by the statement object (pointer and handle), and an
+execute looks it up. The shape and the caller (the frame below, as for
+callers) give a key into a direct-mapped per-thread cache of 512 slots; the
+slot name is built only on a miss. Query slots have their own region,
+`max_queries`, mapped only when on, overflowing to one all-"other" slot.
+They are not more calls: no category totals, and `fold()` drops them. With
+`top`, a fourth ranked set (`TOP_QUERY`); the rest are grouped by all but
+the caller, the same sort as caller pairs.
+
 ### 3.11 Runs, liveness and lifecycle
 
 **Run and linger** (`run_metrics`, `linger`, 1.5.0, CLI only). The first
@@ -1138,6 +1155,8 @@ the setting and uses the default.
 | `php_prometheus.function_metrics` | `0` | `0`, `1`, `top` (3.10) |
 | `php_prometheus.function_series` | `10` | 1 to 1000; with `function_metrics = top` (3.10) |
 | `php_prometheus.caller_categories` | empty | categories whose calls are counted by caller (3.10) |
+| `php_prometheus.queries` | `0` | bool (3.12) |
+| `php_prometheus.max_queries` | `512` | 16 to 4096; its own region, only with `queries` on |
 | `php_prometheus.run_metrics` | `0` | bool, CLI only (3.11) |
 | `php_prometheus.linger` | `0` | 0 to 3600 seconds, CLI only (3.11) |
 | `php_prometheus.entrypoint_liveness` | `0` | bool, with entrypoints on (3.11) |

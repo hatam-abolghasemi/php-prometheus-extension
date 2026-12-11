@@ -17,9 +17,9 @@ defaults of a few settings to suit it:
 
 | Type | What runs | Changes from the defaults |
 |---|---|---|
-| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1`, `function_metrics = top`, `caller_categories = db,cache,http`, `worker_lifecycle = 1` |
-| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `entrypoint_liveness = 1`, `worker_lifecycle = 1` |
-| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `run_metrics = 1`, `linger = 45`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
+| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1`, `function_metrics = top`, `caller_categories = db,cache,http`, `queries = 1`, `worker_lifecycle = 1` |
+| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `queries = 1`, `entrypoint_liveness = 1`, `worker_lifecycle = 1` |
+| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `queries = 1`, `run_metrics = 1`, `linger = 45`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
 
 A setting written in php.ini (or with `-d`) always wins over its type's
 value, even when it is written with the built-in value. With `type` unset,
@@ -34,7 +34,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 1.5.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
+php_prometheus 1.6.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -84,6 +84,8 @@ empty there is no listener and no line.
 | `php_prometheus.entrypoint_connections` | `1` | [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with entrypoints on and `connections` on |
 | `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with entrypoints on |
 | `php_prometheus.entrypoint_exceptions` | `0` (`1` with any type) | [exceptions by class](entrypoints.md#exceptions-per-entrypoint) that escaped an entrypoint, `php_entrypoint_exceptions_total`; only with entrypoints on |
+| `php_prometheus.queries` | `0` (`1` with any type) | [database queries](#queries) by operation, table, target and caller, `php_db_*` |
+| `php_prometheus.max_queries` | `512` | query shapes with their own series (16 to 4096), in a region of their own; beyond it, every label `other` |
 | `php_prometheus.entrypoint_liveness` | `0` (`1` with `type = worker`) | [entrypoint calls in progress](entrypoints.md#liveness), how long the oldest has run, and when the last one ended; only with entrypoints on |
 | `php_prometheus.worker_lifecycle` | `0` (`1` with `api` and `worker`) | [each process's age, units of work and memory](#worker-lifecycle), `php_worker_*` and `php_memory_limit_bytes` |
 | `php_prometheus.run_metrics` | `0` (`1` with `type = cron`) | CLI only: the [run's](workloads.md#cron-stay-up-to-be-scraped) start, end, duration and exit code, `php_run_*` |
@@ -139,8 +141,8 @@ ORM, query builder or client library in between (Doctrine, Eloquent, Predis)
 isn't observed, so no stack walk is needed: the extension already knows it.
 
 ```
-php_caller_calls_total{name="PDOStatement::execute",category="db",caller="App\Repository\OrderRepository::findOpen",status="ok"} 1840
-php_caller_duration_seconds_total{name="PDOStatement::execute",category="db",caller="App\Repository\OrderRepository::findOpen"} 3.62
+php_caller_calls_total{name="PDOStatement::execute",category="db",caller="App\\Repository\\OrderRepository::findOpen",status="ok"} 1840
+php_caller_duration_seconds_total{name="PDOStatement::execute",category="db",caller="App\\Repository\\OrderRepository::findOpen"} 3.62
 ```
 
 - `caller=""`: nothing observed below the call (bootstrap code, `exclude = *`).
@@ -157,6 +159,46 @@ php_caller_duration_seconds_total{name="PDOStatement::execute",category="db",cal
 
 An entity getter that triggers lazy loading shows up as the caller of the
 queries it runs: usually where an N+1 sits.
+
+## Queries
+
+`queries = 1` (on with any type) counts each database query by its shape,
+never its values:
+
+```
+php_db_queries_total{type="pdo",target="db-main:3306",operation="select",table="orders",caller="App\\Repository\\OrderRepository::findOpen",status="ok"} 1840
+php_db_query_duration_seconds_total{type="pdo",target="db-main:3306",operation="select",table="orders",caller="App\\Repository\\OrderRepository::findOpen"} 3.62
+```
+
+- `operation`: the first keyword, `select`, `insert` (and `replace`),
+  `update`, `delete`, or `other` (DDL, transactions, `WITH`, `SET`, ...).
+- `table`: the first table after `FROM` (at the top level, not in a
+  subquery), `INTO` or `UPDATE`, lowercased, quotes dropped, a schema kept
+  (`main.orders`); `""` when there is none.
+- `target`: the connection's, as in `php_connections_opened_total`. It needs
+  `connection_lifetime` (on by default), which knows which connection a PDO
+  or mysqli object is; `""` without it, and for SQLite, which has none.
+- `caller`: the nearest observed function below the query, as for
+  [callers](#callers): with `functions = app`, your repository or service
+  method, past Doctrine, Eloquent or the query builder.
+- Seen: `PDO::query`, `PDO::exec`, `PDOStatement::execute`, and mysqli's
+  `query`, `real_query` and `mysqli_stmt::execute`, as methods or functions.
+  A prepared statement is read once, at `prepare()`, and counted at each
+  `execute()`; one prepared before the shape could be read counts with
+  `operation="other"`. They must be observed, which `functions = app` does
+  through the `db` category (`app_categories`).
+- A small scanner, not a SQL parser: it reads up to 4 KiB of the statement,
+  skips comments, strings and parentheses, and stops at the first table.
+- Shapes have a region of their own, `max_queries` (512). With
+  `function_metrics = top`, only the `function_series` shapes with the most
+  time get series of their own; the rest are summed with
+  `caller="other"` per type, target, operation and table, so totals stay
+  exact.
+- Cost: the scan, about 60 ns for a short query, and nothing for a prepared
+  one beyond a lookup (measured, `bench/`-style loop on SQLite: +17 ns per
+  `execute()`, +60 ns per `query()`); 512 bytes of shared memory per shape,
+  and about 30 KiB per thread for the statements and shapes it has seen,
+  made at its first query.
 
 ## Worker lifecycle
 

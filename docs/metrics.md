@@ -38,6 +38,8 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_entrypoint_connection_connect_seconds_total` | counter | `entrypoint`, `type`, `target`, `persistent` | `entrypoint_connections` |
 | `php_entrypoint_http_client_requests_total` | counter | `entrypoint`, `target`, `connection` | `entrypoint_connections` |
 | `php_function_cpu_calls_total` | counter | `name`, `category` | `collect_cpu` |
+| `php_db_queries_total` | counter | `type`, `target`, `operation`, `table`, `caller`, `status` | `queries` (on with any `type`) |
+| `php_db_query_duration_seconds_total` | counter | `type`, `target`, `operation`, `table`, `caller` | `queries` |
 | `php_caller_calls_total` | counter | `name`, `category`, `caller`, `status` | `caller_categories` (on with any `type`) |
 | `php_caller_duration_seconds_total` | counter | `name`, `category`, `caller` | `caller_categories` (on with any `type`) |
 | `php_connections_opened_total` | counter | `type`, `target`, `persistent`, `status` | on (`connections`) |
@@ -72,6 +74,8 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   app's code path changes, not when a library's does.
 - `php_caller_*` count the calls of `caller_categories` by the nearest
   observed function below them ([callers](configuration.md#callers)).
+- `php_db_*` count database queries by shape: operation, first table,
+  target and caller, never their values ([queries](configuration.md#queries)).
 - `php_run_*` describe one CLI run: one process group is one run, so they
   need no label; the pod names the run. "Did it run" is whether the series
   exist, "did it succeed" is `php_run_exit_code == 0`.
