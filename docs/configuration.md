@@ -34,7 +34,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 1.7.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
+php_prometheus 1.6.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -84,7 +84,7 @@ empty there is no listener and no line.
 | `php_prometheus.entrypoint_connections` | `1` | [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with entrypoints on and `connections` on |
 | `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with entrypoints on |
 | `php_prometheus.entrypoint_exceptions` | `0` (`1` with any type) | [exceptions by class](entrypoints.md#exceptions-per-entrypoint) that escaped an entrypoint, `php_entrypoint_exceptions_total`; only with entrypoints on |
-| `php_prometheus.queries` | `0` (`1` with any type) | [database queries](#queries) by operation, table, target and caller, `php_db_*` |
+| `php_prometheus.queries` | `0` (`1` with any type) | [database queries and Redis commands](#queries) by operation, table, target and caller, `php_db_*` |
 | `php_prometheus.max_queries` | `512` | query shapes with their own series (16 to 4096), in a region of their own; beyond it, every label `other`; also how many statements `query_fingerprint` stores |
 | `php_prometheus.query_fingerprint` | `0` | with `queries`: a [`query_id`](#query-fingerprint) label per normalized statement, and its text in `php_db_query_info`; puts the schema on `/metrics` |
 | `php_prometheus.entrypoint_liveness` | `0` (`1` with `type = worker`) | [entrypoint calls in progress](entrypoints.md#liveness), how long the oldest has run, and when the last one ended; only with entrypoints on |
@@ -172,7 +172,8 @@ php_db_query_duration_seconds_total{type="pdo",target="db-main:3306",operation="
 ```
 
 - `operation`: the first keyword, `select`, `insert` (and `replace`),
-  `update`, `delete`, or `other` (DDL, transactions, `WITH`, `SET`, ...).
+  `update`, `delete`, or `other` (DDL, transactions, `WITH`, `SET`, ...);
+  for Redis, the command.
 - `table`: the first table after `FROM` (at the top level, not in a
   subquery), `INTO` or `UPDATE`, lowercased, quotes dropped, a schema kept
   (`main.orders`); `""` when there is none.
@@ -183,7 +184,13 @@ php_db_query_duration_seconds_total{type="pdo",target="db-main:3306",operation="
   [callers](#callers): with `functions = app`, your repository or service
   method, past Doctrine, Eloquent or the query builder.
 - Seen: `PDO::query`, `PDO::exec`, `PDOStatement::execute`, and mysqli's
-  `query`, `real_query` and `mysqli_stmt::execute`, as methods or functions.
+  `query`, `real_query` and `mysqli_stmt::execute`, as methods or functions;
+  and every command of phpredis's `Redis` and `RedisCluster` as
+  `type="redis"`, `operation` the command (`get`, `hgetall`, `mget`, ...),
+  `table=""` and no key, ever. Methods that don't reach the server (connect,
+  options, serializers, `multi`/`pipeline` themselves) are not counted.
+  Predis is PHP code, not a client the extension sees: its calls show as your
+  functions and the socket's connects.
   A prepared statement is read once, at `prepare()`, and counted at each
   `execute()`; one prepared before the shape could be read counts with
   `operation="other"`. They must be observed, which `functions = app` does

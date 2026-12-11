@@ -643,7 +643,7 @@ They are not more calls: no category totals, and `fold()` drops them. With
 `top`, a fourth ranked set (`TOP_QUERY`); the rest are grouped by all but
 the caller, the same sort as caller pairs.
 
-**Fingerprint** (`query_fingerprint`, 1.7.0). `normalize()` rewrites the
+**Fingerprint** (`query_fingerprint`, 1.6.0). `normalize()` rewrites the
 statement into a per-thread buffer (16 KiB, made at the first query):
 literals, numbers and placeholders as `?`, `(?, ?)` collapsed to `(?)` and
 `(?), (?)` to `(?)` as each `)` is written, comments and extra spaces

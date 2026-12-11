@@ -1,11 +1,33 @@
 # Changelog
 
-## 1.7.0
+## 1.6.0
 
-Query fingerprint: which statement, not only which table.
+Queries: each database query and Redis command by its shape, its
+connection's target and the function of yours that ran it, never its values;
+and, when asked, which statement it was.
 
 ### Added
 
+- **Queries.** New settings `php_prometheus.queries` (`0`; `1` with any
+  type) and `php_prometheus.max_queries` (`512`):
+  `php_db_queries_total{type, target, operation, table, caller, status}` and
+  `php_db_query_duration_seconds_total`.
+  - SQL: the operation is the first keyword, the table the first after
+    `FROM`, `INTO` or `UPDATE`, read by a small scanner (comments, strings and
+    subqueries skipped, at most 4 KiB). PDO (`query`, `exec`, `prepare` +
+    `execute`) and mysqli (`query`, `real_query`, `prepare` + `execute`,
+    methods and functions). A prepared statement is read once, at
+    `prepare()`.
+  - Redis (phpredis): every command of `Redis` and `RedisCluster`, with
+    `type="redis"`, the command as `operation` (`get`, `hgetall`, ...) and
+    `table=""`; never a key. Client-side methods (connect, options,
+    serializers) are not counted.
+  - `target` needs `connection_lifetime` (on by default). With
+    `function_metrics = top` (the `api` default), only the `function_series`
+    shapes with the most time get series of their own, the rest are summed
+    with `caller="other"`; over `max_queries`, every label `other`.
+  - Measured: +17 ns per prepared execute, +60 ns per direct query.
+  ([configuration](docs/configuration.md#queries))
 - **Query fingerprint.** New setting `php_prometheus.query_fingerprint`
   (`0`, in every type; needs `queries`): a `query_id` label on both
   `php_db_*` counters, and `php_db_query_info{query_id, statement}` with the
@@ -15,41 +37,19 @@ Query fingerprint: which statement, not only which table.
   made only when on; once it is full, `query_id="other"`. SQL run again costs
   one lookup, by the hash PHP keeps in the string; SQL with values written
   into it about 0.3 µs per query. It puts the schema on `/metrics`: protect
-  it with `auth_token_file`. ([configuration](docs/configuration.md#query-fingerprint))
-- **Grafana.** Statement Time, Top 10, in the Queries row.
-
-### Changed
-
-- Shared memory layout version 10.
-
-## 1.6.0
-
-Queries: each database query by its shape (operation and table), its
-connection's target and the function of yours that ran it, never its values.
-
-### Added
-
-- **Queries.** New settings `php_prometheus.queries` (`0`; `1` with any
-  type) and `php_prometheus.max_queries` (`512`):
-  `php_db_queries_total{type, target, operation, table, caller, status}` and
-  `php_db_query_duration_seconds_total`. The operation is the first keyword,
-  the table the first after `FROM`, `INTO` or `UPDATE`, read by a small
-  scanner (comments, strings and subqueries skipped, at most 4 KiB). PDO
-  (`query`, `exec`, `prepare` + `execute`) and mysqli (`query`, `real_query`,
-  `prepare` + `execute`, methods and functions). A prepared statement is read
-  once at `prepare()`. `target` needs `connection_lifetime` (on by default).
-  With `function_metrics = top` (the `api` default), only the
-  `function_series` shapes with the most time get series of their own, the
-  rest are summed with `caller="other"`; over `max_queries`, every label
-  `other`. Measured: +17 ns per prepared execute, +60 ns per direct query.
-  ([configuration](docs/configuration.md#queries))
-- **Grafana.** A collapsed Queries row on the Connections tab: Query Time by
-  Table and Queries by Caller (top 10 each).
+  it with `auth_token_file`.
+  ([configuration](docs/configuration.md#query-fingerprint))
+- **Grafana.** A collapsed Queries row on the Connections tab: a Queries
+  table (one row per component, type, target, operation, table and caller,
+  with the statement when fingerprinted: queries, time, average and errors),
+  Query Time by Table, Queries by Caller and Statement Time (top 10 each).
 
 ### Changed
 
 - Every `type` sets `queries = 1`. With `type` unset it stays off.
-- Shared memory layout version 9.
+- The threat analysis in [design](docs/design.md) no longer says the
+  function name is the only label.
+- Shared memory layout version 10.
 
 ## 1.5.0
 

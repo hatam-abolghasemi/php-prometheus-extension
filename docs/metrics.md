@@ -75,8 +75,9 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   app's code path changes, not when a library's does.
 - `php_caller_*` count the calls of `caller_categories` by the nearest
   observed function below them ([callers](configuration.md#callers)).
-- `php_db_*` count database queries by shape: operation, first table,
-  target and caller, never their values ([queries](configuration.md#queries)).
+- `php_db_*` count database queries by shape (operation, first table) and
+  Redis commands (`type="redis"`, `operation` the command), by target and
+  caller, never their values ([queries](configuration.md#queries)).
 - `php_run_*` describe one CLI run: one process group is one run, so they
   need no label; the pod names the run. "Did it run" is whether the series
   exist, "did it succeed" is `php_run_exit_code == 0`.
