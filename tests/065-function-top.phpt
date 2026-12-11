@@ -6,14 +6,18 @@ php_prometheus.flush_interval=0
 php_prometheus.listen=127.0.0.1:19864
 php_prometheus.function_metrics=top
 php_prometheus.function_series=2
+; inclusive with usleep not observed: the ranking rests on fixed sleeps, not on
+; how fast a loop runs (opcache, the JIT), and usleep is no candidate itself
+php_prometheus.mode=inclusive
+php_prometheus.exclude=usleep
 --FILE--
 <?php
 require __DIR__ . '/pp.inc';
-function spin($n) { $x = 0; for ($i = 0; $i < $n; $i++) { $x += $i; } return $x; }
-function slow_a() { $x = 0; for ($i = 0; $i < 3000000; $i++) { $x += $i; } return $x; }
-function slow_b() { $x = 0; for ($i = 0; $i < 1500000; $i++) { $x += $i; } return $x; }
+function spin() { usleep(400000); }
+function slow_a() { usleep(200000); }
+function slow_b() { usleep(100000); }
 function keep() { $GLOBALS['kept'][] = str_repeat('x', 300000); }
-function tiny() { return 1; }
+function tiny() { return mt_rand(); }   /* not a constant: opcache would inline it */
 slow_a();
 slow_b();
 keep(); keep(); keep();
@@ -25,7 +29,7 @@ var_dump(pp_value($m, 'php_function_calls_total{name="tiny"}'));
 var_dump((int) pp_value($m, 'php_function_calls_total{name="other",category="other",status="ok"}') >= 50);
 
 /* spin becomes the slowest of all: the time set is full, so it waits */
-spin(6000000);
+spin();
 $m = pp_scrape(19864);
 var_dump(pp_value($m, 'php_function_calls_total{name="spin"}'));
 var_dump(pp_calls($m, 'slow_a'), pp_calls($m, 'slow_b'));

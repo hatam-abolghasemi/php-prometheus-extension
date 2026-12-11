@@ -8,7 +8,7 @@ php_prometheus.entrypoint_callers=
 php_prometheus.entrypoints="App\Job\*::handle"
 --FILE--
 <?php
-namespace App { function helper() { return 1; } }
+namespace App { function helper() { return \mt_rand(); } }  /* not a constant: opcache would inline it */
 namespace App\Job {
 class Sub { public function handle() { \App\helper(); \App\helper(); } }
 class Main {
