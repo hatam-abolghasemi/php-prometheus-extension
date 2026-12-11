@@ -1,5 +1,59 @@
 # Changelog
 
+## 1.7.0
+
+Lean and clean: each php-fpm worker holds a tenth of the memory it did, the
+code is reorganized and pruned, the docs describe the extension as it is,
+and maintainer docs explain how to change it. No new collectors; per-call
+time is unchanged.
+
+### Changed
+
+- **Memory per worker follows use.** The counts a worker holds between
+  flushes (`flush_interval`, on by default) were a full 512-byte copy of
+  every slot, allocated at startup; they are now a packed list of the
+  counters of the slots it actually counted, without the histogram buckets
+  unless a histogram is on. The name cache starts at 1,024 entries and
+  doubles as it fills, up to its old size. The connection list and the
+  query tables are made at the first connect or query. Measured
+  (`bench/memory.sh`, php-fpm, PHP 8.3), private memory per worker: from
+  2,888 KiB to 109 KiB for a small app at the defaults, from 3,195 KiB to
+  492 KiB for an app calling 2,000 functions with `type = api`.
+  ([cost](docs/cost.md#memory))
+- The listener is split into `pp_http.c` (the process and HTTP) and
+  `pp_scrape.c` (every metric family); duplicated argument helpers are
+  merged, and the unused `pp_shm_destroy` is gone.
+- [design.md](docs/design.md) describes the extension as it is, without
+  the history of how it was approved; corrected series counts in it and in
+  [metrics.md](docs/metrics.md).
+- [configuration.md](docs/configuration.md): internal limits and knobs
+  (`function_hook`, `max_stack`, `max_entrypoints`, `max_targets`,
+  `max_queries`, `sample_rate`, `buckets`, `user`, `cpu_min_duration`,
+  `flush_interval`, `last_duration`, `slot_idle_expiry`, `zero_series`,
+  `app_categories`, `app_constructors`, `entrypoint_cpu`) move to an
+  Advanced table. Every setting keeps working, with the same default.
+- Shared memory layout version 11.
+
+### Added
+
+- **Maintainer docs**, [docs/maintainers/](docs/maintainers/README.md): an
+  architecture tour, the rules every change keeps, checklists for a new
+  setting, collector, metric, test and release, the PHP version traps
+  already hit, debugging, and a resource ledger with the reason for every
+  byte kept. `AGENTS.md` for coding agents.
+- `bench/memory.sh`: private and resident memory per php-fpm worker, with
+  the extension on and off, and the shared block's size.
+
+### Fixed
+
+- **A label value that wasn't valid UTF-8 made Prometheus reject the whole
+  scrape**, for example a function or file name from a Latin-1 source file.
+  Each byte that isn't part of a valid UTF-8 sequence is now written as
+  U+FFFD; valid names are written as before.
+- The size of the entrypoint liveness table in
+  [entrypoints](docs/entrypoints.md#liveness) (24 KiB, not 16).
+- A link from [runtimes](docs/runtimes.md) to the cron section of workloads.
+
 ## 1.6.0
 
 Queries: each database query and Redis command by its shape, its
