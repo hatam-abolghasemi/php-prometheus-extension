@@ -1,6 +1,7 @@
 /*
  * Queries (php_prometheus.queries): database calls by operation, table,
- * target and caller, without their values.
+ * target and caller, without their values; Redis commands (phpredis) by
+ * command, target and caller.
  *
  * The SQL is read only far enough to find its shape: the first keyword (the
  * operation) and the first table after FROM, INTO or UPDATE. A small scanner,
@@ -37,6 +38,16 @@ enum {
 	PP_QK_MY_PREPARE_FN,  /* mysqli_prepare: (link, sql) */
 	PP_QK_MY_EXECUTE,     /* mysqli_stmt::execute: $this the statement */
 	PP_QK_MY_EXECUTE_FN,  /* mysqli_stmt_execute: (stmt) */
+	PP_QK_REDIS,          /* Redis::*, RedisCluster::*: a command, $this the connection */
+};
+
+/* phpredis methods that never reach the server: not queries */
+static const char *redis_local[] = {
+	"__construct", "__destruct", "connect", "pconnect", "open", "popen", "close", "auth", "select",
+	"setoption", "getoption", "isconnected", "gethost", "getport", "getdbnum", "gettimeout", "getreadtimeout",
+	"getpersistentid", "getauth", "getlasterror", "clearlasterror", "getmode", "_prefix", "_serialize",
+	"_unserialize", "_pack", "_unpack", "_compress", "_uncompress", "_masters", "_redir", "getsocket",
+	"multi", "pipeline", "discard", "watch", "unwatch", "clearTransferredBytes", "getTransferredBytes",
 };
 
 static const struct { const char *name; uint8_t kind; } query_fns[] = {
@@ -64,6 +75,8 @@ typedef struct {
 	uint8_t  tlen;
 	uint32_t tslot;     /* the connection's target slot, or PP_NO_SLOT */
 	uint64_t qid;       /* query_fingerprint: the statement's query_id, or PP_QID_NONE / PP_QID_OTHER */
+	uint8_t  clen;      /* Redis: the command, the operation label instead of op */
+	char     cmd[31];
 	char     table[PP_TABLE_MAX + 1];
 } shape_t;
 
@@ -81,6 +94,16 @@ typedef struct pp_qcache {
 
 uint8_t pp_query_kind(const char *name, size_t len)
 {
+	size_t pl = len >= 7 && !strncasecmp(name, "Redis::", 7) ? 7
+		: len >= 14 && !strncasecmp(name, "RedisCluster::", 14) ? 14 : 0;
+	if (pl) {
+		for (size_t i = 0; i < sizeof(redis_local) / sizeof(redis_local[0]); i++) {
+			if (strlen(redis_local[i]) == len - pl && !strncasecmp(redis_local[i], name + pl, len - pl)) {
+				return PP_QK_NONE;
+			}
+		}
+		return PP_QK_REDIS;
+	}
 	for (size_t i = 0; i < sizeof(query_fns) / sizeof(query_fns[0]); i++) {
 		if (strlen(query_fns[i].name) == len && !strncasecmp(query_fns[i].name, name, len)) {
 			return query_fns[i].kind;
@@ -483,7 +506,8 @@ static void put(char *name, size_t *n, const char *s, size_t len)
 static pp_slot *query_slot(const shape_t *q, const zend_function *caller)
 {
 	uint64_t th = q->tslot == PP_NO_SLOT ? 3 : __atomic_load_n(&pp_slots[q->tslot].hash, __ATOMIC_RELAXED);
-	uint64_t key = mix(pp_fnv1a(q->table, q->tlen) ^ ((uint64_t) q->op << 56) ^ ((uint64_t) q->type << 48))
+	uint64_t key = mix(pp_fnv1a(q->table, q->tlen) ^ ((uint64_t) q->op << 56) ^ ((uint64_t) q->type << 48)
+			^ (q->clen ? mix(pp_fnv1a(q->cmd, q->clen)) : 0))
 		^ mix(th) ^ mix(caller ? pp_function_key(caller) : 5) ^ mix(q->qid * 7 + 11);
 	key |= 1;
 	if (!PPG(qcache)) {
@@ -505,7 +529,11 @@ static pp_slot *query_slot(const shape_t *q, const zend_function *caller)
 		put(name, &n, target, tl);
 	}
 	put(name, &n, "\x1f", 1);
-	put(name, &n, op_names[q->op], strlen(op_names[q->op]));
+	if (q->clen) {
+		put(name, &n, q->cmd, q->clen);
+	} else {
+		put(name, &n, op_names[q->op], strlen(op_names[q->op]));
+	}
 	put(name, &n, "\x1f", 1);
 	put(name, &n, q->table, q->tlen);
 	put(name, &n, "\x1f", 1);
@@ -563,6 +591,7 @@ static bool shape_of(zend_execute_data *ex, uint32_t n, const zend_object *conn,
 		return false;
 	}
 	q->type = type;
+	q->clen = 0;
 	q->tslot = pp_conn_target_of(conn);
 	sql_shape(Z_STRVAL_P(z), Z_STRLEN_P(z), q);
 	q->qid = pp_stmt_texts ? fingerprint(Z_STR_P(z)) : PP_QID_NONE;
@@ -622,6 +651,24 @@ void pp_query_end(zend_execute_data *ex, zval *retval, uint8_t kind, uint8_t sta
 				qp = &q;
 			}
 			break;
+		case PP_QK_REDIS: {
+			/* the command is the method's name, lowercased: get, hgetall, ... */
+			const zend_string *fn = ex->func->common.function_name;
+			memset(&q, 0, sizeof(q));
+			q.type = PP_CT_REDIS;
+			q.op = OP_OTHER;
+			q.tslot = pp_conn_target_of(this_obj(ex));
+			q.clen = (uint8_t) (fn && ZSTR_LEN(fn) < sizeof(q.cmd) ? ZSTR_LEN(fn) : 0);
+			for (uint8_t k = 0; k < q.clen; k++) {
+				char c = ZSTR_VAL(fn)[k];
+				q.cmd[k] = (char) (c >= 'A' && c <= 'Z' ? c + 32 : c);
+			}
+			if (!q.clen) {
+				memcpy(q.cmd, "other", 5);
+				q.clen = 5;
+			}
+			break;
+		}
 		default:
 			return;
 	}
