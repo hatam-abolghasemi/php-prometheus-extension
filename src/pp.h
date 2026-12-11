@@ -32,7 +32,7 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   6
+#define PP_SHM_VERSION   7
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_SOCKET, PP_CT_SWOOLE,
@@ -42,13 +42,15 @@ enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_
  * hidden "retired" slot holding what recycled slots counted, then the same two
  * for entrypoints (entrypoint="other", and what recycled entrypoint slots
  * counted), then target="other" per connection type and persistence, and for
- * HTTP requests, then named slots: functions, entrypoints, targets */
+ * HTTP requests, then per category name="other",caller="other" (caller pairs
+ * over max_functions), then named slots: functions, entrypoints, targets */
 #define PP_RETIRED_BASE  PP_MAX_CATS
 #define PP_EP_OTHER      (2 * PP_MAX_CATS)
 #define PP_EP_RETIRED    (2 * PP_MAX_CATS + 1)
 #define PP_TG_OTHER      (2 * PP_MAX_CATS + 2)           /* + type * 2 + persistent */
 #define PP_HTTP_OTHER    (PP_TG_OTHER + 2 * PP_CT_END)
-#define PP_FIRST_NAMED   (PP_HTTP_OTHER + 1)
+#define PP_CALLER_OTHER  (PP_HTTP_OTHER + 1)              /* + category */
+#define PP_FIRST_NAMED   (PP_CALLER_OTHER + PP_MAX_CATS)
 
 enum { PP_MODE_LEAF = 0, PP_MODE_SELF = 1, PP_MODE_INCLUSIVE = 2 };
 /* how calls are seen: the Observer API (8.x), or wrapping zend_execute_ex and
@@ -59,7 +61,7 @@ enum { PP_OK = 0, PP_EXCEPTION = 1, PP_ABORT = 2 };
  * TOMBSTONE: recycled; free to claim, but probe chains continue past it. */
 enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIRING = 3, PP_SLOT_TOMBSTONE = 4 };
 
-/* slot kind bits */
+/* slot kind bits (kind is 16 bits wide: 256 and up are free) */
 #define PP_KIND_AFTER_SKIP 1  /* claimed after skipping a slot still being claimed: may duplicate a name */
 #define PP_KIND_ENTRY      2  /* an entrypoint's own counters (php_entrypoint_*), inclusive */
 #define PP_KIND_LABELED    4  /* a function inside one entrypoint: name is "function\x1fentrypoint" */
@@ -68,8 +70,10 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 #define PP_KIND_EP_ERR     32 /* errors of one level in one entrypoint: name is "level\x1fentrypoint" */
 #define PP_KIND_TARGET     (PP_KIND_CONN | PP_KIND_HTTP)
 #define PP_KIND_EPPAIR     64 /* a target slot for one entrypoint: its name ends in "\x1fentrypoint" */
-#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR) /* slots that are not php_function_* series */
-#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_EPPAIR) /* what makes two slots of one name different */
+#define PP_KIND_CALLER     128 /* a function called by one observed function: name is "function\x1fcaller" */
+#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_CALLER) /* slots that are not php_function_* series */
+#define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_EPPAIR \
+                            | PP_KIND_CALLER) /* what makes two slots of one name different */
 #define PP_LABEL_SEP       '\x1f'
 #define PP_EXC_MARK        '\x1e' /* first byte of an EP_ERR slot that counts an exception class, not a level */
 
@@ -95,16 +99,19 @@ typedef struct {
 	uint64_t out_bytes;
 	uint64_t timed;             /* calls whose duration was measured */
 	uint64_t cpu_calls;         /* calls whose CPU time was read (cpu_min_duration) */
-	uint64_t reserved_v2[4];
+	uint64_t inner_calls;       /* entrypoints: observed calls made during them, nested ones included */
+	uint64_t reserved_v2[3];
 
 	uint64_t hash;
 	uint32_t state;
 	uint32_t claimer;
 	uint16_t name_len;
+	uint16_t kind;
 	uint8_t  category;
-	uint8_t  kind;
+	uint8_t  reserved8[3];
 	uint32_t gen;               /* bumped when the slot is recycled: process caches holding another gen re-resolve */
-	uint64_t reserved_exemplar[5];
+	uint32_t reserved32;
+	uint64_t reserved_exemplar[4];
 
 	char name[PP_NAME_MAX + 1];
 } pp_slot;
@@ -125,6 +132,7 @@ typedef struct {
 	uint32_t slot_idle_expiry_s; /* 0: slots are never recycled */
 	uint32_t max_open;       /* connection_lifetime: entries of the open table, 0 when off */
 	uint32_t open_offset;    /* its byte offset from the header */
+	uint32_t fn_series;      /* function_metrics = top: N (function_series); 0: every function slot is written */
 	uint64_t total_bytes;
 	uint64_t bounds_ns[PP_MAX_BOUNDS];
 	char     cat_names[PP_MAX_CATS][PP_CAT_LEN + 1];
@@ -160,6 +168,7 @@ typedef struct {
 #define PP_F_EP_CONN   16384u /* php_entrypoint_connection*_, php_entrypoint_http_client_requests_total */
 #define PP_F_FN        32768u /* function_metrics: php_function_* beyond the entrypoint-labelled ones */
 #define PP_F_EP_EXC    65536u /* php_entrypoint_exceptions_total */
+#define PP_F_CALLER    131072u /* php_caller_* (caller_categories) */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -177,7 +186,7 @@ extern size_t     pp_shm_size;
 
 int      pp_shm_create(void);
 void     pp_shm_destroy(void);
-uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint8_t kind);
+uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t kind);
 void     pp_shm_register_pid(void);
 void     pp_shm_note_process(void);
 int      pp_fork_flag_init(void);
@@ -225,7 +234,9 @@ typedef struct {
 	bool     entry_exceptions; /* entrypoint_exceptions: php_entrypoint_exceptions_total */
 	bool     entry_connections; /* entrypoint_connections: connects and curl transfers by entrypoint */
 	bool     duration_histogram, category_histogram, last_duration, zero_series;
-	bool     function_metrics; /* a series per function; off: categories, and entrypoint-labelled functions only */
+	bool     function_metrics; /* a slot per function; off: categories, and entrypoint-labelled functions only */
+	uint32_t function_series; /* function_metrics = top: series for the N slowest and N most retaining; 0: all */
+	uint32_t caller_cats;    /* caller_categories: bit per category whose calls are counted by caller */
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
 	uint32_t slot_idle_expiry_s;
@@ -284,6 +295,8 @@ typedef struct {
 	uint64_t ep_cpu0;
 	int32_t  entry;            /* the open entrypoint frame this call runs in, or -1 */
 	uint32_t eslot;            /* that entrypoint's slot, or PP_NO_SLOT */
+	uint64_t ep_calls;         /* PP_FR_ENTRY: observed calls made during it so far */
+	int32_t  up;               /* PP_FR_ENTRY: the entrypoint frame it runs in, or -1 */
 } pp_frame;
 
 #define PP_FR_TIMED       1u
@@ -351,9 +364,11 @@ ZEND_TSRMLS_CACHE_EXTERN()
 int        pp_names_config(const char *include, const char *exclude, const char *exclude_paths,
                            const char *categories, const char *app_categories);
 pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key);
-uint32_t   pp_claim_for(const zend_function *f, uint8_t cat, uint8_t kind);
+uint32_t   pp_claim_for(const zend_function *f, uint8_t cat, uint16_t kind);
 pp_slot   *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t eslot);
+pp_slot   *pp_caller_slot(const zend_function *f, const pp_centry *fe, const zend_function *caller);
 int        pp_entry_config(const char *callers, const char *passthrough, const char *named, const char *label_cats);
+int        pp_cat_list(const char *list, const char *setting, uint32_t *bits); /* "db,cache" -> a bit per category */
 uint64_t   pp_function_key(const zend_function *f);
 bool       pp_glob(const char *pat, const char *s, size_t len);
 

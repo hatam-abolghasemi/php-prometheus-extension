@@ -324,8 +324,15 @@ int pp_entry_config(const char *callers, const char *passthrough, const char *na
 	warn_match_all(&pp_cfg.entry_passthrough, "php_prometheus.entrypoint_passthrough");
 	pp_cfg.entrypoints = pp_cfg.entry_callers.n > 0 || pp_cfg.entry_named.n > 0;
 
-	pp_cfg.entry_label_cats = 0;
-	const char *p = label_cats;
+	return pp_cat_list(label_cats, "php_prometheus.entrypoint_label_categories", &pp_cfg.entry_label_cats);
+}
+
+/* A comma-separated list of category names: a bit per category. An unknown
+ * name warns and turns the whole list off. */
+int pp_cat_list(const char *list, const char *setting, uint32_t *bits)
+{
+	*bits = 0;
+	const char *p = list;
 	while (p && *p) {
 		const char *end = strchr(p, ',');
 		size_t len = end ? (size_t) (end - p) : strlen(p);
@@ -333,12 +340,11 @@ int pp_entry_config(const char *callers, const char *passthrough, const char *na
 		if (len && copy_item(name, p, len)) {
 			int cat = find_cat(name);
 			if (cat < 0) {
-				php_error_docref(NULL, E_WARNING,
-					"php_prometheus.entrypoint_label_categories: \"%s\" is not a category; no entrypoint label", name);
-				pp_cfg.entry_label_cats = 0;
+				php_error_docref(NULL, E_WARNING, "%s: \"%s\" is not a category; the setting is off", setting, name);
+				*bits = 0;
 				return FAILURE;
 			}
-			pp_cfg.entry_label_cats |= UINT32_C(1) << cat;
+			*bits |= UINT32_C(1) << cat;
 		}
 		p = end ? end + 1 : NULL;
 	}
@@ -527,7 +533,7 @@ static bool outside_app(const zend_function *f, uint8_t cat)
 	return file && glob_any(&pp_cfg.exclude_paths, ZSTR_VAL(file), ZSTR_LEN(file));
 }
 
-uint32_t pp_claim_for(const zend_function *f, uint8_t cat, uint8_t kind)
+uint32_t pp_claim_for(const zend_function *f, uint8_t cat, uint16_t kind)
 {
 	char name[PP_NAME_MAX + 1];
 	size_t len = display_name(f, name);
@@ -535,17 +541,14 @@ uint32_t pp_claim_for(const zend_function *f, uint8_t cat, uint8_t kind)
 }
 
 /*
- * The slot of a function inside one entrypoint (entrypoint_label_categories):
- * named "function<0x1f>entrypoint", one per pair. eslot is the entrypoint's
- * slot, or PP_NO_SLOT outside any entrypoint (entrypoint=""). Remembered in
- * the name cache under a key mixed from the function's key and the
- * entrypoint's name hash, so a recycled entrypoint slot never maps a pair to
- * another entrypoint's series.
+ * The slot of a pair: a function and a second name (the entrypoint it runs in,
+ * or the function that called it), named "function<0x1f>second". Remembered in
+ * the name cache under key, mixed from the function's key and the second
+ * name's identity, so a recycled slot never maps a pair to another's series.
  */
-pp_slot *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t eslot)
+static pp_slot *pair_slot(const zend_function *f, const pp_centry *fe, uint64_t key,
+	const char *second, size_t slen, const zend_function *second_fn, uint16_t kind)
 {
-	uint64_t eh = eslot == PP_NO_SLOT ? 1 : __atomic_load_n(&pp_slots[eslot].hash, __ATOMIC_RELAXED) | 1;
-	uint64_t key = (fe->key ^ (eh * UINT64_C(0xff51afd7ed558ccd))) | 1;
 	pp_centry *c = PPG(cache), *hit = NULL;
 	uint32_t mask = PPG(cache_mask);
 
@@ -564,20 +567,18 @@ pp_slot *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t esl
 		}
 	}
 
-	char name[2 * PP_NAME_MAX + 2];
+	char name[2 * PP_NAME_MAX + 2], fname[PP_NAME_MAX + 1];
+	if (second_fn) { /* named only on a cache miss: once per pair per process */
+		slen = display_name(second_fn, fname);
+		second = fname;
+	}
 	size_t len = display_name(f, name);
 	name[len++] = PP_LABEL_SEP;
-	if (eslot == PP_SLOT_PENDING || eslot == PP_NO_SLOT) {
-		/* outside any entrypoint: entrypoint="" */
-	} else if (eslot == PP_EP_OTHER) {
-		memcpy(name + len, "other", 5);
-		len += 5;
-	} else {
-		const pp_slot *es = &pp_slots[eslot];
-		size_t el = es->name_len < PP_NAME_MAX ? es->name_len : PP_NAME_MAX;
-		memcpy(name + len, es->name, el);
-		len += el;
+	if (slen > PP_NAME_MAX) {
+		slen = PP_NAME_MAX;
 	}
+	memcpy(name + len, second, slen);
+	len += slen;
 	if (len > PP_NAME_MAX) {
 		/* too long: keep the start, unique by a hash of the whole pair */
 		static const char hex[] = "0123456789abcdef";
@@ -588,7 +589,7 @@ pp_slot *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t esl
 			name[len++] = hex[(h >> (60 - 4 * i)) & 15];
 		}
 	}
-	uint32_t idx = pp_shm_claim(name, len, fe->cat, PP_KIND_LABELED);
+	uint32_t idx = pp_shm_claim(name, len, fe->cat, kind);
 	if (hit) { /* no room in the probe window: claim again next time (slow, still counted right) */
 		hit->key = key;
 		hit->slot = idx;
@@ -598,6 +599,44 @@ pp_slot *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t esl
 		hit->eslot = PP_SLOT_PENDING;
 	}
 	return &pp_slots[idx];
+}
+
+/*
+ * The slot of a function inside one entrypoint (entrypoint_label_categories).
+ * eslot is the entrypoint's slot, or PP_NO_SLOT outside any entrypoint
+ * (entrypoint=""). Keyed by the entrypoint's name hash.
+ */
+pp_slot *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t eslot)
+{
+	uint64_t eh = eslot == PP_NO_SLOT ? 1 : __atomic_load_n(&pp_slots[eslot].hash, __ATOMIC_RELAXED) | 1;
+	uint64_t key = (fe->key ^ (eh * UINT64_C(0xff51afd7ed558ccd))) | 1;
+	const char *second = "";
+	size_t slen = 0;
+
+	if (eslot == PP_SLOT_PENDING || eslot == PP_NO_SLOT) {
+		/* outside any entrypoint: entrypoint="" */
+	} else if (eslot == PP_EP_OTHER) {
+		second = "other";
+		slen = 5;
+	} else {
+		const pp_slot *es = &pp_slots[eslot];
+		second = es->name;
+		slen = es->name_len;
+	}
+	return pair_slot(f, fe, key, second, slen, NULL, PP_KIND_LABELED);
+}
+
+/*
+ * The slot of a function called by one observed function (caller_categories):
+ * caller is the nearest observed frame below the call, NULL when there is
+ * none (caller=""). With functions = app that is the app's own code: vendor
+ * frames in between are not observed. Keyed by the caller's function key.
+ */
+pp_slot *pp_caller_slot(const zend_function *f, const pp_centry *fe, const zend_function *caller)
+{
+	uint64_t ck = caller ? pp_function_key(caller) : 2;
+	uint64_t key = (fe->key ^ (ck * UINT64_C(0xc4ceb9fe1a85ec53)) ^ UINT64_C(0x5bd1e9955bd1e995)) | 1;
+	return pair_slot(f, fe, key, "", 0, caller, PP_KIND_CALLER);
 }
 
 /*

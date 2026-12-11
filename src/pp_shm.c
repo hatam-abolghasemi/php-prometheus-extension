@@ -94,7 +94,9 @@ int pp_shm_create(void)
 		| (pp_cfg.entrypoints && pp_cfg.entry_errors ? PP_F_EP_ERR : 0)
 		| (pp_cfg.entry_connections ? PP_F_EP_CONN : 0)
 		| (pp_cfg.entry_exceptions ? PP_F_EP_EXC : 0)
-		| (pp_cfg.function_metrics ? PP_F_FN : 0);
+		| (pp_cfg.function_metrics ? PP_F_FN : 0)
+		| (pp_cfg.caller_cats ? PP_F_CALLER : 0);
+	pp_hdr->fn_series = pp_cfg.function_metrics ? pp_cfg.function_series : 0;
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
 	pp_hdr->ncats = pp_cfg.ncats;
@@ -124,6 +126,14 @@ int pp_shm_create(void)
 			s->state = PP_SLOT_READY;
 		}
 	}
+	/* name="other",caller="other": caller pairs over max_functions, by category */
+	for (uint32_t c = 0; c < PP_MAX_CATS; c++) {
+		pp_slot *s = &pp_slots[PP_CALLER_OTHER + c];
+		s->name_len = (uint16_t) snprintf(s->name, sizeof(s->name), "other\x1fother");
+		s->category = (uint8_t) c;
+		s->kind = PP_KIND_CALLER;
+		s->state = PP_SLOT_READY;
+	}
 	memcpy(pp_slots[PP_HTTP_OTHER].name, "other", 6);
 	pp_slots[PP_HTTP_OTHER].name_len = 5;
 	pp_slots[PP_HTTP_OTHER].kind = PP_KIND_HTTP;
@@ -149,7 +159,7 @@ static uint64_t mono_ns(void)
 }
 
 /* Write a claimed slot's identity and publish it. */
-static uint32_t fill(uint32_t idx, uint64_t h, const char *name, size_t len, uint8_t category, uint8_t kind)
+static uint32_t fill(uint32_t idx, uint64_t h, const char *name, size_t len, uint8_t category, uint16_t kind)
 {
 	pp_slot *s = &pp_slots[idx];
 	s->hash = h;
@@ -180,7 +190,7 @@ static bool cas_state(pp_slot *s, uint32_t from, uint32_t to)
  * first one seen is reused when the name isn't found. Losing the race for it
  * means someone else just claimed it, perhaps for this very name: search again.
  */
-uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint8_t want)
+uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t want)
 {
 	/* one name can have a function slot and an entrypoint slot: they are
 	 * different slots, so start them at different places in the probe order */
@@ -194,7 +204,7 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint8_t wa
 		base += pp_hdr->max_functions;
 		n = pp_hdr->max_entrypoints;
 	}
-	uint8_t kind = want;
+	uint16_t kind = want;
 
 	for (int attempt = 0; attempt < 4; attempt++) {
 		int64_t tomb = -1;
@@ -258,8 +268,11 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint8_t wa
 			break;
 		}
 	}
-	/* full: the hidden slot, exported as name="other" (or entrypoint="other");
-	 * a target's caller passes its hidden slot as the category */
+	/* full: the hidden slot, exported as name="other" (or entrypoint="other",
+	 * or caller="other"); a target's caller passes its hidden slot as the category */
+	if (want & PP_KIND_CALLER) {
+		return PP_CALLER_OTHER + (category < PP_MAX_CATS ? category : 0);
+	}
 	return (want & PP_KIND_ENTRY) ? PP_EP_OTHER : category;
 }
 

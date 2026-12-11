@@ -329,13 +329,21 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 	f->eslot = PP_NO_SLOT;
 
 	if (UNEXPECTED(pp_cfg.entrypoints)) {
+		/* the entrypoint the call runs in: it counts the call (a nested
+		 * entrypoint too, as one call) unless the call is not observed */
+		int32_t outer = any >= 0 ? fr[any].entry : -1;
 		if (entry) {
 			f->flags |= PP_FR_ENTRY | (entry_only ? PP_FR_TRANSPARENT : 0);
 			f->entry = (int32_t) self;
 			f->eslot = entry_slot(pp_resolve(ex->func), ex->func);
+			f->ep_calls = 0;
+			f->up = outer;
 		} else if (any >= 0) {
-			f->entry = fr[any].entry;
+			f->entry = outer;
 			f->eslot = fr[any].eslot;
+		}
+		if (outer >= 0 && !entry_only) {
+			fr[outer].ep_calls++;
 		}
 	}
 
@@ -432,8 +440,8 @@ static void flush_slot(pp_slot *d, pp_slot *s)
 	 * counts belong to the function that had it, which is gone */
 	if (__atomic_load_n(&s->gen, __ATOMIC_RELAXED) == d->gen) {
 		uint64_t *dv = &d->calls[0], *sv = &s->calls[0];
-		/* the counters run from calls to cpu_calls, the gauge last_ns aside */
-		size_t n = (size_t) (&d->cpu_calls - &d->calls[0]) + 1;
+		/* the counters run from calls to inner_calls, the gauge last_ns aside */
+		size_t n = (size_t) (&d->inner_calls - &d->calls[0]) + 1;
 		for (size_t k = 0; k < n; k++) {
 			if (dv[k] && &dv[k] != &d->last_ns) {
 				pp_add(&sv[k], dv[k]);
@@ -528,9 +536,14 @@ static zend_always_inline pp_slot *slot_of(pp_centry *e, const zend_function *f)
 	return &pp_slots[e->slot];
 }
 
-/* An entrypoint's own series: always inclusive, always timed. */
-static void record_entry(const pp_frame *f, uint8_t status, uint64_t end, uint64_t cpu_end)
+/* An entrypoint's own series: always inclusive, always timed. A nested
+ * entrypoint's calls count in the one it runs in too, as its time does. */
+static void record_entry(pp_frame *fr, const pp_frame *f, uint8_t status, uint64_t end, uint64_t cpu_end)
 {
+	if (f->up >= 0 && (uint32_t) f->up < PPG(depth)
+			&& (fr[f->up].flags & (PP_FR_ENTRY | PP_FR_DEAD)) == PP_FR_ENTRY) {
+		fr[f->up].ep_calls += f->ep_calls;
+	}
 	if (f->eslot == PP_NO_SLOT) {
 		return;
 	}
@@ -561,6 +574,9 @@ static void record_entry(const pp_frame *f, uint8_t status, uint64_t end, uint64
 	if (pp_cfg.entry_cpu) {
 		uint64_t cpu = cpu_end - f->ep_cpu0;
 		ACC(d, cpu_ns, cpu < ns ? cpu : ns);
+	}
+	if (f->ep_calls) {
+		ACC(d, inner_calls, f->ep_calls);
 	}
 	if (pp_cfg.collect_memory) {
 		size_t u = zend_memory_usage(0);
@@ -650,7 +666,7 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 				f->mem_max = u;
 			}
 		}
-		record_entry(f, status, end, cpu_end);
+		record_entry(fr, f, status, end, cpu_end);
 		pop(fr, (uint32_t) i);
 		return;
 	}
@@ -734,8 +750,18 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 			}
 		}
 	}
+	/* caller_categories: the call again, in the slot of its pair with the
+	 * nearest observed function below it */
+	if (UNEXPECTED(pp_cfg.caller_cats & (UINT32_C(1) << e->cat))) {
+		pp_slot *d = acc(pp_caller_slot(func, e, parent >= 0 ? fr[parent].func : NULL));
+		ACC(d, calls[status], 1);
+		if (f->flags & PP_FR_TIMED) {
+			ACC(d, timed, 1);
+			ACC(d, sum_ns, end - f->start_ns); /* the whole call, whatever the mode */
+		}
+	}
 	if (UNEXPECTED(f->flags & PP_FR_ENTRY)) {
-		record_entry(f, status, end, cpu_end);
+		record_entry(fr, f, status, end, cpu_end);
 	}
 	pop(fr, (uint32_t) i);
 }
