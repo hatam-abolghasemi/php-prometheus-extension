@@ -45,6 +45,13 @@ presets for queue consumers.
   with `type = cron` sets `linger = 0`.
 - The startup line shows `linger`. Shared memory layout version 8.
 
+### Fixed
+
+- **PHP 7.1: functions called through `Closure::fromCallable()` were named
+  `{closure}@<file>:<line>`**, since 7.1 has no flag for such closures. They
+  are now named after the method they wrap, as on 7.2 and later: Symfony
+  Messenger handlers, invokable commands. Their series change name on 7.1.
+
 ## 1.4.0
 
 Production scale: function series that are safe to leave on in production,

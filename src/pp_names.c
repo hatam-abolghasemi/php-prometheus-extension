@@ -9,7 +9,10 @@
 #include <string.h>
 
 #ifndef ZEND_ACC_FAKE_CLOSURE
-#define ZEND_ACC_FAKE_CLOSURE 0 /* before 7.2: Closure::fromCallable closures are named like any closure */
+/* before 7.2 the engine has no flag for Closure::fromCallable closures (7.1):
+ * is_closure() tells them by name instead */
+#define PP_NO_FAKE_CLOSURE_FLAG 1
+#define ZEND_ACC_FAKE_CLOSURE 0
 #endif
 
 /* ---- built-in category rules: PHP extension APIs only, never framework classes ---- */
@@ -366,9 +369,18 @@ static zend_always_inline uint64_t mix(uint64_t x)
 
 static zend_always_inline bool is_closure(const zend_function *f)
 {
+#ifdef PP_NO_FAKE_CLOSURE_FLAG
+	/* a real closure's function is named "{closure}"; one made by
+	 * Closure::fromCallable keeps its method's name, as 7.2+ shows it */
+	return f->type == ZEND_USER_FUNCTION
+		&& (f->common.fn_flags & ZEND_ACC_CLOSURE)
+		&& f->common.function_name && ZSTR_LEN(f->common.function_name) == 9
+		&& !memcmp(ZSTR_VAL(f->common.function_name), "{closure}", 9);
+#else
 	return f->type == ZEND_USER_FUNCTION
 		&& (f->common.fn_flags & ZEND_ACC_CLOSURE)
 		&& !(f->common.fn_flags & ZEND_ACC_FAKE_CLOSURE);
+#endif
 }
 
 /*
