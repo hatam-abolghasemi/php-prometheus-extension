@@ -370,12 +370,14 @@ static zend_always_inline uint64_t mix(uint64_t x)
 static zend_always_inline bool is_closure(const zend_function *f)
 {
 #ifdef PP_NO_FAKE_CLOSURE_FLAG
-	/* a real closure's function is named "{closure}"; one made by
-	 * Closure::fromCallable keeps its method's name, as 7.2+ shows it */
+	/* a real closure's function is named "{closure}", or "App\{closure}"
+	 * inside a namespace; one made by Closure::fromCallable keeps its
+	 * method's name, which can't end in a brace, as 7.2+ shows it */
+	const zend_string *n = f->common.function_name;
 	return f->type == ZEND_USER_FUNCTION
 		&& (f->common.fn_flags & ZEND_ACC_CLOSURE)
-		&& f->common.function_name && ZSTR_LEN(f->common.function_name) == 9
-		&& !memcmp(ZSTR_VAL(f->common.function_name), "{closure}", 9);
+		&& n && ZSTR_LEN(n) >= 9
+		&& !memcmp(ZSTR_VAL(n) + ZSTR_LEN(n) - 9, "{closure}", 9);
 #else
 	return f->type == ZEND_USER_FUNCTION
 		&& (f->common.fn_flags & ZEND_ACC_CLOSURE)
