@@ -13,17 +13,17 @@
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-10</date>
+ <date>2026-12-11</date>
  <version>
-  <release>1.3.0</release>
-  <api>1.3.0</api>
+  <release>1.4.0</release>
+  <api>1.4.0</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Workload types: php_prometheus.type (api, worker, cron), named entrypoints (php_prometheus.entrypoints), exceptions by class per entrypoint and entrypoint retained memory. See CHANGELOG.md.</notes>
+ <notes>Production scale: function_metrics = top (series for the top functions only, the api default), database, cache and HTTP calls by caller (php_prometheus.caller_categories) and function calls per request. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -129,6 +129,10 @@
     <file name="062-entrypoints-named-excluded.phpt" role="test"/>
     <file name="063-entrypoint-exceptions.phpt" role="test"/>
     <file name="064-entrypoint-exceptions-off.phpt" role="test"/>
+    <file name="065-function-top.phpt" role="test"/>
+    <file name="066-entrypoint-function-calls.phpt" role="test"/>
+    <file name="067-caller.phpt" role="test"/>
+    <file name="068-caller-top.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
