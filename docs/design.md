@@ -478,8 +478,15 @@ call beyond the flag already loaded.
 entrypoint ends with `status="exception"`, `record_entry()` adds 1 to an
 `EP_ERR` slot named `\x1eClass\x1fentrypoint`: the class of `EG(exception)`,
 which `outcome()` has just read. The `\x1e` prefix tells them apart from error
-levels, so they need no slot kind of their own (the `kind` byte has one bit
-left) and are bounded, never recycled, like errors.
+levels, so they need no slot kind of their own and are bounded, never
+recycled, like errors.
+
+**Function calls per request** (1.4.0). Each frame already knows the open
+entrypoint frame it runs in. `pp_begin` adds 1 to that frame's `ep_calls`, a
+field of the thread's own shadow stack, so no shared line is touched per
+call; `record_entry()` adds the total to the entrypoint slot's
+`inner_calls`. A nested entrypoint counts as one call of the outer one, and
+its own total is added to the outer one's at its end, as its time is.
 
 **Retained memory** (1.3.0). `record_entry()` reads the heap size once more at
 the end, as function ends do, and adds usage minus the start when it grew.
@@ -587,6 +594,38 @@ pairs never crowd out functions; when the region is full only the target's
 own series count. The entrypoint is the innermost open frame's, found the way
 errors find it (`pp_entry_label`). Connects only: nothing on ordinary calls.
 
+### 3.10 Top functions and callers
+
+**Top N series** (`function_metrics = top`, 1.4.0). Every observed function
+still gets its slot, so the hot path is that of `function_metrics = 1`. The
+listener chooses what to write: at each scrape it fills two sets, the
+`function_series` plain function slots with the most `sum_ns` and those with
+the most `mem_retained`, one partial selection each (N passes over the
+function region; nothing is sorted). Membership is a bit in the listener's
+own `seen[]` entry of the slot, so it is sticky by construction: it is only
+cleared by `fold()`, when the slot is recycled. A slot outside both sets is
+added into its category's `name="other"` at scrape time, so category totals
+and sums over `name` stay exact. Each process group ranks its own slots;
+pods may show different sets.
+
+**Callers** (`caller_categories`, 1.4.0). The caller of a call is
+`f->parent`, the nearest observed non-transparent frame that `find_parent()`
+found at begin: with `functions = app`, the app's own function, since vendor
+frames are not observed. At the end of a call of those categories,
+`pp_end_fn()` counts it once more in a `kind = CALLER` slot named
+`function\x1fcaller`, found through the name cache under a key mixed from
+the function's key and the caller's (the caller's display name is built only
+on a miss). These slots live in `max_functions`; when it is full they fall
+back to a hidden `name="other",caller="other"` slot per category. They are
+not more calls: no category totals, and `fold()` drops their counts instead
+of adding them to the retired slot. With `top`, the listener ranks pairs by
+`sum_ns` into a third set; the rest are sorted by function (a heapsort over
+indexes, no allocation) and written as one `caller="other"` series per
+function.
+
+`kind` is 16 bits wide since 1.4.0: `CALLER` took the last bit of the old
+byte, and the next collectors need their own.
+
 ## 4. Shared memory layout
 
 One `MAP_SHARED|MAP_ANONYMOUS` mapping created at MINIT. Sizes at default
@@ -598,6 +637,7 @@ settings (`max_functions = 1024`):
 | hidden "other" slots | one per category (32): calls of functions without their own series | 16 KiB |
 | hidden "retired" slots | one per category (32): what recycled slots had counted (4.3) | 16 KiB |
 | hidden entrypoint slots | `entrypoint="other"`, and what recycled entrypoint slots had counted (3.8) | 1 KiB |
+| hidden caller slots | `name="other",caller="other"` per category: caller pairs over `max_functions` (3.10) | 16 KiB |
 | hidden target slots | `target="other"` per connection type and persistence, and for HTTP requests (3.9) | 9.5 KiB |
 | named slots | `max_functions` × 512 B | 512 KiB |
 | entrypoint slots | `max_entrypoints` × 512 B, only with `entrypoint_callers` set (3.8) | 128 KiB when on |
@@ -624,8 +664,8 @@ Slot, 512 bytes = 8 cache lines, laid out so one call touches the fewest lines:
 ```
 line 0  hot   calls[ok, exception, abort], sum_ns, last_ns, cpu_ns, mem_peak, mem_retained
 line 1-2 hot  buckets[16]  (up to 15 finite bounds + +Inf; written only with a histogram on)
-line 3  opt   input_bytes, output_bytes, timed (calls measured), cpu_calls (CPU measured), v2: inflight, max_ns, self_ns, pad
-line 4  cold  hash, state, name_len, category, kind, gen, claimer_pid, v2: exemplar trace id + value
+line 3  opt   input_bytes, output_bytes, timed (calls measured), cpu_calls (CPU measured), inner_calls (entrypoints: calls made during them), v2: inflight, max_ns, self_ns
+line 4  cold  hash, state, name_len, kind (16 bits since 1.4.0), category, gen, claimer_pid, v2: exemplar trace id + value
 line 5-7 cold name[192]
 ```
 
@@ -1069,6 +1109,9 @@ the setting and uses the default.
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists` | same |
 | `php_prometheus.sample_rate` | `1` | integer 1 to 1000000; 1 = time every call |
 | `php_prometheus.max_functions` | `4096` | 64 to 16384 |
+| `php_prometheus.function_metrics` | `0` | `0`, `1`, `top` (3.10) |
+| `php_prometheus.function_series` | `10` | 1 to 1000; with `function_metrics = top` (3.10) |
+| `php_prometheus.caller_categories` | empty | categories whose calls are counted by caller (3.10) |
 | `php_prometheus.buckets` | `0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1` | 1 to 15 increasing seconds |
 | `php_prometheus.auth_token_file` | empty (no auth) | path readable at startup |
 | `php_prometheus.user` | `nobody` | user the listener switches to if started as root |

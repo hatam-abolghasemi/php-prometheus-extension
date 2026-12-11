@@ -42,6 +42,9 @@ slower, a profiler tells you why.
 | A call that isn't observed | ~7 ns (8.3), ~11 ns built-ins (8.1), 4–6 ns (7.x) | measured | the engine's observer check, or the 7.x wrapper |
 | `enable = 0` | 0 | measured | no hook is registered |
 | `entrypoint_callers` set | ~8 ns, ~10 ns when every call's caller is a dispatcher | measured | finding the caller: one name-cache lookup per frame up to the first user function |
+| Function calls per request (entrypoints on) | ~1 ns | estimate | one add to the open entrypoint's frame, in the thread's own memory |
+| `caller_categories` (on with any type) | about one more add per call of those categories, ~20 ns | estimate | the caller is already known (the frame below); one name-cache lookup for the pair and one more slot add, on database, cache and HTTP calls only |
+| `function_metrics = top` | 0 per call | by design | the same slots as `1`; the listener picks the top ones at each scrape, one pass over the function table |
 | Contention: many workers calling one hot function | ~50–200 ns per atomic add instead of ~5, so up to ~150–600 ns more per call | estimate | every worker adds to the same slot, so its cache line moves between CPU cores; not in `bench/` yet, which runs one process |
 
 The defaults (memory, sizes and CPU on, histograms off) were chosen from

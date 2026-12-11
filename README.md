@@ -30,8 +30,13 @@ What you get:
 
 - **Your functions**: calls by outcome, time, memory and argument sizes, for
   the code outside `vendor/` and PHP's own database, cache, HTTP and file
-  calls, with `function_metrics = 1` (for workers and crons; APIs get the
-  category totals). Framework internals and small built-ins stay out.
+  calls, with `function_metrics = 1` (for workers and crons), or for the 10
+  slowest and the 10 most memory-keeping functions per pod with
+  `function_metrics = top` (for APIs). Framework internals and small built-ins
+  stay out.
+- **Who calls the database**: database, cache and HTTP calls by the function
+  of yours that made them, and function calls per request, which jump when a
+  deploy adds a loop or an N+1.
 - **Your endpoints, handlers and commands**: time, CPU, memory (and which one
   leaks), errors, exceptions by class, connects and database time per
   controller, route, message handler or console command

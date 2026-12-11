@@ -21,16 +21,21 @@ empty and every panel still works. Panels for settings that are off
 `entrypoint_errors`, `entrypoint_exceptions`,
 `entrypoint_label_categories`,
 `collect_cpu`, and `collect_memory` or `collect_sizes` if you turn them off)
-say which setting they need. With `function_metrics = 0` (the default, for
-APIs) the Functions and Resources tabs show only the database, cache and HTTP
-functions labelled by entrypoint; Categories and the category panels of
-Overview are complete either way.
+say which setting they need. With `function_metrics = top` (the `api`
+default) the Functions and Resources tabs show the top functions of each pod
+and `other`; with `function_metrics = 0` (the default with `type` unset) only
+the database, cache and HTTP functions labelled by entrypoint. Categories and
+the category panels of Overview are complete either way.
 Per-call averages assume `sample_rate = 1`.
 
 The Entrypoints tab also shows exceptions by class, and peak and retained
 memory per request: in a worker or under Octane, the entrypoint whose retained
-memory stays above 0 is the one that leaks. Pod Status shows each pod's
-`type`.
+memory stays above 0 is the one that leaks. Its table has a calls / req
+column, and Function Calls per Request, Top 10 shows the jump when a deploy
+adds a loop or an N+1. The Functions tab shows database, cache and HTTP time
+and calls by the function of yours that made them (Database, Cache and HTTP
+Time by Caller; Calls by Caller), which need `caller_categories`, on with any
+`type`. Pod Status shows each pod's `type`.
 
 The tables (Functions, Entrypoints, Connection Targets, Categories) have one
 row per component: a share or calls per request is within its component. The

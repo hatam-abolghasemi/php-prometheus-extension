@@ -17,9 +17,9 @@ defaults of a few settings to suit it:
 
 | Type | What runs | Changes from the defaults |
 |---|---|---|
-| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1` |
-| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1` |
-| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
+| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1`, `function_metrics = top`, `caller_categories = db,cache,http` |
+| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http` |
+| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
 
 A setting written in php.ini (or with `-d`) always wins over its type's
 value, even when it is written with the built-in value. With `type` unset,
@@ -34,7 +34,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 1.3.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute"
+php_prometheus 1.4.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type)
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -48,7 +48,9 @@ empty there is no listener and no line.
 | `php_prometheus.function_hook` | `auto` | how calls are seen: `observer` (the Observer API, PHP 8), `execute` (wrapping `zend_execute_ex`, as on PHP 7); `auto`: `observer`, except `execute` on PHP 7 and on [8.1.0 to 8.1.2](runtimes.md#php-810-to-812) |
 | `php_prometheus.listen` | `0.0.0.0:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |
-| `php_prometheus.function_metrics` | `0` | `1`: a series per function (`php_function_*`); `0`: calls are still observed and counted in their category (`php_category_*`), and only functions of `entrypoint_label_categories` keep series, labelled by entrypoint ([workloads](workloads.md)) |
+| `php_prometheus.function_metrics` | `0` (`top` with `type = api`, `1` with `worker` and `cron`) | `1`: a series per function (`php_function_*`); `top`: series for the [top functions](#top-functions) only, the rest in their category's `name="other"`; `0`: calls are still observed and counted in their category (`php_category_*`), and only functions of `entrypoint_label_categories` keep series, labelled by entrypoint ([workloads](workloads.md)) |
+| `php_prometheus.function_series` | `10` | with `function_metrics = top`: how many functions by own time, and how many by retained memory, get series (1 to 1000), so at most twice this many; and how many [caller pairs](#callers) do |
+| `php_prometheus.caller_categories` | empty (`db,cache,http` with any type) | categories whose calls are also counted [by the function that made them](#callers), `php_caller_*` |
 | `php_prometheus.functions` | `app` | `app`: your own functions and the built-ins of `app_categories`; `all`: every function ([below](#what-is-tracked)) |
 | `php_prometheus.exclude_paths` | `*/vendor/*,*/var/cache/*` | comma-separated globs on the file a function is defined in; with `functions = app`, functions from matching files are not observed |
 | `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | with `functions = app`, the categories whose built-ins are observed: where code waits, not where it computes |
@@ -56,7 +58,7 @@ empty there is no listener and no line.
 | `php_prometheus.include` | empty | comma-separated globs; only matching functions get their own series, the rest go to `name="other"`; a match is observed even outside the app's code |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,...` | comma-separated globs; matching functions are not observed at all |
 | `php_prometheus.sample_rate` | `1` | time 1 call in N; every call is still counted |
-| `php_prometheus.max_functions` | `4096` | functions with their own series (64 to 16384) |
+| `php_prometheus.max_functions` | `4096` | functions with their own slot (64 to 16384); entrypoint-labelled functions, caller pairs and errors per entrypoint share the table |
 | `php_prometheus.max_stack` | `512` | open calls tracked per thread (64 to 8192) |
 | `php_prometheus.buckets` | `0.00005,...,1` | 1 to 15 increasing histogram bounds, in seconds |
 | `php_prometheus.auth_token_file` | empty | file holding a bearer token required on `/metrics` |
@@ -98,6 +100,59 @@ The listener binds to every interface (`0.0.0.0:9970`) by default, so
 Prometheus can scrape a pod or container. The metrics name your functions and
 the hosts your app connects to: on a machine reachable from outside, set
 `php_prometheus.listen = 127.0.0.1:9970` or use `auth_token_file`.
+
+## Top functions
+
+`function_metrics = top` (the `api` default) answers "which functions are
+slow anywhere, and which keep memory" with a bounded number of series per
+pod, whatever the app does. Every observed function is still counted in its
+own slot, so the hot path is the same as with `1`. The choice is made by the
+listener at each scrape:
+
+- the `function_series` functions (default 10) with the most own time, and
+  the `function_series` with the most retained memory, get `php_function_*`
+  series: at most 20 functions, about 140 series per pod at the defaults;
+- every other function is added to its category's `name="other"`, so
+  category totals and sums over `name` stay exact;
+- the ranking uses totals since the function's slot was claimed, which move
+  slowly, and it is **sticky**: a function that got in stays in while its
+  slot lives (until `slot_idle_expiry` recycles it), so its counters never
+  come and go between scrapes, which would break `rate()`. A function that
+  becomes heavy later waits for a free place;
+- each pod ranks its own functions, so two pods may show different sets;
+- functions of `entrypoint_label_categories` keep their series, as with `0`.
+
+It costs one pass over the function table per scrape and nothing per call.
+For the full picture, set `function_metrics = 1` on one pod (a canary).
+
+## Callers
+
+`caller_categories` (`db,cache,http` with any type) answers "which of my
+functions calls the database". A call of those categories is counted a
+second time, in a slot of its pair with its **caller**: the nearest observed
+function below it. With `functions = app` that is your own code, since the
+ORM, query builder or client library in between (Doctrine, Eloquent, Predis)
+isn't observed, so no stack walk is needed: the extension already knows it.
+
+```
+php_caller_calls_total{name="PDOStatement::execute",category="db",caller="App\Repository\OrderRepository::findOpen",status="ok"} 1840
+php_caller_duration_seconds_total{name="PDOStatement::execute",category="db",caller="App\Repository\OrderRepository::findOpen"} 3.62
+```
+
+- `caller=""`: nothing observed below the call (bootstrap code, `exclude = *`).
+- A family of its own: `php_function_*` and `php_category_*` don't change,
+  and caller doesn't multiply the `entrypoint` label.
+- Pairs live in `max_functions`. Over it, `name="other",caller="other"` per
+  category.
+- With `function_metrics = top`, only the `function_series` pairs with the
+  most time get series of their own (sticky, as above); every other pair is
+  added to one `caller="other"` series per function, so summing by `name`
+  still gives every call. With `1` or `0`, every pair has its series.
+- Cost: one more slot add per call of those categories.
+- The duration is the whole call, whatever `mode` is.
+
+An entity getter that triggers lazy loading shows up as the caller of the
+queries it runs: usually where an N+1 sits.
 
 ## What is tracked
 

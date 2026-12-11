@@ -24,7 +24,9 @@ in the file still wins ([configuration](configuration.md#types)). With
 
 | | `api` | `worker` | `cron` |
 |---|---|---|---|
-| Function series (`function_metrics`) | off | on | on |
+| Function series (`function_metrics`) | [top 10 by time and by memory](configuration.md#top-functions) | all | all |
+| Database, cache and HTTP calls by the function that made them (`caller_categories`) | on | on | on |
+| Function calls per entrypoint call | on | on | on |
 | Entrypoints | on | where the framework calls handlers through a callable, or [named](entrypoints.md#named-entrypoints) | [named](entrypoints.md#named-entrypoints): `App\Command\*::execute` |
 | Connections | on | on | on |
 | Counts reach the shared counters (`flush_interval`) | each request end, at most 1 s apart | at most 1 s apart | at once (`0`) |
@@ -32,13 +34,15 @@ in the file still wins ([configuration](configuration.md#types)). With
 | Exceptions by class (`entrypoint_exceptions`) | on | on | on |
 | Extra | | | linger after the work |
 
-## api: entrypoints, not functions
+## api: entrypoints, and the top functions
 
 An API process runs thousands of function calls per request, and across
-endpoints it reaches most of the app's code. Function series then cost the
-most and say the least: the question is which endpoint is slow and what it
-waits on, and entrypoints, errors per entrypoint and connections answer it.
-That's what the defaults give:
+endpoints it reaches most of the app's code. A series per function then
+costs the most and says the least: the question is which endpoint is slow
+and what it waits on, and entrypoints, errors per entrypoint and connections
+answer it. What's left of functions is the short list worth fixing: the
+slowest and the most memory-keeping ones, and which of your functions run
+the queries. That's what `type = api` gives:
 
 ```ini
 ; fpm/conf.d/99-prometheus.ini
@@ -46,21 +50,32 @@ php_prometheus.enable = 1
 php_prometheus.type   = api
 ```
 
-`api` keeps the built-in defaults and adds exceptions by class per endpoint
-(`entrypoint_exceptions`), like every type.
+`api` adds to the built-in defaults:
 
-With `function_metrics = 0` (the default), calls are still observed, so:
+- **`function_metrics = top`**: series for the 10 functions with the most own
+  time and the 10 retaining the most memory, per pod, sticky so `rate()`
+  works; every other function is in its category's `name="other"`
+  ([top functions](configuration.md#top-functions)). About 140 series per
+  pod, whatever the app does.
+- **`caller_categories = db,cache,http`**: database, cache and HTTP calls by
+  the app function that made them, `php_caller_*`; the top 10 pairs by time
+  get series, the rest are `caller="other"` per function
+  ([callers](configuration.md#callers)).
+- **exceptions by class per endpoint** (`entrypoint_exceptions`), like every
+  type.
 
-- **Kept**: the category totals (`php_category_*`: how much time goes to the
-  database, cache, HTTP), the database, cache and HTTP functions per
-  entrypoint (`entrypoint_label_categories`), entrypoints (calls, time, CPU,
-  memory, last duration), errors per entrypoint, connects and curl transfers
-  by target and by entrypoint, open connections, the runtime metrics.
-- **Gone**: a series per function. The Functions and Resources tabs of the
-  dashboard show only the per-entrypoint database, cache and HTTP functions.
+Every type also gets function calls per request
+(`php_entrypoint_function_calls_total`): one series per entrypoint that
+jumps when a deploy adds a loop or an N+1.
 
-Turn function series on in one pod (`function_metrics = 1`) when an endpoint
-needs a closer look. To spend nothing on functions at all, not even the
+Also kept: the category totals (`php_category_*`: how much time goes to the
+database, cache, HTTP), the database, cache and HTTP functions per entrypoint
+(`entrypoint_label_categories`), entrypoints (calls, time, CPU, memory, last
+duration), errors per entrypoint, connects and curl transfers by target and
+by entrypoint, open connections, the runtime metrics.
+
+"I need every function" has two answers: `top` for always-on, and one canary
+pod with `function_metrics = 1` for the full picture. To spend nothing on functions at all, not even the
 ~100 ns per call that keeps the category totals, set `exclude = *`
 instead: entrypoints, errors and connections still work, and categories go
 too.

@@ -1,5 +1,57 @@
 # Changelog
 
+## 1.4.0
+
+Production scale: function series that are safe to leave on in production,
+which of your functions runs the database, cache and HTTP calls, and one
+number per entrypoint that shows when a request starts doing much more work.
+
+### Added
+
+- **Top functions.** `php_prometheus.function_metrics` takes a new value,
+  `top`, with `php_prometheus.function_series` (default `10`): only the N
+  functions with the most own time and the N retaining the most memory get
+  `php_function_*` series, at most 2N functions (about 140 series per pod at
+  the default), whatever the app does. Every other function is added to its
+  category's `name="other"`, so category totals and sums stay exact. The set
+  is chosen by the listener at each scrape, on totals since a function's
+  slot was claimed, and is sticky: a function stays in while its slot lives,
+  so its counters never come and go between scrapes. No cost per call.
+  Functions of `entrypoint_label_categories` keep their series.
+  ([configuration](docs/configuration.md#top-functions))
+- **Callers.** New setting `php_prometheus.caller_categories` (empty;
+  `db,cache,http` with any type): calls of those categories are also counted
+  by the nearest observed function below them, the app's own code with
+  `functions = app`, in `php_caller_calls_total{name, category, caller,
+  status}` and `php_caller_duration_seconds_total{name, category, caller}`.
+  `caller=""` when nothing observed is below. With `function_metrics = top`,
+  only the `function_series` pairs with the most time get series of their
+  own; the rest are one `caller="other"` series per function. Over
+  `max_functions`, `name="other",caller="other"` per category.
+  ([configuration](docs/configuration.md#callers))
+- **Function calls per request.**
+  `php_entrypoint_function_calls_total{entrypoint}`: observed function calls
+  made during each entrypoint call, nested ones included. Divided by
+  `php_entrypoint_calls_total` it is calls per request, which jumps when a
+  deploy adds a loop or an N+1. One series per entrypoint, on with
+  entrypoints.
+- **Grafana.** The Entrypoints table gets a calls / req column and the tab a
+  Function Calls per Request, Top 10 panel; the Functions tab gets Database,
+  Cache and HTTP Time by Caller and Calls by Caller (top 10 each).
+
+### Changed
+
+- **`type = api` sets `function_metrics = top`**, so APIs get bounded
+  function series with no setting. `worker` and `cron` keep the full `1`.
+  Every type sets `caller_categories = db,cache,http`. With `type` unset,
+  both stay off.
+- **The slot `kind` is 16 bits wide** (it was a byte, with one bit left).
+  Internal: the shared memory layout is version 7.
+- The startup line shows `function_metrics=top (N)` and
+  `caller_categories`.
+- An unknown name in `entrypoint_label_categories` now warns with "the
+  setting is off", the wording `caller_categories` shares.
+
 ## 1.3.0
 
 Workload types: one setting says whether a process is an API, a worker or a

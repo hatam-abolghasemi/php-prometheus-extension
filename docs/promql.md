@@ -66,6 +66,23 @@ Which endpoint spends the most time in the database (needs
 topk(10, sum by (entrypoint) (rate(php_function_duration_seconds_total{category="db"}[5m])))
 ```
 
+Function calls per request, and the endpoints doing the most work (a
+jump after a deploy is a new loop or N+1):
+
+```promql
+topk(10, sum by (entrypoint) (rate(php_entrypoint_function_calls_total[5m]))
+  / sum by (entrypoint) (rate(php_entrypoint_calls_total[5m])))
+```
+
+Which of your functions runs the most database time, and the most queries
+(needs `caller_categories`, on with any `type`):
+
+```promql
+topk(10, sum by (caller) (rate(php_caller_duration_seconds_total{category="db"}[5m])))
+
+topk(10, sum by (caller, name) (rate(php_caller_calls_total{category="db"}[5m])))
+```
+
 Connect rate and average connect time per target:
 
 ```promql

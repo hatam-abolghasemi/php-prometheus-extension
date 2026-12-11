@@ -22,12 +22,15 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_entrypoint_cpu_seconds_total` | counter | `entrypoint` | entrypoints on (`entrypoint_cpu`) |
 | `php_entrypoint_memory_peak_bytes_total` | counter | `entrypoint` | entrypoints on (`collect_memory`) |
 | `php_entrypoint_memory_retained_bytes_total` | counter | `entrypoint` | entrypoints on (`collect_memory`) |
+| `php_entrypoint_function_calls_total` | counter | `entrypoint` | entrypoints on |
 | `php_entrypoint_errors_total` | counter | `entrypoint`, `level` | `entrypoint_errors` |
 | `php_entrypoint_exceptions_total` | counter | `entrypoint`, `class` | `entrypoint_exceptions` (on with any `type`) |
 | `php_entrypoint_connections_opened_total` | counter | `entrypoint`, `type`, `target`, `persistent`, `status` | `entrypoint_connections` |
 | `php_entrypoint_connection_connect_seconds_total` | counter | `entrypoint`, `type`, `target`, `persistent` | `entrypoint_connections` |
 | `php_entrypoint_http_client_requests_total` | counter | `entrypoint`, `target`, `connection` | `entrypoint_connections` |
 | `php_function_cpu_calls_total` | counter | `name`, `category` | `collect_cpu` |
+| `php_caller_calls_total` | counter | `name`, `category`, `caller`, `status` | `caller_categories` (on with any `type`) |
+| `php_caller_duration_seconds_total` | counter | `name`, `category`, `caller` | `caller_categories` (on with any `type`) |
 | `php_connections_opened_total` | counter | `type`, `target`, `persistent`, `status` | on (`connections`) |
 | `php_connection_connect_seconds_total` | counter | `type`, `target`, `persistent` | on (`connections`) |
 | `php_connection_connect_seconds` | gauge, last value | `type`, `target`, `persistent` | `last_duration`; expires after `gauge_expiry` |
@@ -46,11 +49,20 @@ Every metric, its labels and what it counts, and how many series to expect.
 
 Each metric's `# HELP` line says exactly what it counts. In short:
 
-- `php_function_*` need `function_metrics = 1`, except the series of
+- `php_function_*` need `function_metrics = 1` or `top`, except the series of
   functions in `entrypoint_label_categories` (labelled by entrypoint), which
-  are written either way while entrypoints are on. With `function_metrics = 0`
-  calls still count in `php_category_*`, and there is no `name="other"`
-  series and no `php_prometheus_overflow_calls_total`.
+  are written either way while entrypoints are on. With `top`, only the
+  [top functions](configuration.md#top-functions) have series and the rest
+  are in `name="other"`. With `function_metrics = 0` calls still count in
+  `php_category_*`, and there is no `name="other"` series and no
+  `php_prometheus_overflow_calls_total`.
+- `php_entrypoint_function_calls_total` counts the observed function calls
+  made during each entrypoint call, nested ones included. Divided by
+  `php_entrypoint_calls_total` it is calls per request, which jumps when a
+  deploy adds a loop or an N+1. Observed functions only: it moves when the
+  app's code path changes, not when a library's does.
+- `php_caller_*` count the calls of `caller_categories` by the nearest
+  observed function below them ([callers](configuration.md#callers)).
 
 - `status="abort"` means the call never returned or threw: `exit()`, a fatal
   error or a timeout ended it.
@@ -90,3 +102,10 @@ both histograms and every collector on it is 27 per function. Start with the
 defaults, watch `php_prometheus_functions_tracked` and
 `php_prometheus_overflow_calls_total`, then set `include` to the namespaces you
 own if `other` grows.
+
+With `function_metrics = top` (the `api` default), the count no longer
+depends on the app: at most 2 × `function_series` functions (20 at the
+default) have series, about 140 per pod, plus `function_series` caller pairs
+and one `caller="other"` series per database, cache or HTTP function. That
+is what keeps function series on in production: 2,000 functions × 7 series
+× 40 pods is over 500,000 series with `1`, and about 6,000 with `top`.
