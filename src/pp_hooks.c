@@ -279,6 +279,69 @@ static uint32_t entry_slot(pp_centry *e, const zend_function *f)
 	return idx;
 }
 
+static zend_always_inline uint64_t unix_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts); /* vDSO, like the monotonic clock */
+	return (uint64_t) ts.tv_sec * 1000u + (uint64_t) ts.tv_nsec / 1000000u;
+}
+
+/*
+ * entrypoint_liveness: note an entrypoint call in progress, so a handler
+ * stuck for minutes shows before it ends. One CAS on a free entry of a shared
+ * table, per entrypoint call (a few per request), never per function call.
+ * The search starts at a place of its own per thread, so threads rarely meet.
+ */
+static void running_take(pp_frame *f)
+{
+	f->run_idx = PP_NO_SLOT;
+	if (f->eslot == PP_NO_SLOT) {
+		return;
+	}
+	int32_t pid = (int32_t) getpid();
+	uint32_t n = pp_hdr->max_running, start = (PPG(owner) * 61u + PPG(nrunning)) % n;
+	for (uint32_t k = 0; k < n; k++) {
+		uint32_t i = (start + k) % n;
+		int32_t zero = 0;
+		if (__atomic_load_n(&pp_runs[i].pid, __ATOMIC_RELAXED) == 0
+				&& __atomic_compare_exchange_n(&pp_runs[i].pid, &zero, -1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+			pp_runs[i].owner = PPG(owner);
+			pp_runs[i].slot = f->eslot;
+			pp_runs[i].started_ns = f->ep_ns;
+			__atomic_store_n(&pp_runs[i].pid, pid, __ATOMIC_RELEASE);
+			f->run_idx = i;
+			PPG(nrunning)++;
+			return;
+		}
+	}
+	pp_add(&pp_hdr->running_untracked, 1);
+}
+
+static void running_free(uint32_t i)
+{
+	int32_t pid = (int32_t) getpid();
+	/* only while still ours: the listener frees the entries of dead processes */
+	__atomic_compare_exchange_n(&pp_runs[i].pid, &pid, 0, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+	PPG(nrunning)--;
+}
+
+/* Request end: entries of calls that never ended (an abandoned coroutine).
+ * Scans the table only when this thread still holds some. */
+void pp_running_forget(void)
+{
+	if (!pp_runs || !PPG(nrunning)) {
+		return;
+	}
+	int32_t pid = (int32_t) getpid();
+	for (uint32_t i = 0; i < pp_hdr->max_running; i++) {
+		int32_t p = pid;
+		if (pp_runs[i].owner == PPG(owner) && __atomic_load_n(&pp_runs[i].pid, __ATOMIC_ACQUIRE) == pid) {
+			__atomic_compare_exchange_n(&pp_runs[i].pid, &p, 0, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+		}
+	}
+	PPG(nrunning) = 0;
+}
+
 /*
  * entry_only: the call is an entrypoint whose function is not observed
  * (excluded): it gets a transparent frame, for the entrypoint's metrics only.
@@ -353,6 +416,9 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 			f->mem0 = f->mem_max = zend_memory_usage(0);
 		}
 		f->ep_ns = now_ns();
+		if (UNEXPECTED(pp_runs)) {
+			running_take(f);
+		}
 		if (pp_cfg.entry_cpu) {
 			f->ep_cpu0 = cpu_ns(); /* after the wall clock: see begin below */
 		}
@@ -391,6 +457,9 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 		uint64_t t = now_ns();
 		f->start_ns = t;
 		f->ep_ns = t;
+	}
+	if (UNEXPECTED(entry && pp_runs)) {
+		running_take(f);
 	}
 	/* The CPU clock is read inside the wall clock window, last here and first
 	 * at the end: its own syscall and the bookkeeping around it then fall
@@ -449,6 +518,9 @@ static void flush_slot(pp_slot *d, pp_slot *s)
 		}
 		if (d->last_ns) {
 			__atomic_store_n(&s->last_ns, d->last_ns, __ATOMIC_RELAXED);
+		}
+		if (d->last_end_ms) {
+			__atomic_store_n(&s->last_end_ms, d->last_end_ms, __ATOMIC_RELAXED);
 		}
 	}
 	memset(d, 0, offsetof(pp_slot, reserved_v2));
@@ -544,12 +616,28 @@ static void record_entry(pp_frame *fr, const pp_frame *f, uint8_t status, uint64
 			&& (fr[f->up].flags & (PP_FR_ENTRY | PP_FR_DEAD)) == PP_FR_ENTRY) {
 		fr[f->up].ep_calls += f->ep_calls;
 	}
+	if (UNEXPECTED(pp_runs) && f->run_idx != PP_NO_SLOT) {
+		running_free(f->run_idx);
+	}
+	/* worker_lifecycle: one more unit of work for this process, and its memory now */
+	if (UNEXPECTED(pp_workers) && f->up < 0 && pp_my_worker >= 0) {
+		pp_add(&pp_workers[pp_my_worker].units, 1);
+		__atomic_store_n(&pp_workers[pp_my_worker].memory, (uint64_t) zend_memory_usage(0), __ATOMIC_RELAXED);
+	}
 	if (f->eslot == PP_NO_SLOT) {
 		return;
 	}
 	pp_slot *s = &pp_slots[f->eslot];
 	pp_slot *d = acc(s);
 	uint64_t ns = end - f->ep_ns;
+	if (UNEXPECTED(pp_runs)) {
+		uint64_t ms = unix_ms();
+		if (EXPECTED(!pp_cfg.flush_ns)) {
+			__atomic_store_n(&s->last_end_ms, ms, __ATOMIC_RELAXED);
+		} else {
+			d->last_end_ms = ms; /* stored at the flush, like the last duration */
+		}
+	}
 
 	ACC(d, calls[status], 1);
 	ACC(d, timed, 1);
@@ -1032,6 +1120,10 @@ int pp_thread_alloc(void)
 	PPG(cap) = pp_cfg.max_stack;
 	PPG(depth) = 0;
 	PPG(rng) = (2463534242u ^ (uint32_t) (uintptr_t) PPG(frames)) | 1;
+	if (pp_hdr && pp_runs) {
+		PPG(owner) = __atomic_add_fetch(&pp_hdr->owner_seq, 1, __ATOMIC_RELAXED);
+		PPG(nrunning) = 0;
+	}
 	if (pp_cfg.flush_ns && pp_hdr) {
 		/* untouched pages of calloc'd memory cost no RSS: only slots this
 		 * thread counts in are ever written */

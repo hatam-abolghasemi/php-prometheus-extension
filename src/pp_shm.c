@@ -32,6 +32,9 @@ static int32_t     noted_pid;
 pp_header *pp_hdr;
 pp_slot   *pp_slots;
 pp_open   *pp_opens;
+pp_running *pp_runs;
+pp_worker  *pp_workers;
+int32_t     pp_my_worker = -1;
 size_t     pp_shm_size;
 
 uint64_t pp_fnv1a(const char *s, size_t len)
@@ -55,7 +58,11 @@ int pp_shm_create(void)
 	size_t head = round_up(sizeof(pp_header), 4096);
 	size_t body = head + (size_t) nslots * sizeof(pp_slot);
 	uint32_t nopen = pp_cfg.connections && pp_cfg.connection_lifetime ? PP_MAX_OPEN : 0;
-	size_t size = round_up(body + (size_t) nopen * sizeof(pp_open), 4096);
+	/* the optional tables, each only when its collector is on */
+	uint32_t nrun = pp_cfg.entry_liveness ? PP_MAX_RUNNING : 0;
+	size_t run_at = round_up(body + (size_t) nopen * sizeof(pp_open), 64);
+	size_t work_at = round_up(run_at + (size_t) nrun * sizeof(pp_running), 64);
+	size_t size = round_up(work_at + (pp_cfg.worker_lifecycle ? PP_MAX_PIDS * sizeof(pp_worker) : 0), 4096);
 
 	void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	if (p == MAP_FAILED) {
@@ -65,6 +72,11 @@ int pp_shm_create(void)
 	pp_hdr = p;
 	pp_slots = (pp_slot *) ((char *) p + head);
 	pp_opens = nopen ? (pp_open *) ((char *) p + body) : NULL;
+	pp_runs = nrun ? (pp_running *) ((char *) p + run_at) : NULL;
+	pp_workers = pp_cfg.worker_lifecycle ? (pp_worker *) ((char *) p + work_at) : NULL;
+	pp_hdr->max_running = nrun;
+	pp_hdr->running_offset = (uint32_t) run_at;
+	pp_hdr->workers_offset = pp_workers ? (uint32_t) work_at : 0;
 	pp_shm_size = size;
 	pp_hdr->max_open = nopen;
 	pp_hdr->open_offset = (uint32_t) body;
@@ -95,7 +107,10 @@ int pp_shm_create(void)
 		| (pp_cfg.entry_connections ? PP_F_EP_CONN : 0)
 		| (pp_cfg.entry_exceptions ? PP_F_EP_EXC : 0)
 		| (pp_cfg.function_metrics ? PP_F_FN : 0)
-		| (pp_cfg.caller_cats ? PP_F_CALLER : 0);
+		| (pp_cfg.caller_cats ? PP_F_CALLER : 0)
+		| (pp_cfg.run_metrics ? PP_F_RUN : 0)
+		| (nrun ? PP_F_LIVE : 0)
+		| (pp_workers ? PP_F_LIFE : 0);
 	pp_hdr->fn_series = pp_cfg.function_metrics ? pp_cfg.function_series : 0;
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
@@ -319,6 +334,7 @@ void pp_shm_register_pid(void)
 		for (uint32_t i = 0; i < PP_MAX_PIDS; i++) {
 			int32_t cur = __atomic_load_n(&pp_hdr->pids[i], __ATOMIC_RELAXED);
 			if (cur == pid) {
+				pp_my_worker = (int32_t) i;
 				return;
 			}
 		}
@@ -327,8 +343,18 @@ void pp_shm_register_pid(void)
 			bool free_slot = cur == 0 || (pass == 1 && kill(cur, 0) == -1 && errno == ESRCH);
 			if (free_slot && __atomic_compare_exchange_n(&pp_hdr->pids[i], &cur, pid, false,
 					__ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+				if (pp_workers) { /* a new process: its own age, units and memory */
+					struct timespec ts;
+					clock_gettime(CLOCK_REALTIME, &ts);
+					__atomic_store_n(&pp_workers[i].units, 0, __ATOMIC_RELAXED);
+					__atomic_store_n(&pp_workers[i].memory, 0, __ATOMIC_RELAXED);
+					__atomic_store_n(&pp_workers[i].started_ms,
+						(uint64_t) ts.tv_sec * 1000u + (uint64_t) ts.tv_nsec / 1000000u, __ATOMIC_RELEASE);
+				}
+				pp_my_worker = (int32_t) i;
 				return;
 			}
 		}
 	}
+	pp_my_worker = -1; /* the table is full: this process has no worker entry */
 }

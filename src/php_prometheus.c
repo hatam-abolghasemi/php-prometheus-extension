@@ -21,8 +21,10 @@
 #include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
+#include "SAPI.h"
 #include "ext/standard/info.h"
 #include "php_ini.h"
 
@@ -30,6 +32,14 @@ ZEND_DECLARE_MODULE_GLOBALS(php_prometheus)
 
 pp_config pp_cfg;
 static bool started;
+static pid_t main_pid; /* the process that started PHP: the only one that lingers */
+
+static uint64_t now_unix_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return (uint64_t) ts.tv_sec * 1000u + (uint64_t) ts.tv_nsec / 1000000u;
+}
 
 #define DEFAULT_LISTEN  "0.0.0.0:9970"
 #define DEFAULT_BUCKETS "0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1"
@@ -66,6 +76,10 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.function_metrics", "0",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.function_series", "10",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.caller_categories", "",            PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.run_metrics",     "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.linger",          "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.entrypoint_liveness", "0",         PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.worker_lifecycle", "0",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.last_duration",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "300",         PHP_INI_SYSTEM, NULL)
@@ -129,6 +143,10 @@ static const struct { const char *name; const char *v[PP_NTYPES]; } type_default
 	{"php_prometheus.function_metrics", {NULL, "top", "1",  "1"}},
 	{"php_prometheus.caller_categories", {NULL, "db,cache,http", "db,cache,http", "db,cache,http"}},
 	{"php_prometheus.entrypoint_exceptions", {NULL, "1", "1", "1"}},
+	{"php_prometheus.entrypoint_liveness", {NULL, NULL, "1", NULL}},
+	{"php_prometheus.worker_lifecycle", {NULL, "1",  "1",   NULL}},
+	{"php_prometheus.run_metrics",      {NULL, NULL, NULL,  "1"}},
+	{"php_prometheus.linger",           {NULL, NULL, NULL,  "45"}},
 	{"php_prometheus.flush_interval",   {NULL, NULL, NULL,  "0"}},
 	{"php_prometheus.gauge_expiry",     {NULL, NULL, NULL,  "0"}},
 	{"php_prometheus.slot_idle_expiry", {NULL, NULL, NULL,  "0"}},
@@ -593,10 +611,19 @@ static void parse_config(void)
 	pp_entry_config(ini("php_prometheus.entrypoint_callers"), ini("php_prometheus.entrypoint_passthrough"),
 		ini("php_prometheus.entrypoints"), ini("php_prometheus.entrypoint_label_categories"));
 	pp_cat_list(ini("php_prometheus.caller_categories"), "php_prometheus.caller_categories", &pp_cfg.caller_cats);
+	/* the run and the linger belong to one-shot CLI processes; elsewhere they do nothing */
+	pp_cfg.is_cli = !strcmp(sapi_module.name, "cli");
+	pp_cfg.run_metrics = ini_bool("php_prometheus.run_metrics", false) && pp_cfg.is_cli;
+	pp_cfg.linger_s = ini_uint("php_prometheus.linger", 0, 3600, 0);
+	if (!pp_cfg.is_cli) {
+		pp_cfg.linger_s = 0;
+	}
+	pp_cfg.worker_lifecycle = ini_bool("php_prometheus.worker_lifecycle", false);
 	pp_cfg.entry_histogram = ini_bool("php_prometheus.entrypoint_histogram", false);
 	pp_cfg.entry_errors = ini_bool("php_prometheus.entrypoint_errors", true) && pp_cfg.entrypoints;
 	pp_cfg.entry_exceptions = ini_bool("php_prometheus.entrypoint_exceptions", false) && pp_cfg.entrypoints;
 	pp_cfg.entry_cpu = ini_bool("php_prometheus.entrypoint_cpu", true);
+	pp_cfg.entry_liveness = ini_bool("php_prometheus.entrypoint_liveness", false) && pp_cfg.entrypoints;
 	pp_cfg.max_entrypoints = pp_cfg.entrypoints
 		? ini_uint("php_prometheus.max_entrypoints", 16, 4096, 256) : 0; /* no region when off */
 	pp_cfg.connections = ini_bool("php_prometheus.connections", true);
@@ -638,6 +665,8 @@ static void build_startup_line(void)
 	static const char *modes[] = {"leaf", "self", "inclusive"};
 	char mf[12], ms[12], fi[12], ge[12], se[12], fm[20];
 	snprintf(fm, sizeof(fm), "top (%u)", pp_cfg.function_series);
+	char lg[12];
+	snprintf(lg, sizeof(lg), "%u", pp_cfg.linger_s);
 	snprintf(mf, sizeof(mf), "%u", pp_cfg.max_functions);
 	snprintf(ms, sizeof(ms), "%u", pp_cfg.max_stack);
 	snprintf(fi, sizeof(fi), "%u", (unsigned) (pp_cfg.flush_ns / 1000000u));
@@ -647,7 +676,7 @@ static void build_startup_line(void)
 		"php_prometheus " PHP_PROMETHEUS_VERSION ": PHP %s, type=%s, function_hook=%s (%s), listen=%s%s, "
 		"functions=%s%s, function_metrics=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s, "
 		"flush_interval=%s%s, gauge_expiry=%s%s, slot_idle_expiry=%s%s, "
-		"entrypoint_callers=\"%s\"%s, entrypoints=\"%s\"%s, caller_categories=\"%s\"%s\n",
+		"entrypoint_callers=\"%s\"%s, entrypoints=\"%s\"%s, caller_categories=\"%s\"%s, linger=%s%s\n",
 		pp_cfg.php_version, *pp_cfg.type ? pp_cfg.type : "none",
 		pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer", hook_reason,
 		ini("php_prometheus.listen"), dflt("php_prometheus.listen", DEFAULT_LISTEN),
@@ -665,7 +694,8 @@ static void build_startup_line(void)
 		pp_cfg.entry_named.n ? ini("php_prometheus.entrypoints") : "",
 		dflt("php_prometheus.entrypoints", ""),
 		pp_cfg.caller_cats ? ini("php_prometheus.caller_categories") : "",
-		dflt("php_prometheus.caller_categories", ""));
+		dflt("php_prometheus.caller_categories", ""),
+		lg, dflt("php_prometheus.linger", "0"));
 }
 
 static PHP_GINIT_FUNCTION(php_prometheus)
@@ -705,6 +735,7 @@ static PHP_MINIT_FUNCTION(php_prometheus)
 	/* the pid table lists processes that run code (registered at their first
 	 * call, see pp_fork_flag), not the process that only started up */
 	started = true;
+	main_pid = getpid();
 	return SUCCESS;
 }
 
@@ -712,6 +743,14 @@ static PHP_MSHUTDOWN_FUNCTION(php_prometheus)
 {
 	(void) type;
 	if (started) {
+		/* linger: keep the listener up after a CLI run until it has been
+		 * scraped; the run's counts were flushed at request end. A forked
+		 * child (pcntl) shutting down never lingers. */
+		if (pp_cfg.linger_s && pp_cfg.listen && getpid() == main_pid) {
+			struct timespec left = {(time_t) pp_cfg.linger_s, 0};
+			while (nanosleep(&left, &left) == -1 && errno == EINTR) {
+			}
+		}
 		pp_hooks_unregister();
 		pp_runtime_unregister();
 		pp_listener_stop();
@@ -741,6 +780,17 @@ static PHP_RINIT_FUNCTION(php_prometheus)
 	PPG(bailing) = false;
 	PPG(cdepth) = 0;
 	PPG(quiet) = false;
+	if (pp_cfg.run_metrics && __atomic_load_n(&pp_hdr->run_state, __ATOMIC_ACQUIRE) == 0) {
+		uint32_t zero = 0; /* the first request of the group is the run */
+		if (__atomic_compare_exchange_n(&pp_hdr->run_state, &zero, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+			pp_hdr->run_pid = (int32_t) getpid();
+			pp_hdr->run_start_ms = now_unix_ms();
+		}
+	}
+	if (pp_workers) {
+		/* per request: php-fpm pools may set their own (php_admin_value) */
+		pp_hdr->memory_limit = PG(memory_limit) > 0 ? (uint64_t) PG(memory_limit) : 0;
+	}
 	return SUCCESS;
 }
 
@@ -750,6 +800,14 @@ static PHP_RSHUTDOWN_FUNCTION(php_prometheus)
 	(void) module_number;
 	if (started) {
 		pp_flush(); /* every SAPI ends its requests here */
+		pp_running_forget();
+		/* the run ends here: shutdown functions have run, so exit_status is final */
+		if (pp_cfg.run_metrics && pp_hdr->run_pid == (int32_t) getpid()
+				&& __atomic_load_n(&pp_hdr->run_state, __ATOMIC_ACQUIRE) == 1) {
+			pp_hdr->run_end_ms = now_unix_ms();
+			pp_hdr->run_exit = (int32_t) EG(exit_status);
+			__atomic_store_n(&pp_hdr->run_state, 2, __ATOMIC_RELEASE);
+		}
 	}
 	/* safety net: frames left open by a bailout (8.1 internal calls) or by an
 	 * abandoned coroutine are dropped here */

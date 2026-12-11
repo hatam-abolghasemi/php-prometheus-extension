@@ -26,13 +26,14 @@
 #define PP_MAX_PIDS      1024
 #define PP_MAX_OPEN      4096  /* connection_lifetime: open connections tracked per process group */
 #define PP_LOCAL_OPEN    256   /* ... and per thread */
+#define PP_MAX_RUNNING   1024  /* entrypoint_liveness: entrypoint calls in progress per process group */
 #define PP_MAX_GLOBS     64
 #define PP_GLOB_LEN      128
 #define PP_MAX_RULES     160
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   7
+#define PP_SHM_VERSION   8
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_SOCKET, PP_CT_SWOOLE,
@@ -100,7 +101,8 @@ typedef struct {
 	uint64_t timed;             /* calls whose duration was measured */
 	uint64_t cpu_calls;         /* calls whose CPU time was read (cpu_min_duration) */
 	uint64_t inner_calls;       /* entrypoints: observed calls made during them, nested ones included */
-	uint64_t reserved_v2[3];
+	uint64_t last_end_ms;       /* entrypoint_liveness: unix ms of the last call's end (a gauge) */
+	uint64_t reserved_v2[2];
 
 	uint64_t hash;
 	uint32_t state;
@@ -133,6 +135,17 @@ typedef struct {
 	uint32_t max_open;       /* connection_lifetime: entries of the open table, 0 when off */
 	uint32_t open_offset;    /* its byte offset from the header */
 	uint32_t fn_series;      /* function_metrics = top: N (function_series); 0: every function slot is written */
+	uint32_t max_running;    /* entrypoint_liveness: entries of the in-progress table, 0 when off */
+	uint32_t running_offset; /* its byte offset from the header */
+	uint32_t workers_offset; /* worker_lifecycle: byte offset of pp_worker[PP_MAX_PIDS], 0 when off */
+	uint32_t owner_seq;      /* hands out a token per thread (in-progress entries) */
+	/* run_metrics: the CLI run of this process group, written by its process */
+	uint64_t run_start_ms;
+	uint64_t run_end_ms;
+	int32_t  run_pid;
+	int32_t  run_exit;
+	uint32_t run_state;      /* 0 none, 1 running, 2 ended (released after the fields) */
+	uint64_t memory_limit;   /* worker_lifecycle: memory_limit in bytes, 0 when unlimited */
 	uint64_t total_bytes;
 	uint64_t bounds_ns[PP_MAX_BOUNDS];
 	char     cat_names[PP_MAX_CATS][PP_CAT_LEN + 1];
@@ -147,6 +160,7 @@ typedef struct {
 	uint64_t recycled_slots; /* written by the listener only */
 	uint64_t targets_overflow; /* connects and transfers counted under target="other": over max_targets */
 	uint64_t conns_untracked; /* connection_lifetime: open connections the full table could not hold */
+	uint64_t running_untracked; /* entrypoint_liveness: calls the full in-progress table could not hold */
 
 	int32_t  pids[PP_MAX_PIDS] __attribute__((aligned(64)));
 } pp_header;
@@ -169,6 +183,9 @@ typedef struct {
 #define PP_F_FN        32768u /* function_metrics: php_function_* beyond the entrypoint-labelled ones */
 #define PP_F_EP_EXC    65536u /* php_entrypoint_exceptions_total */
 #define PP_F_CALLER    131072u /* php_caller_* (caller_categories) */
+#define PP_F_RUN       262144u /* php_run_* (run_metrics, CLI) */
+#define PP_F_LIVE      524288u /* php_entrypoint*_in_progress*, php_entrypoint_last_end_time_seconds */
+#define PP_F_LIFE      1048576u /* php_worker_*, php_memory_limit_bytes */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -179,6 +196,29 @@ typedef struct {
 } pp_open;
 
 extern pp_open *pp_opens;
+
+/* One entrypoint call in progress (entrypoint_liveness): taken with a CAS on
+ * pid at the call's begin, freed at its end, by its thread at request end, or
+ * by the listener once its process is gone. */
+typedef struct {
+	int32_t  pid;        /* 0: free; -1: being filled in */
+	uint32_t owner;      /* the thread's token (PPG(owner)) */
+	uint32_t slot;       /* the entrypoint's slot */
+	uint32_t pad;
+	uint64_t started_ns; /* CLOCK_MONOTONIC */
+} pp_running;
+
+/* One process of the group (worker_lifecycle), at the index of its pid in
+ * pp_hdr->pids. */
+typedef struct {
+	uint64_t started_ms; /* unix ms of its first call */
+	uint64_t units;      /* outermost entrypoint calls it ended */
+	uint64_t memory;     /* zend_memory_usage at the last one's end */
+} pp_worker;
+
+extern pp_running *pp_runs;
+extern pp_worker  *pp_workers;
+extern int32_t     pp_my_worker; /* this process's index in pids[], or -1 */
 
 extern pp_header *pp_hdr;
 extern pp_slot   *pp_slots;
@@ -237,6 +277,11 @@ typedef struct {
 	bool     function_metrics; /* a slot per function; off: categories, and entrypoint-labelled functions only */
 	uint32_t function_series; /* function_metrics = top: series for the N slowest and N most retaining; 0: all */
 	uint32_t caller_cats;    /* caller_categories: bit per category whose calls are counted by caller */
+	bool     is_cli;         /* the CLI SAPI: the only one with a run and a linger */
+	bool     run_metrics;    /* php_run_*: the start, end and exit code of the CLI run */
+	uint32_t linger_s;       /* CLI: seconds to keep the listener up after the run */
+	bool     entry_liveness; /* entrypoint calls in progress and the last one's end */
+	bool     worker_lifecycle; /* each process's age, units of work and memory */
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
 	uint32_t slot_idle_expiry_s;
@@ -297,6 +342,7 @@ typedef struct {
 	uint32_t eslot;            /* that entrypoint's slot, or PP_NO_SLOT */
 	uint64_t ep_calls;         /* PP_FR_ENTRY: observed calls made during it so far */
 	int32_t  up;               /* PP_FR_ENTRY: the entrypoint frame it runs in, or -1 */
+	uint32_t run_idx;          /* PP_FR_ENTRY with entrypoint_liveness: its in-progress entry, or PP_NO_SLOT */
 } pp_frame;
 
 #define PP_FR_TIMED       1u
@@ -350,6 +396,9 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	struct pp_lconn *lconns;
 	uint32_t   nlconns;
 	uint64_t   sweep_at;    /* monotonic ns of the next liveness check on the hot path */
+	/* entrypoint_liveness */
+	uint32_t   owner;       /* this thread's token in the in-progress table */
+	uint32_t   nrunning;    /* entries it holds */
 ZEND_END_MODULE_GLOBALS(php_prometheus)
 
 ZEND_EXTERN_MODULE_GLOBALS(php_prometheus)
@@ -408,6 +457,7 @@ void pp_flush(void);       /* add this thread's held counts to the shared slots 
 void pp_flush_forget(void); /* drop them: a fork's child holds its parent's */  /* end every open call as abort: before a fatal error or exit() unwinds (7.4) */
 int  pp_thread_alloc(void);
 void pp_thread_free(void);
+void pp_running_forget(void); /* request end: free the in-progress entries this thread still holds */
 
 /* ---- runtime hooks (pp_runtime.c) ---- */
 

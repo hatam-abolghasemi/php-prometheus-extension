@@ -194,7 +194,7 @@ enum { C_FREE, C_READ, C_WRITE };
 enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
 	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_RETAINED, F_EP_CPU, F_EP_FN_CALLS, F_EP_ERR, F_EP_EXC,
-	F_CALLER_CALLS, F_CALLER_TIME,
+	F_CALLER_CALLS, F_CALLER_TIME, F_EP_RUNNING, F_EP_OLDEST, F_EP_LAST_END, F_RUN, F_WORKER,
 	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_CN_OPEN, F_CN_AGE, F_HTTP_REQ, F_HTTP_PHASE,
 	F_EPCN_OPENED, F_EPCN_TIME, F_EPHTTP_REQ,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
@@ -294,6 +294,7 @@ static void fold(uint32_t i)
 	pp_add(&r->in_bytes, take(&s->in_bytes));
 	pp_add(&r->out_bytes, take(&s->out_bytes));
 	pp_add(&r->inner_calls, take(&s->inner_calls));
+	__atomic_store_n(&s->last_end_ms, 0, __ATOMIC_RELAXED);
 	for (int b = 0; b < PP_MAX_BUCKETS; b++) {
 		pp_add(&r->buckets[b], take(&s->buckets[b]));
 	}
@@ -644,6 +645,22 @@ static void scrape_prepare(conn_t *c)
 			dup = __atomic_load_n(&pp_hdr->pids[j], __ATOMIC_RELAXED) == pid;
 		}
 		c->workers += !dup;
+	}
+	/* in-progress entrypoint calls of processes that are gone: free them */
+	int32_t rlast = 0;
+	bool rlast_alive = false;
+	for (uint32_t i = 0; i < pp_hdr->max_running; i++) {
+		int32_t pid = __atomic_load_n(&pp_runs[i].pid, __ATOMIC_ACQUIRE);
+		if (pid <= 0) {
+			continue;
+		}
+		if (pid != rlast) {
+			rlast = pid;
+			rlast_alive = kill(pid, 0) == 0 || errno == EPERM;
+		}
+		if (!rlast_alive) {
+			__atomic_compare_exchange_n(&pp_runs[i].pid, &pid, 0, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+		}
 	}
 	/* open connections of processes that are gone: free them */
 	int32_t last = 0;
@@ -1092,6 +1109,190 @@ static void o_cat_line(out_t *o, const char *metric, const char *cat, uint64_t v
 	o_str(o, "\n");
 }
 
+/* entrypoint calls in progress for one entrypoint slot: how many, and since when the oldest */
+static void running_of(uint32_t slot, uint64_t *n, uint64_t *oldest)
+{
+	for (uint32_t i = 0; i < pp_hdr->max_running; i++) {
+		if (__atomic_load_n(&pp_runs[i].pid, __ATOMIC_ACQUIRE) > 0 && pp_runs[i].slot == slot) {
+			uint64_t t = pp_runs[i].started_ns;
+			if (!*n || t < *oldest) {
+				*oldest = t;
+			}
+			(*n)++;
+		}
+	}
+}
+
+static uint64_t unix_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return (uint64_t) ts.tv_sec * 1000u + (uint64_t) ts.tv_nsec / 1000000u;
+}
+
+static void o_gauge_line(out_t *o, const char *metric, const char *lname, const char *lval, size_t llen,
+	uint64_t v, bool secs)
+{
+	o_str(o, metric);
+	if (lname) {
+		o_str(o, "{");
+		o_str(o, lname);
+		o_str(o, "=\"");
+		o_label(o, lval, llen);
+		o_str(o, "\"}");
+	}
+	o_str(o, " ");
+	if (secs) {
+		o_secs(o, v);
+	} else {
+		o_u64(o, v);
+	}
+	o_str(o, "\n");
+}
+
+/*
+ * One step of the liveness families: php_entrypoints_in_progress,
+ * php_entrypoint_oldest_in_progress_seconds (every entrypoint slot, then
+ * entrypoint="other") and php_entrypoint_last_end_time_seconds (named slots).
+ * False once the family is out.
+ */
+static bool scrape_live(conn_t *c, out_t *o)
+{
+	static const struct { const char *name, *help; } fams[3] = {
+		{"php_entrypoints_in_progress",
+		 "Entrypoint calls running now, in any worker. php_prometheus.entrypoint_liveness."},
+		{"php_entrypoint_oldest_in_progress_seconds",
+		 "How long the oldest entrypoint call still running has run: a stuck handler shows here before it "
+		 "ends. php_prometheus.entrypoint_liveness."},
+		{"php_entrypoint_last_end_time_seconds",
+		 "Unix time when the last call of each entrypoint ended, in any worker; time() minus it is how long "
+		 "a worker has done nothing. php_prometheus.entrypoint_liveness."},
+	};
+	const int k = c->fam - F_EP_RUNNING;
+	uint32_t lo = PP_FIRST_NAMED + pp_hdr->max_functions, hi = lo + pp_hdr->max_entrypoints;
+	bool z = zeros();
+
+	if (c->idx == 0) {
+		o_family(o, fams[k].name, "gauge", fams[k].help);
+		c->idx = lo;
+	}
+	while (c->idx <= hi) {
+		uint32_t i = c->idx++;
+		bool other = i == hi;
+		uint32_t slot = other ? PP_EP_OTHER : i;
+		const pp_slot *s = &pp_slots[slot];
+		if (!other && (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || !(s->kind & PP_KIND_ENTRY)
+				|| is_alias(c, i))) {
+			continue;
+		}
+		const char *name = other ? "other" : s->name;
+		size_t len = other ? 5 : s->name_len;
+		if (c->fam == F_EP_LAST_END) {
+			uint64_t ms = other ? 0 : __atomic_load_n(&s->last_end_ms, __ATOMIC_RELAXED);
+			for (uint32_t a = 0; !other && a < c->naliases; a++) {
+				if (c->alias_to[a] == i) {
+					uint64_t m = __atomic_load_n(&pp_slots[c->alias_from[a]].last_end_ms, __ATOMIC_RELAXED);
+					ms = m > ms ? m : ms;
+				}
+			}
+			if (!ms) {
+				continue;
+			}
+			o_gauge_line(o, fams[k].name, "entrypoint", name, len, ms * 1000000u, true);
+			return true;
+		}
+		uint64_t n = 0, oldest = 0;
+		running_of(slot, &n, &oldest);
+		for (uint32_t a = 0; !other && a < c->naliases; a++) {
+			if (c->alias_to[a] == i) {
+				running_of(c->alias_from[a], &n, &oldest);
+			}
+		}
+		if (!n && !(z && c->fam == F_EP_RUNNING && !other)) {
+			continue;
+		}
+		if (c->fam == F_EP_RUNNING) {
+			o_gauge_line(o, fams[k].name, "entrypoint", name, len, n, false);
+		} else {
+			uint64_t now = mono_ns();
+			o_gauge_line(o, fams[k].name, "entrypoint", name, len, now > oldest ? now - oldest : 0, true);
+		}
+		return true;
+	}
+	return false;
+}
+
+/* php_run_*: the CLI run of this process group, once it started */
+static void o_run(out_t *o)
+{
+	uint32_t st = __atomic_load_n(&pp_hdr->run_state, __ATOMIC_ACQUIRE);
+	if (!st) {
+		return;
+	}
+	o_family(o, "php_run_start_time_seconds", "gauge",
+		"Unix time the CLI run (the process group's script) started. php_prometheus.run_metrics.");
+	o_gauge_line(o, "php_run_start_time_seconds", NULL, NULL, 0, pp_hdr->run_start_ms * 1000000u, true);
+	if (st != 2) {
+		return; /* still running: no end, duration or exit code yet */
+	}
+	uint64_t end = pp_hdr->run_end_ms, start = pp_hdr->run_start_ms;
+	o_family(o, "php_run_end_time_seconds", "gauge",
+		"Unix time the CLI run ended: after its shutdown functions, before the linger.");
+	o_gauge_line(o, "php_run_end_time_seconds", NULL, NULL, 0, end * 1000000u, true);
+	o_family(o, "php_run_duration_seconds", "gauge", "How long the CLI run took: end minus start.");
+	o_gauge_line(o, "php_run_duration_seconds", NULL, NULL, 0, (end > start ? end - start : 0) * 1000000u, true);
+	o_family(o, "php_run_exit_code", "gauge",
+		"The CLI run's exit status: 0 succeeded; exit(n) gives n, an uncaught exception or a fatal error 255.");
+	o_str(o, "php_run_exit_code ");
+	if (pp_hdr->run_exit < 0) {
+		o_str(o, "-");
+		o_u64(o, (uint64_t) -(int64_t) pp_hdr->run_exit);
+	} else {
+		o_u64(o, (uint64_t) pp_hdr->run_exit);
+	}
+	o_str(o, "\n");
+}
+
+/* php_worker_*: over the group's live processes */
+static void o_workers(out_t *o)
+{
+	uint64_t oldest = 0, units = 0, mem = 0;
+	bool any = false;
+	for (uint32_t i = 0; i < PP_MAX_PIDS; i++) {
+		int32_t pid = __atomic_load_n(&pp_hdr->pids[i], __ATOMIC_RELAXED);
+		if (pid <= 0 || !(kill(pid, 0) == 0 || errno == EPERM)) {
+			continue;
+		}
+		uint64_t st = __atomic_load_n(&pp_workers[i].started_ms, __ATOMIC_ACQUIRE);
+		uint64_t m = __atomic_load_n(&pp_workers[i].memory, __ATOMIC_RELAXED);
+		if (!st) {
+			continue;
+		}
+		if (!any || st < oldest) {
+			oldest = st;
+			units = __atomic_load_n(&pp_workers[i].units, __ATOMIC_RELAXED);
+		}
+		mem = m > mem ? m : mem;
+		any = true;
+	}
+	if (any) {
+		uint64_t now = unix_ms();
+		o_simple(o, "php_worker_age_seconds_max", "gauge",
+			"Age of the oldest PHP process of this group that is still alive: drops when it is recycled. "
+			"php_prometheus.worker_lifecycle.", (now > oldest ? now - oldest : 0) * 1000000u, true);
+		o_simple(o, "php_worker_units_handled_max", "gauge",
+			"Entrypoint calls (outermost) the oldest live process has handled. php_prometheus.worker_lifecycle.",
+			units, false);
+		o_simple(o, "php_worker_memory_bytes_max", "gauge",
+			"The highest PHP heap usage among live processes, read at the end of each one's last entrypoint call: "
+			"compare with php_memory_limit_bytes. php_prometheus.worker_lifecycle.", mem, false);
+	}
+	if (pp_hdr->memory_limit) {
+		o_simple(o, "php_memory_limit_bytes", "gauge", "PHP's memory_limit, as the last request saw it.",
+			pp_hdr->memory_limit, false);
+	}
+}
+
 /* name="...",category="...",caller="..." of a caller pair; the caller closes the brace */
 static void o_caller_line(out_t *o, bool calls, const char *name, size_t nlen, uint8_t cat,
 	const char *caller, size_t clen)
@@ -1390,6 +1591,29 @@ static bool scrape_step(conn_t *c, out_t *o)
 			c->idx = 0;
 			continue;
 		}
+		if (c->fam >= F_EP_RUNNING && c->fam <= F_EP_LAST_END) {
+			if (!(pp_hdr->flags & PP_F_LIVE)) {
+				c->fam++;
+				c->idx = 0;
+				continue;
+			}
+			if (scrape_live(c, o)) {
+				return true;
+			}
+			c->fam++;
+			c->idx = 0;
+			continue;
+		}
+		if (c->fam == F_RUN || c->fam == F_WORKER) {
+			if (c->fam == F_RUN && (pp_hdr->flags & PP_F_RUN)) {
+				o_run(o);
+			} else if (c->fam == F_WORKER && (pp_hdr->flags & PP_F_LIFE)) {
+				o_workers(o);
+			}
+			c->fam++;
+			c->idx = 0;
+			return true;
+		}
 		if (c->fam <= F_HTTP_PHASE) {
 			uint32_t need = cn_fams[c->fam - F_CN_OPENED].need;
 			if (!(pp_hdr->flags & PP_F_CONN) || (need && !(pp_hdr->flags & need))) {
@@ -1632,6 +1856,11 @@ static bool scrape_step(conn_t *c, out_t *o)
 						"group, 256 per thread) was full.",
 						__atomic_load_n(&pp_hdr->conns_untracked, __ATOMIC_RELAXED), false);
 				}
+			}
+			if (pp_hdr->flags & PP_F_LIVE) {
+				o_simple(o, "php_prometheus_entrypoints_untracked_total", "counter",
+					"Entrypoint calls left out of php_entrypoints_in_progress: the in-progress table (1024 per "
+					"process group) was full.", __atomic_load_n(&pp_hdr->running_untracked, __ATOMIC_RELAXED), false);
 			}
 			if (pp_hdr->flags & PP_F_FN) {
 				o_simple(o, "php_prometheus_overflow_calls_total", "counter",
