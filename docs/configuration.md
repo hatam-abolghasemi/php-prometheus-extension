@@ -34,7 +34,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 1.6.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
+php_prometheus 1.7.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -45,7 +45,6 @@ empty there is no listener and no line.
 |---|---|---|
 | `php_prometheus.enable` | `0` | `1`: the extension is on. `0`: off, no hook is registered at all, zero cost |
 | `php_prometheus.type` | empty | `api`, `worker` or `cron`: [defaults for that kind of process](#types); empty: the built-in defaults |
-| `php_prometheus.function_hook` | `auto` | how calls are seen: `observer` (the Observer API, PHP 8), `execute` (wrapping `zend_execute_ex`, as on PHP 7); `auto`: `observer`, except `execute` on PHP 7 and on [8.1.0 to 8.1.2](runtimes.md#php-810-to-812) |
 | `php_prometheus.listen` | `0.0.0.0:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |
 | `php_prometheus.function_metrics` | `0` (`top` with `type = api`, `1` with `worker` and `cron`) | `1`: a series per function (`php_function_*`); `top`: series for the [top functions](#top-functions) only, the rest in their category's `name="other"`; `0`: calls are still observed and counted in their category (`php_category_*`), and only functions of `entrypoint_label_categories` keep series, labelled by entrypoint ([workloads](workloads.md)) |
@@ -53,50 +52,38 @@ empty there is no listener and no line.
 | `php_prometheus.caller_categories` | empty (`db,cache,http` with any type) | categories whose calls are also counted [by the function that made them](#callers), `php_caller_*` |
 | `php_prometheus.functions` | `app` | `app`: your own functions and the built-ins of `app_categories`; `all`: every function ([below](#what-is-tracked)) |
 | `php_prometheus.exclude_paths` | `*/vendor/*,*/var/cache/*` | comma-separated globs on the file a function is defined in; with `functions = app`, functions from matching files are not observed |
-| `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | with `functions = app`, the categories whose built-ins are observed: where code waits, not where it computes |
-| `php_prometheus.app_constructors` | `0` | with `functions = app`, `1` also observes constructors defined in your code |
 | `php_prometheus.include` | empty | comma-separated globs; only matching functions get their own series, the rest go to `name="other"`; a match is observed even outside the app's code |
 | `php_prometheus.exclude` | `strlen,count,sizeof,is_*,...` | comma-separated globs; matching functions are not observed at all |
-| `php_prometheus.sample_rate` | `1` | time 1 call in N; every call is still counted |
 | `php_prometheus.max_functions` | `4096` | functions with their own slot (64 to 16384); entrypoint-labelled functions, caller pairs and errors per entrypoint share the table |
-| `php_prometheus.max_stack` | `512` | open calls tracked per thread (64 to 8192) |
-| `php_prometheus.buckets` | `0.00005,...,1` | 1 to 15 increasing histogram bounds, in seconds |
 | `php_prometheus.auth_token_file` | empty | file holding a bearer token required on `/metrics` |
-| `php_prometheus.user` | `nobody` | user the listener switches to when PHP starts as root |
 | `php_prometheus.collect_cpu` | `1` | thread CPU time per call (two syscalls per measured call), for functions averaging `cpu_min_duration` |
-| `php_prometheus.cpu_min_duration` | `0.001` | with `collect_cpu`, the CPU clock is read only for functions whose average timed duration is at least this many seconds; `0`: every timed call |
-| `php_prometheus.flush_interval` | `1000` | milliseconds (10 to 60000), or `0`: each worker adds up its counts privately and adds them to the shared counters at each request end and at most this long apart, instead of an atomic add per counter per call; `0`: an atomic add per call, every count visible at once ([below](#many-workers-flush_interval)) |
 | `php_prometheus.collect_memory` | `1` | memory peak and retained per call |
 | `php_prometheus.collect_sizes` | `1` | argument and return value sizes per call |
 | `php_prometheus.categories` | empty | extra categories: `queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\*`; a match is observed even outside the app's code |
-| `php_prometheus.last_duration` | `1` | the last-value gauge `php_function_duration_seconds` |
 | `php_prometheus.gauge_expiry` | `15` | seconds without a call after which a function's gauge is left out of scrapes; set it to your scrape interval; `0`: never |
-| `php_prometheus.slot_idle_expiry` | `300` | seconds without a call after which a function's slot is recycled, while over 90% of `max_functions` are taken; its counts stay in the category totals; `0`: never |
 | `php_prometheus.duration_histogram` | `0` | `php_function_duration_seconds_histogram`, for percentiles: 17 series per function |
 | `php_prometheus.category_histogram` | `0` | `php_category_duration_seconds_histogram` |
-| `php_prometheus.zero_series` | `0` | `1`: also write series whose value is 0 (every status, category and error level) |
 | `php_prometheus.entrypoint_callers` | `Symfony\\Component\\HttpKernel\\HttpKernel::handleRaw` (Symfony) | comma-separated globs on display names: the [dispatchers](entrypoints.md#entrypoints) whose callables are entrypoints |
 | `php_prometheus.entrypoint_passthrough` | empty | comma-separated globs: frames skipped between a dispatcher and its entrypoint (Laravel's `callAction`) |
 | `php_prometheus.entrypoints` | empty | comma-separated globs on display names: [functions that are entrypoints](entrypoints.md#named-entrypoints) whoever calls them, like `App\Command\*::execute` |
-| `php_prometheus.entrypoint_cpu` | `1` | thread CPU time per entrypoint call (two syscalls per request); only with entrypoints on (`entrypoint_callers` or `entrypoints` set) |
 | `php_prometheus.entrypoint_histogram` | `0` | `php_entrypoint_duration_seconds_histogram` |
 | `php_prometheus.entrypoint_label_categories` | `db,cache,http` | categories whose functions get an `entrypoint` label, e.g. `db,cache,http`: which endpoint calls the database |
 | `php_prometheus.entrypoint_connections` | `1` | [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with entrypoints on and `connections` on |
 | `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with entrypoints on |
 | `php_prometheus.entrypoint_exceptions` | `0` (`1` with any type) | [exceptions by class](entrypoints.md#exceptions-per-entrypoint) that escaped an entrypoint, `php_entrypoint_exceptions_total`; only with entrypoints on |
 | `php_prometheus.queries` | `0` (`1` with any type) | [database queries and Redis commands](#queries) by operation, table, target and caller, `php_db_*` |
-| `php_prometheus.max_queries` | `512` | query shapes with their own series (16 to 4096), in a region of their own; beyond it, every label `other`; also how many statements `query_fingerprint` stores |
 | `php_prometheus.query_fingerprint` | `0` | with `queries`: a [`query_id`](#query-fingerprint) label per normalized statement, and its text in `php_db_query_info`; puts the schema on `/metrics` |
 | `php_prometheus.entrypoint_liveness` | `0` (`1` with `type = worker`) | [entrypoint calls in progress](entrypoints.md#liveness), how long the oldest has run, and when the last one ended; only with entrypoints on |
 | `php_prometheus.worker_lifecycle` | `0` (`1` with `api` and `worker`) | [each process's age, units of work and memory](#worker-lifecycle), `php_worker_*` and `php_memory_limit_bytes` |
 | `php_prometheus.run_metrics` | `0` (`1` with `type = cron`) | CLI only: the [run's](workloads.md#cron-stay-up-to-be-scraped) start, end, duration and exit code, `php_run_*` |
 | `php_prometheus.linger` | `0` (`45` with `type = cron`) | CLI only: seconds to keep the listener up after the run ends, so Prometheus scrapes it (0 to 3600); never in php-fpm or other servers |
-| `php_prometheus.max_entrypoints` | `256` | entrypoints with their own series (16 to 4096), apart from `max_functions` |
 | `php_prometheus.connections` | `1` | [connect calls and curl transfers](connections.md#connections), by target |
 | `php_prometheus.connection_targets` | empty (all) | comma-separated globs on `target`; other targets count as `target="other"` |
-| `php_prometheus.max_targets` | `256` | target slots (16 to 4096), apart from `max_functions`; beyond it, `target="other"` |
 | `php_prometheus.connection_lifetime` | `1` | [open connections](connections.md#open-connections) and the oldest one's age, `php_connections_open` and `php_connection_age_seconds_max`, curl's included ([curl](connections.md#curl)) |
 | `php_prometheus.connection_histogram` | `0` | `php_connection_connect_seconds_histogram` |
+
+The [advanced settings](#advanced-settings) are internal limits and knobs:
+they stay settable, but most applications never write them.
 
 Globs use `*` and `?`, case-insensitive. `include`, `exclude` and
 `categories` match the metric's `name`: `json_decode`, `App\Repo::find`,
@@ -287,7 +274,7 @@ compute (`regex`, `json`, `serialize`, `crypto`, `compress`: `preg_match` is
 called thousands of times per request for about a microsecond each). No
 handler runs for them, they get no series, and their time counts in the time
 of your function that called them. Add a category to `app_categories` to see
-its built-ins again; `functions = all` observes every function, as 0.0.4 did.
+its built-ins again; `functions = all` observes every function.
 
 Frameworks keep generated code outside `vendor/`. The default covers
 Symfony's (`var/cache/`, the compiled container and proxies); for others, set
@@ -320,8 +307,8 @@ call: on a 2-CPU VM, two workers calling one small function paid about 400 ns
 per call instead of 130, and a php-fpm request making 5,000 such calls took
 4 times as long ([bench](../bench/README.md#contention-between-workers)).
 
-So by default (`flush_interval = 1000`, since 1.0.0) each worker (each thread under ZTS) adds to a private copy with plain
-adds and adds that to the shared counters at each request end, and at most
+So by default (`flush_interval = 1000`) each worker (each thread under ZTS)
+adds to a private copy of the counters it touched with plain adds, and adds that to the shared counters at each request end, and at most
 `flush_interval` ms apart in workers whose requests never end (Swoole,
 RoadRunner, FrankenPHP's worker mode, a long CLI script). The cost:
 
@@ -347,3 +334,27 @@ php_prometheus.flush_interval = 0
 
 Connects and curl transfers are counted directly either way: one each per
 connect is not where contention comes from.
+
+## Advanced settings
+
+Internal limits and knobs. Each keeps its default when not set, like every
+other setting.
+
+| Setting | Default | |
+|---|---|---|
+| `php_prometheus.function_hook` | `auto` | how calls are seen: `observer` (the Observer API, PHP 8), `execute` (wrapping `zend_execute_ex`, as on PHP 7); `auto`: `observer`, except `execute` on PHP 7 and on [8.1.0 to 8.1.2](runtimes.md#php-810-to-812) |
+| `php_prometheus.max_stack` | `512` | open calls tracked per thread (64 to 8192) |
+| `php_prometheus.max_entrypoints` | `256` | entrypoints with their own series (16 to 4096), apart from `max_functions` |
+| `php_prometheus.max_targets` | `256` | target slots (16 to 4096), apart from `max_functions`; beyond it, `target="other"` |
+| `php_prometheus.max_queries` | `512` | query shapes with their own series (16 to 4096), in a region of their own; beyond it, every label `other`; also how many statements `query_fingerprint` stores |
+| `php_prometheus.sample_rate` | `1` | time 1 call in N; every call is still counted |
+| `php_prometheus.buckets` | `0.00005,...,1` | 1 to 15 increasing histogram bounds, in seconds |
+| `php_prometheus.user` | `nobody` | user the listener switches to when PHP starts as root |
+| `php_prometheus.cpu_min_duration` | `0.001` | with `collect_cpu`, the CPU clock is read only for functions whose average timed duration is at least this many seconds; `0`: every timed call |
+| `php_prometheus.flush_interval` | `1000` | milliseconds (10 to 60000), or `0`: each worker adds up its counts privately and adds them to the shared counters at each request end and at most this long apart, instead of an atomic add per counter per call; `0`: an atomic add per call, every count visible at once ([below](#many-workers-flush_interval)) |
+| `php_prometheus.last_duration` | `1` | the last-value gauge `php_function_duration_seconds` |
+| `php_prometheus.slot_idle_expiry` | `300` | seconds without a call after which a function's slot is recycled, while over 90% of `max_functions` are taken; its counts stay in the category totals; `0`: never |
+| `php_prometheus.zero_series` | `0` | `1`: also write series whose value is 0 (every status, category and error level) |
+| `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | with `functions = app`, the categories whose built-ins are observed: where code waits, not where it computes |
+| `php_prometheus.app_constructors` | `0` | with `functions = app`, `1` also observes constructors defined in your code |
+| `php_prometheus.entrypoint_cpu` | `1` | thread CPU time per entrypoint call (two syscalls per request); only with entrypoints on (`entrypoint_callers` or `entrypoints` set) |

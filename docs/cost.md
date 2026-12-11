@@ -6,8 +6,8 @@ change it.
 
 Two kinds of numbers are used, and each is marked:
 
-- **measured**: from `bench/` (0.0.5, PHP 8.3.6 NTS without opcache, a slow,
-  noisy 2-CPU x86_64 VM; one process). See [bench/README.md](../bench/README.md).
+- **measured**: from `bench/` (PHP 8.3.6 NTS without opcache, a slow, noisy
+  2-CPU x86_64 VM; one process unless a row says otherwise). See [bench/README.md](../bench/README.md).
   A faster machine is cheaper.
 - **estimate**: worked out from what the code does, not measured yet. Treat
   these as an order of magnitude.
@@ -75,11 +75,29 @@ plus a few ns for each call that isn't observed.
 | a curl transfer (`connections`, on) | three `curl_getinfo()`/`curl_errno()` calls | not measured; next to network time |
 
 Against a request of 50 to 200 ms, the defaults are noise. What makes the
-extension expensive is a hot loop over a small function of your own; since
-0.4.0, `collect_cpu` no longer multiplies it.
+extension expensive is a hot loop over a small function of your own;
+`collect_cpu` doesn't multiply it, because of `cpu_min_duration`.
 
-Memory: about 300 KiB of RSS per process, plus the 692 KiB shared block,
-shared by every worker (measured).
+## Memory
+
+Measured with `bench/memory.sh`: php-fpm, 4 static workers, each worker's
+`Private_Dirty` from `/proc/<pid>/smaps_rollup` with the extension on, minus
+the same with `enable = 0`.
+
+| App | Settings | Per worker | Shared block (once per group) |
+|---|---|---:|---:|
+| 10 functions, 50 requests | defaults | ~110 KiB | 2.4 MiB |
+| 10 functions, 50 requests | `type = api` | ~110 KiB | 2.7 MiB |
+| 2,000 functions, 400 requests | defaults | ~250 KiB | 2.4 MiB |
+| 2,000 functions, 400 requests | `type = api` or `worker` | ~500 KiB | 2.7 MiB |
+| 2,000 functions, 400 requests | `type = worker`, `duration_histogram = 1` | ~750 KiB | 2.7 MiB |
+
+Per worker, the memory follows use: the name cache starts small and grows
+with the functions seen; the counts held between flushes (`flush_interval`)
+take only the counters, and the histogram buckets only when a histogram is
+on; the connection, statement and fingerprint tables are made at their first
+use. The shared block's size is `php_prometheus_shm_bytes`; its pages take
+memory only once a slot in them is used.
 
 ## PHP 7 and PHP 8
 
@@ -116,7 +134,7 @@ In order of effect:
    `last_duration`.
 5. **`enable = 0`** where you don't want it (one-shot CLI commands): zero
    cost.
-6. **Keep `flush_interval` on** (1000, the default since 1.0.0): counts are
+6. **Keep `flush_interval` on** (1000, the default): counts are
    added privately and flushed at request end, so workers on several cores
    don't fight over the same counters (two workers on one function: 140 ns
    per call instead of 402).

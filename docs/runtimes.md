@@ -78,7 +78,7 @@ Every PHP process group starts its own listener, which lives as long as the
 group. That's what you want for long-running CLI workers (queue consumers,
 Swoole servers). A one-shot command usually ends before Prometheus scrapes it;
 for a cron you want metrics from, keep the process up after the work and count
-each run from 0 in the queries ([workloads](workloads.md#cron-functions-on-and-stay-up-to-be-scraped)):
+each run from 0 in the queries ([workloads](workloads.md#cron-stay-up-to-be-scraped)):
 no Pushgateway needed.
 
 For commands you don't want metrics from, like `composer` or `cache:clear`, it

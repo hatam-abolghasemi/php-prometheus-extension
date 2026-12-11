@@ -141,7 +141,7 @@ php_entrypoint_last_end_time_seconds{entrypoint="App\\MessageHandler\\SendMail::
 - `last_end_time_seconds`: when the last call ended. `time() -` it is how
   long nothing of that kind has finished: a consumer that stopped consuming.
 - Aggregated per process group, no `pid` label. Each entrypoint call in
-  progress takes an entry in a shared table of 1024 per group (16 KiB, made
+  progress takes an entry in a shared table of 1024 per group (24 KiB, made
   only when the setting is on), with one atomic compare-and-swap at its
   start and one at its end; per function call it costs nothing. Calls beyond
   1024 at once are counted in `php_prometheus_entrypoints_untracked_total`.

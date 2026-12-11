@@ -88,8 +88,9 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   every function by its bucket count (17 series where a gauge is one). The
   last-value gauge is left out of a scrape once its function has had no call
   for `gauge_expiry` seconds. Counters stay, since a counter that comes and
-  goes loses increments in `rate()`, but a counter series is written only once
-  it is above 0.
+  goes loses increments in `rate()`. A function's counters appear at its first
+  measured call, zeros included; a status, category or error level that has
+  not happened yet is not written (`zero_series` writes it).
 - Per-function labels are the function's name and its category (`other`:
   your own code and anything uncategorized); a function has one category, so
   the category adds no series. `name="other"` is one series per category.
@@ -113,13 +114,13 @@ Each metric's `# HELP` line says exactly what it counts. In short:
 
 ## Cardinality
 
-At default settings an active function has about 7 series: its `ok` calls,
-its total time, its gauge (gone once it is idle), and memory peak, retained
-memory, input and output sizes. Each outcome that happened adds one. Since
+At default settings an active function has 9 series: its `ok` calls, its
+total time, its gauge (gone once it is idle), CPU time and CPU calls, and
+memory peak, retained memory, input and output sizes. Each outcome that happened adds one. Since
 only your functions and categorized built-ins are observed, there are far
 fewer functions than with `functions = all`, where most of a framework
 application's functions are the framework's and PHP's own. With `zero_series`,
-both histograms and every collector on it is 27 per function. Start with the
+both histograms and every collector on it is 28 per function. Start with the
 defaults, watch `php_prometheus_functions_tracked` and
 `php_prometheus_overflow_calls_total`, then set `include` to the namespaces you
 own if `other` grows.

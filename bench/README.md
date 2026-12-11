@@ -104,6 +104,32 @@ uses `strncmp` and `strpos`, which cost the same.
 | default: self, functions=app, memory + sizes | 686 | +130 |
 | functions=all, leaf, no collectors (0.0.4 default) | 1,505 | +949 |
 
+## Memory per worker
+
+`memory.sh` starts php-fpm with 4 static workers twice, with the extension on
+and with `enable = 0`, on an app calling a given number of functions inside
+one entrypoint, and prints the difference in each worker's `Private_Dirty`
+and `Rss` (`/proc/<pid>/smaps_rollup`), and the shared block's size.
+
+```bash
+bench/memory.sh /usr/sbin/php-fpm8.3 modules/php_prometheus.so 2000 400
+PP_INI="-d php_prometheus.type=api" bench/memory.sh /usr/sbin/php-fpm8.3 modules/php_prometheus.so
+```
+
+1.7.0 against 1.6.0, same VM, PHP 8.3.6, `Private_Dirty` per worker:
+
+| App | Settings | 1.6.0 | 1.7.0 |
+|---|---|---:|---:|
+| 10 functions, 50 requests | defaults | 2,888 KiB | 109 KiB |
+| 10 functions, 50 requests | `type = api` | 3,139 KiB | 112 KiB |
+| 2,000 functions, 400 requests | defaults | 2,941 KiB | 253 KiB |
+| 2,000 functions, 400 requests | `type = api` | 3,195 KiB | 492 KiB |
+| 2,000 functions, 400 requests | `type = worker` | 3,196 KiB | 490 KiB |
+
+In 1.6.0 most of it was the counts held between flushes: a full slot copy
+for every slot, allocated at startup. Per-call time was unchanged (within
+the VM's noise).
+
 ## Contention between workers
 
 `contention.sh` forks N processes that share the extension's block, as php-fpm

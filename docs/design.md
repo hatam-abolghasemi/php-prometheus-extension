@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 1.2.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 1.7.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -24,8 +24,8 @@ special cases. Where a runtime behaves differently (for example, a worker that
 never ends its "request"), the design is chosen so the metric stays true
 anyway, or the metric is left out.
 
-One exception, about choosing a hook and never about what is measured: since
-1.1.0 `function_hook = auto` picks `execute` when the `swoole` extension is
+One exception, about choosing a hook and never about what is measured:
+`function_hook = auto` picks `execute` when the `swoole` extension is
 loaded without `swoole.enable_fiber_mock`, because the Observer API then
 loses calls and can crash (3.2). It sits next to the PHP 8.1.0 to 8.1.2 check
 (3.7), which names an engine bug the same way.
@@ -38,12 +38,12 @@ would lie there. Request handling time is still visible generically: the
 framework's handler is a function (for example `HttpKernel::handle`) and shows
 up like any other function in `inclusive` mode with `functions = all`.
 
-**What is observed by default: the application's own code.** Up to 0.0.4
-every function was observed. In a framework application that is mostly the
-framework and small built-ins (`str_starts_with`, `dirname`,
+**What is observed by default: the application's own code.** Observing every
+function means, in a framework application, mostly the framework and small
+built-ins (`str_starts_with`, `dirname`,
 `Composer\Autoload\ClassLoader::findFile`), called tens of thousands of times
 for a few hundred nanoseconds each: most of the series and most of the
-overhead, for numbers nobody reads. Since 0.0.5, `functions = app` observes
+overhead, for numbers nobody reads. So `functions = app` observes
 functions defined outside `exclude_paths` (default `*/vendor/*,*/var/cache/*`) and built-ins
 with a category; see 3.3. This keeps the rule: the default path pattern is
 Composer's, not a framework's, and categories match PHP extension APIs only.
@@ -122,8 +122,7 @@ constants are registered before any extension's MINIT.
 
 8.0 is not supported: the extension has never been built or tested against
 its Observer API, and 8.0 is out of support. PHP 7 is supported through a
-separate backend chosen at compile time (7.4 since 0.1.0, 7.0 to 7.3 since
-0.2.0); see 3.6.
+separate backend chosen at compile time; see 3.6.
 
 Verified in php-src: in 8.1 the observer asserts `function->type !=
 ZEND_INTERNAL_FUNCTION` and never installs on internal functions; from 8.2 the
@@ -287,9 +286,8 @@ per process lifetime.
 
 ### 3.4 Outcome: ok, exception, abort
 
-The spec asked for `status=ok|exception`. That cannot be true for `exit()`,
-fatal errors and timeouts, so this design adds a third, bounded value, which
-is a change from the spec:
+`ok` and `exception` alone cannot be true for `exit()`, fatal errors and
+timeouts, so there is a third, bounded value:
 
 | Case | How it is detected (verified) | status |
 |---|---|---|
@@ -319,9 +317,8 @@ takes one of the 15 `E_*` names in lowercase (`warning`, `deprecated`,
 
 ### 3.6 PHP 7
 
-PHP 7 has no Observer API. Since 0.1.0 (7.4) and 0.2.0 (7.0 to 7.3) the
-extension supports it through a second backend, the `execute` backend. Since
-0.2.4, 8.x builds contain it too, for 8.1.0 to 8.1.2 (3.7) and for anyone who
+PHP 7 has no Observer API. The extension supports it through a second
+backend, the `execute` backend. 8.x builds contain it too, for 8.1.0 to 8.1.2 (3.7) and for anyone who
 sets `function_hook = execute`. On 8.x it differs in three places: `exit()`
 is an exception there and unwinds through the wrappers, so no `ZEND_EXIT`
 handler; the error callback is the 8.x `zend_error_cb` signature, wrapped only
@@ -337,9 +334,9 @@ replaced.
   freed when the call returns, so the shadow stack keeps the function from
   begin, and the return value pointer is read before the call: the caller's
   slot, NULL when the result is unused. A generator's frame holds the
-  Generator object in that field, not a zval, so a resume never reads it
-  (before 0.2.4 it did, and the value's type came from the object's handle
-  number: a crash once enough Generators were alive).
+  Generator object in that field, not a zval, so a resume never reads it:
+  the value's type would come from the object's handle number, a crash once
+  enough Generators are alive.
 - **Generators**: from 7.1 the generator function's own call only creates
   the Generator; its frame has no `ZEND_CALL_GENERATOR` flag and is not
   observed. 7.0 creates it without entering the function. Each resume is
@@ -412,8 +409,7 @@ function's name-cache entry (3.3), computed with its name, so the walk costs
 one cache lookup per frame. The called function must not be a passthrough or
 a generator itself.
 
-**Through a callable.** The draft rule, "called by a dispatcher", is not
-enough: Symfony's `HttpKernel::handleRaw` also calls `filterResponse()`,
+**Through a callable.** "Called by a dispatcher" is not enough: Symfony's `HttpKernel::handleRaw` also calls `filterResponse()`,
 constructs `ControllerEvent` and friends, and calls the event dispatcher, and
 with only that rule each of them was an entrypoint (seen on a Symfony 6.4
 application). What sets the controller apart is the call site: the dispatcher
@@ -447,11 +443,10 @@ entrypoint it runs in (inherited from the nearest open frame of any kind), for
 labels and for the entrypoint's memory peak.
 
 **Storage.** An entrypoint has its own slot, `kind = ENTRY`, apart from the
-same function's slot, so inclusive and self time never share a counter. The
-draft put these slots in the `max_functions` table; in a debug-mode Symfony
-application with `functions = all` the table was full before the first
-controller ran, and every entrypoint became `other`. Entrypoints therefore
-have their own region, `max_entrypoints` (default 256) slots after the
+same function's slot, so inclusive and self time never share a counter. In
+the `max_functions` table, a debug-mode Symfony application with
+`functions = all` would fill it before the first controller ran, and every
+entrypoint would be `other`. Entrypoints therefore have their own region, `max_entrypoints` (default 256) slots after the
 function slots, with their own hidden `other` and retired slots and their own
 recycling (4.3, per region). With `entrypoint_label_categories`, a function of
 those categories is counted in a `kind = LABELED` slot per (function,
@@ -461,34 +456,34 @@ as functions do. Their name-cache key mixes the function's key with the
 entrypoint's name hash, so a recycled entrypoint slot never maps a pair to
 another entrypoint.
 
-**Errors per entrypoint** (`entrypoint_errors`, 1.1.0). The error callback
+**Errors per entrypoint** (`entrypoint_errors`). The error callback
 (3.5) finds the innermost open frame and its entrypoint slot, and adds 1 to a
 slot named `level\x1fentrypoint` (kind `EP_ERR`) in the function region,
 claimed like any slot: one probe of the shared table per error, never on the
 call path. These slots are not functions: no category totals, never
 recycled (folding them would add errors to a category's calls).
 
-**Named entrypoints** (`entrypoints`, 1.3.0). A function whose display name
+**Named entrypoints** (`entrypoints`). A function whose display name
 matches gets `PP_CE_NAMED` in the name cache, computed with its name like
 `DISPATCHER` and `PASSTHROUGH`. `entry_call()` checks it first and answers
 yes without walking up to the caller, so named entrypoints cost nothing per
 call beyond the flag already loaded.
 
-**Exceptions per entrypoint** (`entrypoint_exceptions`, 1.3.0). When an
+**Exceptions per entrypoint** (`entrypoint_exceptions`). When an
 entrypoint ends with `status="exception"`, `record_entry()` adds 1 to an
 `EP_ERR` slot named `\x1eClass\x1fentrypoint`: the class of `EG(exception)`,
 which `outcome()` has just read. The `\x1e` prefix tells them apart from error
 levels, so they need no slot kind of their own and are bounded, never
 recycled, like errors.
 
-**Function calls per request** (1.4.0). Each frame already knows the open
+**Function calls per request**. Each frame already knows the open
 entrypoint frame it runs in. `pp_begin` adds 1 to that frame's `ep_calls`, a
 field of the thread's own shadow stack, so no shared line is touched per
 call; `record_entry()` adds the total to the entrypoint slot's
 `inner_calls`. A nested entrypoint counts as one call of the outer one, and
 its own total is added to the outer one's at its end, as its time is.
 
-**Retained memory** (1.3.0). `record_entry()` reads the heap size once more at
+**Retained memory**. `record_entry()` reads the heap size once more at
 the end, as function ends do, and adds usage minus the start when it grew.
 
 **Cost** (`bench/`, PHP 8.3, 2 CPUs): with `entrypoint_callers` set, about
@@ -556,7 +551,7 @@ phase.
 against 12 µs for a local TCP connect; nothing on any other call.
 
 
-**Open connections** (`connection_lifetime`, 1.1.0). A successful connect
+**Open connections** (`connection_lifetime`). A successful connect
 takes an entry of a shared table (`PP_MAX_OPEN` = 4096 entries of 16 bytes:
 pid, target slot, opened at) with a CAS on its pid, and the thread remembers
 the object or resource that holds the connection (up to 256). Closing is not
@@ -575,7 +570,7 @@ freed with a CAS from the taker's pid, so a late free never clears an entry
 another process took since.
 
 
-**curl's connections** (1.2.0). libcurl keeps connections in the handle's
+**curl's connections**. libcurl keeps connections in the handle's
 cache and reports no close, so for `type="http"` an entry means "a connection
 this handle can still reuse". The holder is the easy handle (`curl_exec`) or
 the multi handle (`curl_multi_info_read`'s first argument); its liveness is
@@ -587,7 +582,7 @@ per holder and target, libcurl's default cache) and a reuse refreshes them.
 An easy handle runs one transfer at a time, so a new connect to a target it
 already used means its cached ones were dead: they are dropped.
 
-**Connections per entrypoint** (`entrypoint_connections`, 1.2.0). At a
+**Connections per entrypoint** (`entrypoint_connections`). At a
 connect's end, and a transfer's, a second slot named `<target slot
 name>\x1f<entrypoint>` (kind `EPPAIR`) is added to, in the target region so
 pairs never crowd out functions; when the region is full only the target's
@@ -596,7 +591,7 @@ errors find it (`pp_entry_label`). Connects only: nothing on ordinary calls.
 
 ### 3.10 Top functions and callers
 
-**Top N series** (`function_metrics = top`, 1.4.0). Every observed function
+**Top N series** (`function_metrics = top`). Every observed function
 still gets its slot, so the hot path is that of `function_metrics = 1`. The
 listener chooses what to write: at each scrape it fills two sets, the
 `function_series` plain function slots with the most `sum_ns` and those with
@@ -608,7 +603,7 @@ added into its category's `name="other"` at scrape time, so category totals
 and sums over `name` stay exact. Each process group ranks its own slots;
 pods may show different sets.
 
-**Callers** (`caller_categories`, 1.4.0). The caller of a call is
+**Callers** (`caller_categories`). The caller of a call is
 `f->parent`, the nearest observed non-transparent frame that `find_parent()`
 found at begin: with `functions = app`, the app's own function, since vendor
 frames are not observed. At the end of a call of those categories,
@@ -623,12 +618,35 @@ of adding them to the retired slot. With `top`, the listener ranks pairs by
 indexes, no allocation) and written as one `caller="other"` series per
 function.
 
-`kind` is 16 bits wide since 1.4.0: `CALLER` took the last bit of the old
-byte, and the next collectors need their own.
+### 3.11 Runs, liveness and lifecycle
+
+**Run and linger** (`run_metrics`, `linger`, CLI only). The first
+request of the group (CAS on `run_state`) records the start; its RSHUTDOWN,
+after the shutdown functions, records the end and `EG(exit_status)`, then
+publishes `run_state = 2`. MSHUTDOWN of the process that started PHP sleeps
+`linger` seconds before closing its end of the listener's pipe: the counts
+were flushed at RSHUTDOWN, so the listener serves final values while it
+waits. Other SAPIs never linger: a php-fpm master's shutdown and reloads go
+through MSHUTDOWN.
+
+**Liveness** (`entrypoint_liveness`). A table of 1024 entries
+(`pid`, thread token, entrypoint slot, start), made only when the setting is
+on, mapped after the open-connections table. An entrypoint call takes a
+free entry with a CAS on `pid` at its begin, starting at a place of its own
+per thread, and frees it at its end. A thread that still holds entries at
+request end (an abandoned coroutine) frees them by its token; the listener
+frees those of dead processes, as for open connections. The last end time is
+a gauge in the entrypoint's slot, held in the flush deltas like the last
+duration.
+
+**Lifecycle** (`worker_lifecycle`). `pp_worker[1024]`, parallel to
+`pids[]`, made only when the setting is on. A process's entry is reset when
+it registers (its first call); each outermost entrypoint end adds one unit
+and stores the heap usage. The listener reads the live ones.
 
 ### 3.12 Queries
 
-**Queries** (`queries`, 1.6.0). The functions that run SQL are marked once
+**Queries** (`queries`). The functions that run SQL are marked once
 per function in the name cache, in the entry's spare byte (`query`), as
 connects are (`conn`). At the end of such a call, `pp_query_end()` finds the
 query's shape: a direct query's SQL is scanned (`sql_shape`: comments,
@@ -643,7 +661,7 @@ They are not more calls: no category totals, and `fold()` drops them. With
 `top`, a fourth ranked set (`TOP_QUERY`); the rest are grouped by all but
 the caller, the same sort as caller pairs.
 
-**Fingerprint** (`query_fingerprint`, 1.6.0). `normalize()` rewrites the
+**Fingerprint** (`query_fingerprint`). `normalize()` rewrites the
 statement into a per-thread buffer (16 KiB, made at the first query):
 literals, numbers and placeholders as `?`, `(?, ?)` collapsed to `(?)` and
 `(?), (?)` to `(?)` as each `)` is written, comments and extra spaces
@@ -655,52 +673,28 @@ thread maps each SQL string to its id through a direct-mapped table keyed by
 the string's own hash (`zend_string_hash_val`), cached in the string by
 PHP: a string run again is never normalized again.
 
-### 3.11 Runs, liveness and lifecycle
-
-**Run and linger** (`run_metrics`, `linger`, 1.5.0, CLI only). The first
-request of the group (CAS on `run_state`) records the start; its RSHUTDOWN,
-after the shutdown functions, records the end and `EG(exit_status)`, then
-publishes `run_state = 2`. MSHUTDOWN of the process that started PHP sleeps
-`linger` seconds before closing its end of the listener's pipe: the counts
-were flushed at RSHUTDOWN, so the listener serves final values while it
-waits. Other SAPIs never linger: a php-fpm master's shutdown and reloads go
-through MSHUTDOWN.
-
-**Liveness** (`entrypoint_liveness`, 1.5.0). A table of 1024 entries
-(`pid`, thread token, entrypoint slot, start), made only when the setting is
-on, mapped after the open-connections table. An entrypoint call takes a
-free entry with a CAS on `pid` at its begin, starting at a place of its own
-per thread, and frees it at its end. A thread that still holds entries at
-request end (an abandoned coroutine) frees them by its token; the listener
-frees those of dead processes, as for open connections. The last end time is
-a gauge in the entrypoint's slot, held in the flush deltas like the last
-duration.
-
-**Lifecycle** (`worker_lifecycle`, 1.5.0). `pp_worker[1024]`, parallel to
-`pids[]`, made only when the setting is on. A process's entry is reset when
-it registers (its first call); each outermost entrypoint end adds one unit
-and stores the heap usage. The listener reads the live ones.
-
 ## 4. Shared memory layout
 
-One `MAP_SHARED|MAP_ANONYMOUS` mapping created at MINIT. Sizes at default
-settings (`max_functions = 1024`):
+One `MAP_SHARED|MAP_ANONYMOUS` mapping created at MINIT, sized from the
+settings. Its pages cost memory only once written: a slot nobody claimed, or a
+table whose collector never ran, maps memory but uses none. Sizes at the
+default settings:
 
 | Region | Contents | Size |
 |---|---|---|
-| header | magic, layout version, slot size, max_functions, bucket bounds (ns), mode, collectors, category names, runtime counters (errors, gc, autoload, untimed calls, recycled slots), 1024 pid entries | 8 KiB |
-| hidden "other" slots | one per category (32): calls of functions without their own series | 16 KiB |
-| hidden "retired" slots | one per category (32): what recycled slots had counted (4.3) | 16 KiB |
-| hidden entrypoint slots | `entrypoint="other"`, and what recycled entrypoint slots had counted (3.8) | 1 KiB |
-| hidden caller slots | `name="other",caller="other"` per category: caller pairs over `max_functions` (3.10) | 16 KiB |
-| hidden target slots | `target="other"` per connection type and persistence, and for HTTP requests (3.9) | 9.5 KiB |
-| named slots | `max_functions` × 512 B | 512 KiB |
-| entrypoint slots | `max_entrypoints` × 512 B, only with `entrypoint_callers` set (3.8) | 128 KiB when on |
-| target slots | `max_targets` × 512 B, with `connections` on (the default) (3.9) | 128 KiB |
-| open connections | 4096 × 16 B, only with `connection_lifetime` (3.9) | 64 KiB when on |
-| **total** | | **692 KiB** (708,608 bytes, measured; 552 KiB in 0.3.0) |
+| header | magic, layout version, slot size, region sizes, bucket bounds (ns), mode, collectors, category names, runtime counters (errors, gc, autoload, untimed calls, recycled slots), 1024 pid entries | 8 KiB |
+| hidden slots | 118: per category `name="other"`, "retired" (4.3) and `name="other",caller="other"` (3.10); `entrypoint="other"` and the entrypoints' retired slot (3.8); `target="other"` per connection type and persistence, and for HTTP requests (3.9); the all-"other" query slot (3.12) | 59 KiB |
+| function slots | `max_functions` × 512 B | 2 MiB |
+| entrypoint slots | `max_entrypoints` × 512 B, with `entrypoint_callers` set (the default) | 128 KiB |
+| target slots | `max_targets` × 512 B, with `connections` on (the default) | 128 KiB |
+| query slots | `max_queries` × 512 B, only with `queries` on | 256 KiB when on |
+| open connections | 4096 × 16 B, with `connection_lifetime` on (the default) | 64 KiB |
+| entrypoint calls in progress | 1024 × 24 B, only with `entrypoint_liveness` on (3.11) | 24 KiB when on |
+| worker lifecycle | 1024 × 24 B, only with `worker_lifecycle` on (3.11) | 24 KiB when on |
+| statement texts | `max_queries` × 1 KiB, only with `query_fingerprint` on (3.12) | 512 KiB when on |
+| **total** | | **2,436 KiB** (2,494,464 bytes, measured) |
 
-At `max_functions = 4096` the total is ~2.05 MiB, and at the maximum 16384 it is ~8 MiB.
+`php_prometheus_shm_bytes` reports the size of the running group's block.
 
 **Categories cost nothing on the hot path.** Every slot, named or hidden,
 records its function's category. The listener sums all slots by category at
@@ -717,22 +711,25 @@ slot, so the table holds only the functions that actually report.
 Slot, 512 bytes = 8 cache lines, laid out so one call touches the fewest lines:
 
 ```
-line 0  hot   calls[ok, exception, abort], sum_ns, last_ns, cpu_ns, mem_peak, mem_retained
-line 1-2 hot  buckets[16]  (up to 15 finite bounds + +Inf; written only with a histogram on)
-line 3  opt   input_bytes, output_bytes, timed (calls measured), cpu_calls (CPU measured), inner_calls (entrypoints: calls made during them), v2: inflight, max_ns, self_ns
-line 4  cold  hash, state, name_len, kind (16 bits since 1.4.0), category, gen, claimer_pid, v2: exemplar trace id + value
-line 5-7 cold name[192]
+bytes   0-111  counters  calls[ok, exception, abort], sum_ns, last_ns, cpu_ns, mem_peak,
+                         mem_retained, in_bytes, out_bytes, timed, cpu_calls, inner_calls,
+                         last_end_ms
+bytes 112-239  buckets   [16]: up to 15 finite bounds + +Inf; written only with a histogram on
+bytes 240-267  identity  hash, state, claimer pid, name_len, kind (16 bits), category, gen
+bytes 268-319  spare     keeps the name on its own lines
+bytes 320-511  name      [192]
 ```
 
-The v2 fields are reserved now, so v2 needs no layout change. The header
-carries a layout version anyway; the writers and the listener always come from
-the same `.so`, so they cannot disagree.
+A default call writes the first two lines only. The counters come first and
+the buckets last of them so that a worker's private copy (`pp_counts`, 5) can
+stop before the buckets when no histogram is on. The header carries a layout
+version; the writers and the listener always come from the same `.so`, so
+they cannot disagree.
 
 ### 4.1 Claiming a slot without a lock
 
-The spec asked for a lock on first slot creation. A lock held by a process that
-dies (fpm kills workers) is a problem in shared memory, so this design is
-lock-free instead (a change from the spec):
+A lock held by a process that dies (fpm kills workers) would block everyone
+else in shared memory, so claiming is lock-free:
 
 1. Hash the display name and probe slots linearly from `hash % max_functions`.
 2. `READY` with the same hash and name: use it.
@@ -775,7 +772,7 @@ libraries.
 Without recycling, a slot belongs to its function until the process group
 restarts, and a long-running group (Swoole, RoadRunner, a php-fpm pool that is
 never reloaded) fills the table with functions that ran once, sending new ones
-to `name="other"`. Since 0.0.5 the listener frees slots, at scrape time, when:
+to `name="other"`. So the listener frees slots, at scrape time, when:
 
 - the table is over 90% full (fewer than a tenth of the named slots are free),
   so a table with room keeps every series; and
@@ -825,22 +822,25 @@ end:   clock_gettime -> find entry -> parent.child_ns += d -> cache lookup (slot
 - No heap allocation, no lock, no syscall: `CLOCK_MONOTONIC` is served by the
   vDSO on Linux x86_64 and aarch64.
 - Bucket search: a branch-light scan over at most 15 bounds.
-- Measured (`bench/README.md`, 0.0.5, a slow 2-CPU VM): about 115 ns added
-  per observed call at the defaults, about 105 ns on PHP 7.4, and a few ns for
-  a call that isn't observed. Nearly half of it is the two
-  `clock_gettime(CLOCK_MONOTONIC)` reads (21 ns each through the vDSO on that
-  VM). The design estimate was 60 to 90 ns; a faster machine lands closer to
-  it.
+- Measured ([cost.md](cost.md), `bench/README.md`): about 100 ns added per
+  observed call at the defaults on a slow 2-CPU VM, and a few ns for a call
+  that isn't observed. Nearly half of it is the two
+  `clock_gettime(CLOCK_MONOTONIC)` reads (about 21 ns each through the vDSO
+  on that VM); a faster machine adds less.
 - **Contention, the honest cost:** every worker adds to the same slot of a hot
   function, so its cache line moves between CPU cores. Measured
-  (`bench/contention.sh`, 0.5.0, a 2-CPU VM): one worker 129 ns per call, two
+  (`bench/contention.sh`, a 2-CPU VM): one worker 129 ns per call, two
   workers 402 ns each. The mitigations: default excludes for tiny functions,
   `sample_rate`, `include` lists, and `flush_interval` below.
-- **`flush_interval` (0.5.0, on by default since 1.0.0): per-worker accumulation.** Each thread keeps a
-  private copy of the slot table (`deltas`, calloc'd, so only touched pages
-  cost memory) and a list of the slots it touched. The hot path adds to the
-  copy with plain adds, and holds the last-value gauge there too (a store per
-  call to a shared line moves it as much as an add does). `pp_flush()` adds
+- **`flush_interval` (on by default): per-worker accumulation.** Each thread
+  keeps a private, packed list of the slots it counted since its last flush
+  (`deltas`: a slot index, its gen, and a copy of its counters, 112 bytes, or
+  248 with a histogram on), and an index from slot to list entry (`didx`, 4
+  bytes per slot). The hot path adds to the copy with plain adds, and holds
+  the last-value gauges there too (a store per call to a shared line moves it
+  as much as an add does). Both are mapped, not allocated, so only the pages
+  of slots actually counted are ever written: a worker running 2,000
+  functions writes about 220 KiB of them, not one copy of every slot. `pp_flush()` adds
   each touched slot's counters to the shared one with the same atomics as
   before and stores the gauge, at every request end (RSHUTDOWN, which every
   SAPI has: the one rule holds), at thread end (GSHUTDOWN, ZTS), and on the
@@ -857,6 +857,23 @@ end:   clock_gettime -> find entry -> parent.child_ns += d -> cache lookup (slot
     copy's pid with `getpid()` and drops it on a mismatch (the fallback
     without WIPEONFORK), so no count is added twice.
   - Target slots (connections) stay direct atomics: one write per connect.
+
+**Per-thread memory.** Everything a thread keeps is sized up front and
+allocated at its first request, never per call. The large tables are mapped
+(`pp_lazy_alloc`), so a page costs memory only once written:
+
+| What | Size | Written |
+|---|---|---|
+| shadow stack (3.2) | `max_stack` × 120 B, mapped | as deep as calls go |
+| name cache (3.3) | 1024 × 24 B, doubling at a safe point when half full, up to max(4096, 4 × `max_functions`) entries | every entry |
+| flush deltas and index | slots × 112 B (248 with a histogram) + slots × 4 B, mapped, with `flush_interval` | slots counted between flushes |
+| open connections (3.9) | 256 × 72 B, mapped at the first connect | per open connection |
+| prepared statements and query cache (3.12) | 256 × 128 B and 512 × 16 B, mapped at the first query | per statement, per shape |
+| fingerprint buffer (3.12) | 16 KiB + 4 KiB, at the first query, with `query_fingerprint` | per query |
+
+Measured (`bench/memory.sh`, PHP 8.3 php-fpm, 2,000 functions): 253 KiB of
+private memory per worker at the defaults, about 500 KiB with `type = api`
+or `worker`.
 
 Registering an observer at all switches the VM to its observer-aware handlers,
 which costs a little even for unobserved calls. So `enable=0` means the
@@ -883,7 +900,7 @@ allocates itself.
 
 ## 6. Attribution modes
 
-`php_prometheus.mode` = `self` (default since 0.0.5; was `leaf`) | `leaf` |
+`php_prometheus.mode` = `self` (the default) | `leaf` |
 `inclusive`. One mode at a time, so series never double.
 
 `self` is the default because, with `functions = app`, the observed functions
@@ -1031,15 +1048,15 @@ CLI ini, or `-d php_prometheus.enable=0`, where the CLI is not a long-running wo
 | port taken | listener retries every second, one warning | 7.3 |
 | fpm master runs as root | listener drops to `php_prometheus.user` (default `nobody`) right after fork, and sets `PR_SET_NO_NEW_PRIVS` | a network-facing process never runs as root |
 | metrics endpoint exposed | off until `enable = 1`; binds 0.0.0.0 by default (for scraping in containers); `listen = 127.0.0.1:…` or a token where the host is reachable from outside | 7.5 |
-| token leaks via `phpinfo()` or `ini_get()` | token is read from a file (`auth_token_file`) by the listener, not from an ini value | a change from the spec's `.auth_token`, flagged here |
+| token leaks via `phpinfo()` or `ini_get()` | token is read from a file (`auth_token_file`) by the listener, not from an ini value | an ini value is shown to anyone who can see `phpinfo()` |
 | argument values in labels | never: labels are names (functions, entrypoints, connection targets, query tables and operations). With `query_fingerprint`, statements are normalized before they are stored: literals, numbers and placeholders become `?`, double-quoted text included; they do show the schema, which is why it is off by default | cardinality and privacy |
 | slowloris / huge requests | read timeout, 4 KiB head limit, connection cap | 7.5 |
 | reading arguments for sizes | type and length only, no `__toString`, no object reads | 5 |
 
 ## 9. Cardinality
 
-Since 0.0.2 the defaults follow nginx-prometheus-module: gauges instead of
-histograms, gauges that expire, and no series of zeros.
+The defaults follow nginx-prometheus-module: gauges instead of histograms,
+gauges that expire, and no series for what has not happened.
 
 Per function, at default settings:
 
@@ -1049,10 +1066,13 @@ Per function, at default settings:
 | `php_function_calls_total{status="exception"}`, `{status="abort"}` | 0 each, until the first one happens |
 | `php_function_duration_seconds_total` | 1 |
 | `php_function_duration_seconds` (last value) | 1 while the function had a call within `gauge_expiry`, else 0 |
-| memory peak, memory retained, input, output (on by default since 0.0.5) | up to 4, each once it is above 0 |
-| **default, active function** | **up to 7** (6 when idle) |
-| + cpu | 1 more |
+| CPU time and CPU calls (`collect_cpu`) | 2 |
+| memory peak, memory retained (`collect_memory`), input, output (`collect_sizes`) | 4 |
+| **default, active function** | **9** (8 when idle) |
 | + `duration_histogram` (14 bounds + `+Inf`, `_sum`, `_count`) | 17 more |
+
+A function's counters are written from its first measured call on, zeros
+included.
 
 **Why gauges and expiry:** a histogram multiplies every function by its
 bucket count. The last-value gauge is one series, answers "how long does this
@@ -1065,25 +1085,27 @@ previous scrape's, so the hot path pays nothing for expiry.
 **Why counters don't expire:** a counter that disappears and comes back loses
 increments in `rate()` and `increase()`: a function called once every ten
 minutes would show up for one scrape, and a 5-minute window would hold a
-single sample. So counters stay, but a counter series is written only once its
-value is above 0, which removes the thousands of zero series (unused
-outcomes, empty categories and error levels, an empty `other`) without losing
-anything. `zero_series = 1` brings them back for those who want every label
-value present from the start.
+single sample. So counters stay, and a series starts at 0 once there is
+something it counts: a measured function writes all its counters from its
+first measured call, so `rate()` sees the first increase. A label value that
+has not happened yet (an exception or abort status, an empty category or
+error level, an empty `other`) is not written, which removes thousands of
+series that would only ever say 0. `zero_series = 1` writes them too, for
+those who want every label value present from the start.
 
-Since 0.0.5 a function has up to 7 series by default instead of 3, but with
-`functions = app` far fewer functions get one: in a framework application
-most functions are the framework's and PHP's own.
+With `functions = app`, few functions get series: in a framework
+application most functions are the framework's and PHP's own.
 
 Worst case = series per function × `max_functions`:
 
 | max_functions | default (active) | zero_series, both histograms and every collector on |
 |---|---|---|
-| 1024 | about 7,000 | 27,648 |
-| 4096 (default) | about 28,000 | 110,592 |
+| 1024 | about 9,200 | 28,672 |
+| 4096 (default) | about 37,000 | 114,688 |
 
-Measured (0.0.2): a scrape of 200 active functions wrote 632 series (37 KiB) at the
-defaults, and 4,803 (326 KiB) with zero series and both histograms on.
+Measured (`function_metrics = 1`): a scrape of 200 active functions wrote
+1,871 series (142 KiB, 0.8 ms) at the defaults, and 6,451 (543 KiB, 1.3 ms)
+with zero series and both histograms on.
 
 `php_prometheus_overflow_calls_total` shows when `max_functions` is too small;
 then raise it, add generated code to `exclude_paths`, or narrow `include`.
@@ -1125,7 +1147,7 @@ and `Swoole\Coroutine\PostgreSQL::*` (`db`), `Swoole\Coroutine\Redis::*`
 (`net`). They are extension APIs, and with `functions = app` an uncategorized
 built-in is not observed, so without them a coroutine's waiting would vanish.
 
-Since 0.0.5 a category also decides whether a built-in is observed at all by
+A category also decides whether a built-in is observed at all by
 default (section 3.3): a built-in worth seeing should have one.
 
 `file_get_contents` on a URL counts as `fs`. The extension does not inspect
@@ -1139,205 +1161,67 @@ php_prometheus.categories = "queue:AMQPChannel::*,AMQPQueue::*;db:Doctrine\DBAL\
 ```
 
 User rules are checked before built-in ones; the first match wins. A category
-name is `[a-z0-9_]{1,16}`, and there are at most 32 categories in total (16
-before 0.0.5), 13 of them built in, so users can add 19. Beyond that the setting is rejected with a
+name is `[a-z0-9_]{1,16}`, and there are at most 32 categories in total, 13 of them built in, so users can add 19. Beyond that the setting is rejected with a
 startup warning and only the built-in categories are used. A function a user
 rule matches is observed even when `functions = app` would leave it out.
 
-## 11. Configuration
+## 11. Settings
 
-All settings are `PHP_INI_SYSTEM` (they shape shared memory and the hooks, so
-they cannot change at runtime). An invalid value logs a startup warning naming
-the setting and uses the default.
+Every setting, its default and valid values are in
+[configuration.md](configuration.md). The rules the code keeps:
 
-| Setting | Default | Valid values |
-|---|---|---|
-| `php_prometheus.enable` | `0` | bool; `0` registers no hook at all |
-| `php_prometheus.function_hook` | `auto` | `auto`, `observer` (8.x only), `execute`; see 3.1 and 3.7 |
-| `php_prometheus.listen` | `0.0.0.0:9970` | `host:port`, `host:port-port`; empty disables the listener |
-| `php_prometheus.mode` | `self` | `self`, `leaf`, `inclusive` |
-| `php_prometheus.functions` | `app` | `app`: user functions outside `exclude_paths` and categorized built-ins; `all` |
-| `php_prometheus.exclude_paths` | `*/vendor/*,*/var/cache/*` | comma-separated globs on the defining file's full path |
-| `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | categories whose built-ins `functions = app` observes |
-| `php_prometheus.app_constructors` | `0` | bool: with `functions = app`, observe constructors defined in the app's code |
-| `php_prometheus.include` | empty (all) | comma-separated globs on display names |
-| `php_prometheus.exclude` | `strlen,count,sizeof,is_*,array_key_exists,in_array,defined,constant,get_class,spl_object_id,spl_object_hash,func_get_args,method_exists,property_exists,function_exists` | same |
-| `php_prometheus.sample_rate` | `1` | integer 1 to 1000000; 1 = time every call |
-| `php_prometheus.max_functions` | `4096` | 64 to 16384 |
-| `php_prometheus.function_metrics` | `0` | `0`, `1`, `top` (3.10) |
-| `php_prometheus.function_series` | `10` | 1 to 1000; with `function_metrics = top` (3.10) |
-| `php_prometheus.caller_categories` | empty | categories whose calls are counted by caller (3.10) |
-| `php_prometheus.queries` | `0` | bool (3.12) |
-| `php_prometheus.max_queries` | `512` | 16 to 4096; its own region, only with `queries` on |
-| `php_prometheus.query_fingerprint` | `0` | bool, with `queries` (3.12) |
-| `php_prometheus.run_metrics` | `0` | bool, CLI only (3.11) |
-| `php_prometheus.linger` | `0` | 0 to 3600 seconds, CLI only (3.11) |
-| `php_prometheus.entrypoint_liveness` | `0` | bool, with entrypoints on (3.11) |
-| `php_prometheus.worker_lifecycle` | `0` | bool (3.11) |
-| `php_prometheus.buckets` | `0.00005,0.0001,0.00025,0.0005,0.001,0.0025,0.005,0.01,0.025,0.05,0.1,0.25,0.5,1` | 1 to 15 increasing seconds |
-| `php_prometheus.auth_token_file` | empty (no auth) | path readable at startup |
-| `php_prometheus.user` | `nobody` | user the listener switches to if started as root |
-| `php_prometheus.collect_cpu` | `1` | bool |
-| `php_prometheus.cpu_min_duration` | `0.001` | seconds; with `collect_cpu`, the CPU clock is read only for functions averaging this long (5); `0`: every timed call |
-| `php_prometheus.collect_memory` | `1` | bool |
-| `php_prometheus.collect_sizes` | `1` | bool |
-| `php_prometheus.categories` | empty | see section 10 |
-| `php_prometheus.max_stack` | `512` | 64 to 8192, shadow-stack entries per thread (64 bytes each) |
-| `php_prometheus.last_duration` | `1` | bool: the last-value gauge |
-| `php_prometheus.gauge_expiry` | `15` | 0 to 86400 seconds; 0: gauges never expire |
-| `php_prometheus.slot_idle_expiry` | `300` | 0 to 2592000 seconds; a function's slot is recycled after this long without a call, while the table is over 90% full; 0: never |
-| `php_prometheus.duration_histogram` | `0` | bool |
-| `php_prometheus.category_histogram` | `0` | bool |
-| `php_prometheus.zero_series` | `0` | bool: write series whose value is 0 too |
-| `php_prometheus.entrypoint_callers` | Symfony's `HttpKernel::handleRaw` | comma-separated globs on display names (3.8) |
-| `php_prometheus.entrypoint_passthrough` | empty | same |
-| `php_prometheus.entrypoint_cpu` | `1` | bool; only with `entrypoint_callers` set |
-| `php_prometheus.entrypoint_histogram` | `0` | bool |
-| `php_prometheus.entrypoint_label_categories` | empty | categories whose functions get an `entrypoint` label |
-| `php_prometheus.max_entrypoints` | `256` | 16 to 4096; its own region, only with `entrypoint_callers` set |
-| `php_prometheus.connections` | `1` | bool: connect calls and curl transfers (3.9) |
-| `php_prometheus.connection_targets` | empty (all) | comma-separated globs on `target` |
-| `php_prometheus.max_targets` | `256` | 16 to 4096; its own region, only with `connections` on |
-| `php_prometheus.connection_histogram` | `0` | bool |
-
-Port 9970 is not yet registered on Prometheus's default-port-allocations
-wiki page; registering it is a follow-up after 0.0.1.
+- All settings are `PHP_INI_SYSTEM`: they size shared memory and choose the
+  hooks, so they cannot change at runtime.
+- Every setting is registered with its default, so a setting left out of
+  php.ini is its default, and an invalid value logs one startup warning that
+  names the setting and uses the default. The settings in the Advanced table
+  are internal limits; they stay settable, but nobody needs to write them.
+- `php_prometheus.type` changes the defaults of a few settings, and a setting
+  written in php.ini wins over its type's value (`apply_type()`).
 
 ## 12. Metrics
 
-Function level (labels `name` and, since 0.0.6, `category`: the function's
-one category, so it adds no series; `name="other"` is one series per category):
-- `php_function_calls_total{name,category,status}`, `status` = `ok|exception|abort`
-- `php_function_duration_seconds_total{name}`: total time of sampled calls,
-  as the mode measures it. Average per call: divide by calls (by
-  `calls / sample_rate` when sampling).
-- `php_function_duration_seconds{name}`, gauge (`last_duration`, on): the
-  duration of the most recent sampled call in any worker (last write wins),
-  left out after `gauge_expiry` seconds without a call. This answers the open
-  question: per-worker would multiply cardinality, and max-over-window is
-  already a v2 metric (`max_duration`).
-- `php_function_duration_seconds_histogram{name}` (`duration_histogram`, off):
-  for percentiles.
-- `php_function_cpu_seconds_total` and `php_function_cpu_calls_total` (off by
-  default; the calls whose CPU was read, `cpu_min_duration`),
-  `php_function_memory_peak_bytes_total` and
-  `php_function_memory_retained_bytes_total` (section 5),
-  `php_function_input_size_total`, `php_function_output_size_total` (on by
-  default since 0.0.5; shallow:
-  string length, array element count, other types 0). Averages per call come
-  from PromQL: `rate(x[5m]) / rate(php_function_calls_total[5m])`.
-- `name="other"` has calls, total time and the collectors, but no gauge: its
-  hidden slots can't tell which of them was most recent.
+Every family and label is in [metrics.md](metrics.md). The naming rules:
 
-The names follow nginx-prometheus-module: the plain `_seconds` name is the
-last-value gauge and the histogram carries a `_histogram` suffix. That also
-keeps the counter `…_duration_seconds_total` and the histogram in different
-metric families, which strict OpenMetrics parsers require.
+- `_total` for counters, `_seconds` and `_bytes` for units.
+- As in nginx-prometheus-module, the plain `_seconds` name is the last-value
+  gauge and the histogram carries a `_histogram` suffix. That keeps the
+  counter `…_duration_seconds_total` and the histogram in different families,
+  which strict OpenMetrics parsers require.
+- `php_function_calls_total` counts every observed call; the duration metrics
+  count sampled calls only. With `sample_rate = 1` the two agree.
+- The last-value gauge is last-write-wins across workers: per-worker gauges
+  would multiply cardinality.
+- `name="other"` (and `entrypoint`, `target`, `caller` "other") has every
+  counter but no gauge: its hidden slot can't tell which of its calls was most
+  recent.
 
-Entrypoint level (with `entrypoint_callers`, 3.8; always inclusive, every
-call timed): `php_entrypoint_calls_total{entrypoint,status}`,
-`php_entrypoint_duration_seconds_total{entrypoint}`, the last-value gauge
-`php_entrypoint_duration_seconds{entrypoint}`,
-`php_entrypoint_duration_seconds_histogram{entrypoint}`
-(`entrypoint_histogram`, off), `php_entrypoint_cpu_seconds_total{entrypoint}`
-(`entrypoint_cpu`, on) and `php_entrypoint_memory_peak_bytes_total{entrypoint}`
-(`collect_memory`). `entrypoint="other"` is the hidden slot. With
-`entrypoint_label_categories`, function series of those categories carry an
-`entrypoint` label too (`""` outside any entrypoint).
+## 13. Choices that look unusual, and why
 
-Connections (with `connections`, on, 3.9):
-`php_connections_opened_total{type,target,persistent,status}`, `status` =
-`ok|error`; `php_connection_connect_seconds_total{type,target,persistent}`,
-the last-value gauge `php_connection_connect_seconds` and
-`php_connection_connect_seconds_histogram` (`connection_histogram`, off);
-`php_http_client_requests_total{target,connection}`, `connection` = `new|reused`;
-`php_http_client_phase_seconds_total{target,phase}`, `phase` =
-`dns|connect|tls|ttfb`. `target="other"` is the hidden slots.
+| Choice | Why |
+|---|---|
+| `status` = `ok\|exception\|abort` | exit, fatal errors and timeouts would otherwise be counted as ok or lost |
+| no per-request metrics | a request is not a unit in worker-mode runtimes (Swoole, RoadRunner, FrankenPHP); the one rule (1) |
+| lock-free slot claims (4.1) | a lock held by a killed worker would block the whole group |
+| `auth_token_file`, not a token setting | an ini value is shown by `phpinfo()` |
+| a forked listener, never a thread | one design for every SAPI, and isolation from PHP |
+| `poll`, not `epoll` | at most 17 descriptors; builds on macOS |
+| fixed listener limits (4 KiB head, 5 s read, 10 s write, 16 connections) | no deployment has needed them as settings |
+| histograms opt-in, a last-value gauge and a total by default | about 3 series per active function instead of 21 |
+| `functions = app` and `self` mode by default | the series people read are the application's own, and that costs about a third of observing everything |
+| an entrypoint is called through a callable (3.8) | otherwise every helper, event and constructor a kernel calls would be one |
+| entrypoints, targets and queries in regions of their own | functions would fill the table before the first controller ran |
+| no reset or aging when workers die | counters stay monotonic while any process of the group lives; a group restart is a counter reset, which `rate()` handles |
+| peak and retained memory, not net allocation | what a call needs while working, and what it leaves behind; neither goes negative (5) |
 
-Category: `php_category_calls_total{category}`,
-`php_category_duration_seconds_total{category}`, and
-`php_category_duration_seconds_histogram{category}` (`category_histogram`, off).
-
-Runtime: `php_errors_total{level}`, `php_gc_runs_total`,
-`php_gc_collected_total`, `php_autoload_calls_total`,
-`php_autoload_seconds_total`.
-
-About the extension itself: `php_prometheus_functions_tracked`,
-`php_prometheus_max_functions`, `php_prometheus_entrypoints_tracked` and
-`php_prometheus_max_entrypoints` (with entrypoints on), `php_prometheus_targets_tracked`,
-`php_prometheus_max_targets` and `php_prometheus_targets_overflow_total` (with
-connections on), `php_prometheus_overflow_calls_total`,
-`php_prometheus_sampled_calls_total`, `php_prometheus_untimed_calls_total`,
-`php_prometheus_workers` (processes that ran code and are still alive, so an
-fpm master that never serves a request is not counted),
-`php_prometheus_scrape_duration_seconds` (the previous scrape's),
-`php_prometheus_shm_bytes`, `php_prometheus_info{version,php_version,mode,function_hook,type}`
-(`php_version` is the running engine's, since 0.2.4; before, the headers' the
-`.so` was built with).
-
-Naming: the original idea used `php_function_call_count` and
-`php_function_process_duration`. These follow Prometheus conventions instead:
-`_total` for counters, `_seconds` and `_bytes` for units.
-
-`php_function_calls_total` counts every observed call; the duration metrics
-count sampled calls only. With `sample_rate=1` the two agree.
-
-## 13. Open questions from the spec, answered
-
-1. **Where does the listener live under php-fpm?** In a process forked from the
-   master at MINIT, not per worker. Port conflicts and reloads: 7.3.
-2. **Double counting between backends or internal-calls-internal?** One hook
-   per function type, chosen at compile time (3.1). Internal-to-internal C
-   calls are invisible; internal-to-user calls go through
-   `zend_call_function()` and are attributed with the internal frame as the
-   caller (6).
-3. **Reset or aging when workers die?** None. The shared block belongs to the
-   process group, so counters stay monotonic while any process lives. When the
-   group restarts, Prometheus sees a counter reset, which `rate()` handles. Dead
-   pids are dropped from `php_prometheus_workers` at scrape time
-   (`kill(pid, 0)`, in the listener).
-4. **Last-write-wins for last duration?** Yes, documented (12).
-5. **Names for traits, anonymous classes, generators?** 3.3. Generators keep
-   their function's name; each resume segment is one observation (3.1).
-6. **Self mode across generators and exceptions?** The frame-keyed shadow stack
-   (3.2): a yield ends the segment like a return, an exception runs every end
-   handler, and a bailout ends open frames through `end_all`, with a full reset
-   at request shutdown as the safety net.
-7. **Negative net allocation?** Replaced by two measures (5): retained memory,
-   clamped at 0, and peak memory during the call, which is never negative.
-8. **Acquire/release vs relaxed?** 4.2.
-9. **Extending categories without recompiling?** The
-   `php_prometheus.categories` ini setting (10).
-
-## 14. Changes from the original spec, for approval
-
-| Spec | This design | Reason |
-|---|---|---|
-| PHP 7.1+ with an `execute_ex` backend | PHP 8.1+, Observer API plus 8.1's `execute_internal`; PHP 7.0 to 7.4 added back later (0.1.0, 0.2.0) through a separate `zend_execute_ex` backend chosen at compile time (3.6) | agreed; less code, JIT-friendly, no load-order issues on 8.x; PHP 7 came back because applications still on 7.4 asked for it |
-| `status=ok\|exception` | `ok\|exception\|abort` | exit, fatal and timeout would otherwise be recorded wrongly |
-| request metrics, per-request memory peak | left out | not true in worker-mode runtimes (rule in 1) |
-| lock on first slot creation | lock-free CAS claim | a dead lock holder in shared memory blocks everyone |
-| `max_functions` default 4096 | 1024, then 4096 again (unreleased) | 1024 was too few for a framework app's own code in an hour; slots are only used, and series only written, for functions that run, and `slot_idle_expiry` (300 s) frees idle ones |
-| `.auth_token` | `.auth_token_file` | an ini value leaks through `phpinfo()` |
-| dedicated thread or forked helper | always a forked helper | one design for every SAPI; isolation from PHP |
-| epoll | poll | at most 17 descriptors; builds on macOS |
-| added | `.user`, `.max_stack`, port ranges, `untimed_calls_total` | root safety, bounded memory, RoadRunner |
-| PHP 8.1 to 8.4 | 8.1 to 8.6 | 8.5 and 8.6 were released meanwhile; the suite passes on both |
-| `php_function_alloc_bytes_total` (net growth) | `memory_peak_bytes_total` and `memory_retained_bytes_total` | what a call needs while working, and what it leaves behind (5) |
-| configurable listener limits | fixed: 4 KiB head, 5 s read, 10 s write, 16 connections | no deployment needs them as settings yet; easy to expose later |
-| histogram on by default (0.0.1) | last-value gauge with expiry and a total-time counter; histograms opt-in; no zero series (0.0.2) | scrape size: about 3 series per active function instead of 21, like nginx-prometheus-module |
-| an entrypoint is a function its dispatcher calls (draft, 0.3.0) | called through a callable: a dynamic call site, an internal frame or a passthrough in between (3.8) | otherwise every helper, event and constructor a kernel calls was an entrypoint |
-| entrypoint slots in `max_functions` (draft, 0.3.0) | their own region, `max_entrypoints` | functions filled the table before the first controller ran |
-| every function observed, `leaf` mode, memory and size collectors off (0.0.4) | the application's own functions and categorized built-ins, `self` mode, memory and size collectors on (0.0.5) | the series people read are the application's; about a third of the overhead on a request-shaped workload |
-
-## 15. Platforms
+## 14. Platforms
 
 Linux first (x86_64, aarch64). macOS builds for development: `MAP_ANON` works,
 `poll` works, `CLOCK_THREAD_CPUTIME_ID` exists, and `PR_SET_NO_NEW_PRIVS` is
 skipped. The `CLOCK_MONOTONIC` read there is not verified to be as cheap as on
 Linux's vDSO. Windows is out of scope.
 
-## 16. Repository layout
+## 15. Repository layout
 
 ```
 config.m4                  phpize entry point (must sit at the root)
@@ -1348,11 +1232,15 @@ src/
   pp_hooks.c               observer + 8.1 execute_internal, shadow stack, recording
   pp_shm.c                 shared block, lock-free slot claim, pid table
   pp_names.c               display names, cache, globs, categories
-  pp_runtime.c             errors, gc, autoload
-  pp_http.c                listener process and exposition
+  pp_runtime.c             errors, gc, autoload, runs, workers
+  pp_conn.c                connects, curl transfers, open connections
+  pp_query.c               query shapes, the SQL scanner, fingerprints, Redis commands
+  pp_listener.h            what the two listener files share
+  pp_http.c                the listener process: lifetime, sockets, HTTP
+  pp_scrape.c              the exposition: every metric family, top N ranking
 tests/                     .phpt; integration/ runs real php-fpm
-bench/                     reproducible overhead benchmark
-docs/                      this file, cost.md (cost and trade-offs) and decisions/
+bench/                     reproducible benchmarks: overhead, contention, memory
+docs/                      user docs, this file, decisions/ and maintainers/
 .github/workflows/         ci.yml (matrix), release.yml (tag-driven)
 CHANGELOG.md  LICENSE (Apache-2.0)  README.md  Dockerfile.example
 ```
