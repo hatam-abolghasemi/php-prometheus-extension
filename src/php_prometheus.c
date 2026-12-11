@@ -82,6 +82,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.worker_lifecycle", "0",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.queries",         "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_queries",     "512",           PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.query_fingerprint", "0",           PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.last_duration",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "300",         PHP_INI_SYSTEM, NULL)
@@ -624,6 +625,7 @@ static void parse_config(void)
 	pp_cfg.worker_lifecycle = ini_bool("php_prometheus.worker_lifecycle", false);
 	pp_cfg.queries = ini_bool("php_prometheus.queries", false);
 	pp_cfg.max_queries = pp_cfg.queries ? ini_uint("php_prometheus.max_queries", 16, 4096, 512) : 0; /* no region when off */
+	pp_cfg.query_fingerprint = ini_bool("php_prometheus.query_fingerprint", false) && pp_cfg.queries;
 	pp_cfg.entry_histogram = ini_bool("php_prometheus.entrypoint_histogram", false);
 	pp_cfg.entry_errors = ini_bool("php_prometheus.entrypoint_errors", true) && pp_cfg.entrypoints;
 	pp_cfg.entry_exceptions = ini_bool("php_prometheus.entrypoint_exceptions", false) && pp_cfg.entrypoints;

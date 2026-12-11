@@ -34,6 +34,7 @@ pp_slot   *pp_slots;
 pp_open   *pp_opens;
 pp_running *pp_runs;
 pp_worker  *pp_workers;
+pp_stmt_text *pp_stmt_texts;
 int32_t     pp_my_worker = -1;
 size_t     pp_shm_size;
 
@@ -63,7 +64,9 @@ int pp_shm_create(void)
 	uint32_t nrun = pp_cfg.entry_liveness ? PP_MAX_RUNNING : 0;
 	size_t run_at = round_up(body + (size_t) nopen * sizeof(pp_open), 64);
 	size_t work_at = round_up(run_at + (size_t) nrun * sizeof(pp_running), 64);
-	size_t size = round_up(work_at + (pp_cfg.worker_lifecycle ? PP_MAX_PIDS * sizeof(pp_worker) : 0), 4096);
+	size_t stmt_at = round_up(work_at + (pp_cfg.worker_lifecycle ? PP_MAX_PIDS * sizeof(pp_worker) : 0), 64);
+	uint32_t ntext = pp_cfg.query_fingerprint ? pp_cfg.max_queries : 0;
+	size_t size = round_up(stmt_at + (size_t) ntext * sizeof(pp_stmt_text), 4096);
 
 	void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	if (p == MAP_FAILED) {
@@ -78,6 +81,8 @@ int pp_shm_create(void)
 	pp_hdr->max_running = nrun;
 	pp_hdr->running_offset = (uint32_t) run_at;
 	pp_hdr->workers_offset = pp_workers ? (uint32_t) work_at : 0;
+	pp_stmt_texts = ntext ? (pp_stmt_text *) ((char *) p + stmt_at) : NULL;
+	pp_hdr->stmts_offset = ntext ? (uint32_t) stmt_at : 0;
 	pp_shm_size = size;
 	pp_hdr->max_open = nopen;
 	pp_hdr->open_offset = (uint32_t) body;
@@ -113,7 +118,8 @@ int pp_shm_create(void)
 		| (pp_cfg.run_metrics ? PP_F_RUN : 0)
 		| (nrun ? PP_F_LIVE : 0)
 		| (pp_workers ? PP_F_LIFE : 0)
-		| (pp_cfg.max_queries ? PP_F_QUERY : 0);
+		| (pp_cfg.max_queries ? PP_F_QUERY : 0)
+		| (ntext ? PP_F_QFP : 0);
 	pp_hdr->fn_series = pp_cfg.function_metrics ? pp_cfg.function_series : 0;
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;

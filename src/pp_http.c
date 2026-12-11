@@ -195,7 +195,7 @@ enum { C_FREE, C_READ, C_WRITE };
 enum {
 	F_CALLS, F_TIME, F_LAST, F_HIST, F_CPU, F_CPU_CALLS, F_PEAK, F_RETAINED, F_IN, F_OUT,
 	F_EP_CALLS, F_EP_TIME, F_EP_LAST, F_EP_HIST, F_EP_PEAK, F_EP_RETAINED, F_EP_CPU, F_EP_FN_CALLS, F_EP_ERR, F_EP_EXC,
-	F_CALLER_CALLS, F_CALLER_TIME, F_DB_CALLS, F_DB_TIME, F_EP_RUNNING, F_EP_OLDEST, F_EP_LAST_END, F_RUN, F_WORKER,
+	F_CALLER_CALLS, F_CALLER_TIME, F_DB_CALLS, F_DB_TIME, F_DB_INFO, F_EP_RUNNING, F_EP_OLDEST, F_EP_LAST_END, F_RUN, F_WORKER,
 	F_CN_OPENED, F_CN_TIME, F_CN_LAST, F_CN_HIST, F_CN_OPEN, F_CN_AGE, F_HTTP_REQ, F_HTTP_PHASE,
 	F_EPCN_OPENED, F_EPCN_TIME, F_EPHTTP_REQ,
 	F_CAT_CALLS, F_CAT_TIME, F_CAT_HIST, F_RUNTIME, F_META, F_END
@@ -1438,9 +1438,16 @@ static bool scrape_caller(conn_t *c, out_t *o)
  * a query slot's name; the first k fields from it, the rest "other" */
 static void o_query_labels(out_t *o, const pp_slot *s, int k)
 {
-	static const char *names[5] = {"type", "target", "operation", "table", "caller"};
+	static const char *plain[5] = {"type", "target", "operation", "table", "caller"};
+	static const char *fp[6] = {"type", "target", "operation", "table", "query_id", "caller"};
+	bool qfp = (pp_hdr->flags & PP_F_QFP) != 0;
+	const char **names = qfp ? fp : plain;
+	int nf = qfp ? 6 : 5;
+	if (k > nf) {
+		k = nf;
+	}
 	const char *p = s->name, *end = s->name + s->name_len;
-	for (int f = 0; f < 5; f++) {
+	for (int f = 0; f < nf; f++) {
 		const char *sep = p < end ? memchr(p, PP_LABEL_SEP, (size_t) (end - p)) : NULL;
 		const char *fe = sep ? sep : end;
 		o_str(o, f ? "\",": "");
@@ -1519,7 +1526,7 @@ static bool scrape_query(conn_t *c, out_t *o)
 				snap_add(&v, &pp_slots[c->alias_from[a]], nb);
 			}
 		}
-		o_query(o, calls, s, 5, &v);
+		o_query(o, calls, s, 6, &v);
 		return true;
 	}
 	while (c->idx < end + c->nqhid) {
@@ -1532,7 +1539,7 @@ static bool scrape_query(conn_t *c, out_t *o)
 			g++;
 		} while (g < c->nqhid && hid_cmp(c->qhid[g - 1], c->qhid[g]) == 0);
 		c->idx = end + g;
-		o_query(o, calls, s, 4, &v);
+		o_query(o, calls, s, (pp_hdr->flags & PP_F_QFP) ? 5 : 4, &v); /* all but the caller */
 		return true;
 	}
 	if (c->idx == end + c->nqhid) {
@@ -1544,6 +1551,46 @@ static bool scrape_query(conn_t *c, out_t *o)
 			o_query(o, calls, &pp_slots[PP_QUERY_OTHER], 0, &v);
 			return true;
 		}
+	}
+	return false;
+}
+
+/* php_db_query_info: one series per stored statement; false once out */
+static bool scrape_stmt_info(conn_t *c, out_t *o)
+{
+	static const char hex[] = "0123456789abcdef";
+	if (c->idx == 0) {
+		o_family(o, "php_db_query_info", "gauge",
+			"The normalized statement of each query_id, always 1: values, numbers and placeholders as ?, "
+			"lists as (?), comments dropped, cut at 1008 bytes (\"...\" at the end). "
+			"php_prometheus.query_fingerprint.");
+	}
+	pp_stmt_text *t = (pp_stmt_text *) ((char *) pp_hdr + pp_hdr->stmts_offset);
+	while (c->idx < pp_hdr->max_queries) {
+		const pp_stmt_text *e = &t[c->idx++];
+		if (__atomic_load_n(&e->state, __ATOMIC_ACQUIRE) != PP_SLOT_READY) {
+			continue;
+		}
+		bool dup = false; /* two processes claimed the same statement at once: write it once */
+		for (uint32_t j = 0; j + 1 < c->idx && !dup; j++) {
+			dup = __atomic_load_n(&t[j].state, __ATOMIC_ACQUIRE) == PP_SLOT_READY && t[j].qid == e->qid;
+		}
+		if (dup) {
+			continue;
+		}
+		char id[12];
+		for (int k = 0; k < 12; k++) {
+			id[k] = hex[(e->qid >> (44 - 4 * k)) & 15];
+		}
+		o_str(o, "php_db_query_info{query_id=\"");
+		o_mem(o, id, 12);
+		o_str(o, "\",statement=\"");
+		o_label(o, e->text, e->len);
+		if (e->truncated) {
+			o_str(o, "...");
+		}
+		o_str(o, "\"} 1\n");
+		return true;
 	}
 	return false;
 }
@@ -1745,6 +1792,19 @@ static bool scrape_step(conn_t *c, out_t *o)
 				continue;
 			}
 			if (scrape_query(c, o)) {
+				return true;
+			}
+			c->fam++;
+			c->idx = 0;
+			continue;
+		}
+		if (c->fam == F_DB_INFO) {
+			if (!(pp_hdr->flags & PP_F_QFP)) {
+				c->fam++;
+				c->idx = 0;
+				continue;
+			}
+			if (scrape_stmt_info(c, o)) {
 				return true;
 			}
 			c->fam++;

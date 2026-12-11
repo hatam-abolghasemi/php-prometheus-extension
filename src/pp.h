@@ -33,7 +33,7 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   9
+#define PP_SHM_VERSION   10
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_SOCKET, PP_CT_SWOOLE,
@@ -73,7 +73,8 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 #define PP_KIND_TARGET     (PP_KIND_CONN | PP_KIND_HTTP)
 #define PP_KIND_EPPAIR     64 /* a target slot for one entrypoint: its name ends in "\x1fentrypoint" */
 #define PP_KIND_CALLER     128 /* a function called by one observed function: name is "function\x1fcaller" */
-#define PP_KIND_QUERY      256 /* a query shape: name is "type\x1ftarget\x1foperation\x1ftable\x1fcaller" */
+#define PP_KIND_QUERY      256 /* a query shape: name is "type\x1ftarget\x1foperation\x1ftable\x1fcaller",
+                                  with "query_id\x1f" before the caller with query_fingerprint */
 #define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_CALLER | PP_KIND_QUERY) /* slots that are not php_function_* series */
 #define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_EPPAIR \
                             | PP_KIND_CALLER | PP_KIND_QUERY) /* what makes two slots of one name different */
@@ -141,6 +142,7 @@ typedef struct {
 	uint32_t max_running;    /* entrypoint_liveness: entries of the in-progress table, 0 when off */
 	uint32_t running_offset; /* its byte offset from the header */
 	uint32_t workers_offset; /* worker_lifecycle: byte offset of pp_worker[PP_MAX_PIDS], 0 when off */
+	uint32_t stmts_offset;   /* query_fingerprint: byte offset of pp_stmt_text[max_queries], 0 when off */
 	uint32_t owner_seq;      /* hands out a token per thread (in-progress entries) */
 	/* run_metrics: the CLI run of this process group, written by its process */
 	uint64_t run_start_ms;
@@ -190,6 +192,7 @@ typedef struct {
 #define PP_F_LIVE      524288u /* php_entrypoint*_in_progress*, php_entrypoint_last_end_time_seconds */
 #define PP_F_LIFE      1048576u /* php_worker_*, php_memory_limit_bytes */
 #define PP_F_QUERY     2097152u /* php_db_* (queries) */
+#define PP_F_QFP       4194304u /* query_id labels and php_db_query_info (query_fingerprint) */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -220,6 +223,18 @@ typedef struct {
 	uint64_t memory;     /* zend_memory_usage at the last one's end */
 } pp_worker;
 
+/* One normalized statement (query_fingerprint), claimed by its query_id with
+ * a CAS on state; never freed while the process group lives. */
+#define PP_STMT_TEXT 1008
+typedef struct {
+	uint64_t qid;        /* the normalized statement's hash, 48 bits */
+	uint32_t state;      /* PP_SLOT_EMPTY, CLAIMING, READY */
+	uint16_t len;
+	uint16_t truncated;  /* the statement was longer than PP_STMT_TEXT */
+	char     text[PP_STMT_TEXT];
+} pp_stmt_text;
+
+extern pp_stmt_text *pp_stmt_texts;
 extern pp_running *pp_runs;
 extern pp_worker  *pp_workers;
 extern int32_t     pp_my_worker; /* this process's index in pids[], or -1 */
@@ -288,6 +303,7 @@ typedef struct {
 	bool     worker_lifecycle; /* each process's age, units of work and memory */
 	bool     queries;        /* php_db_*: database queries by operation, table, target and caller */
 	uint32_t max_queries;
+	bool     query_fingerprint; /* query_id and the normalized statement */
 	bool     buckets;        /* either histogram on: calls fill the buckets */
 	uint32_t gauge_expiry_s;
 	uint32_t slot_idle_expiry_s;
@@ -409,6 +425,8 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	/* queries: prepared statements' shapes, and query slots, made at first use */
 	struct pp_stmt *stmts;
 	struct pp_qcache *qcache;
+	char      *fpbuf;       /* query_fingerprint: the statement being normalized */
+	uint64_t  *fpseen;      /* ... SQL string hash -> query_id, for SQL this thread has seen */
 ZEND_END_MODULE_GLOBALS(php_prometheus)
 
 ZEND_EXTERN_MODULE_GLOBALS(php_prometheus)

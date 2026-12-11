@@ -21,6 +21,10 @@
 #define PP_TABLE_MAX  63
 #define PP_STMTS      256  /* prepared statements remembered per thread (direct-mapped) */
 #define PP_QCACHE     512  /* query slots remembered per thread (direct-mapped) */
+#define PP_FP_IN      16384 /* query_fingerprint: bytes of SQL normalized */
+#define PP_FP_SEEN    256   /* SQL strings a thread remembers the query_id of */
+#define PP_QID_NONE   0     /* no fingerprint: query_id="" */
+#define PP_QID_OTHER  1     /* the statement store was full: query_id="other" */
 
 enum {
 	PP_QK_NONE = 0,
@@ -59,6 +63,7 @@ typedef struct {
 	uint8_t  op;
 	uint8_t  tlen;
 	uint32_t tslot;     /* the connection's target slot, or PP_NO_SLOT */
+	uint64_t qid;       /* query_fingerprint: the statement's query_id, or PP_QID_NONE / PP_QID_OTHER */
 	char     table[PP_TABLE_MAX + 1];
 } shape_t;
 
@@ -252,6 +257,171 @@ static void sql_shape(const char *s, size_t n, shape_t *q)
 	}
 }
 
+/* ---- the fingerprint (query_fingerprint) ---- */
+
+/*
+ * The statement without its values, in out (at most PP_FP_IN bytes): string
+ * literals, numbers and placeholders become ?, comments go, whitespace is one
+ * space and none around ( ) and before ,; a list of only ? collapses to (?),
+ * and repeated rows "(?), (?)" to one. Double-quoted text is taken for a
+ * string (MySQL), not an identifier, so no value ever reaches /metrics.
+ */
+static size_t normalize(const char *s, size_t n, char *out)
+{
+	size_t o = 0;
+	bool space = false;
+	if (n > PP_FP_IN) {
+		n = PP_FP_IN;
+	}
+#define EMIT(c) do { if (o < PP_FP_IN) { out[o++] = (c); } } while (0)
+	for (size_t i = 0; i < n; ) {
+		unsigned char c = (unsigned char) s[i];
+		if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+				|| c == '#' || (c == '-' && i + 1 < n && s[i + 1] == '-')
+				|| (c == '/' && i + 1 < n && s[i + 1] == '*')) {
+			size_t j = skip_space(s, i, n);
+			i = j > i ? j : i + 1;
+			space = true;
+			continue;
+		}
+		if (space && o && out[o - 1] != '(' && c != ')' && c != ',') {
+			EMIT(' ');
+		}
+		space = false;
+		char prev = o ? out[o - 1] : ' '; /* what the token follows: a number only after a non-word */
+		if (c == '\'' || c == '"') {           /* a string: '...', "...", with \ and doubled quotes */
+			for (i++; i < n; i++) {
+				if (s[i] == '\\') {
+					i++;
+				} else if ((unsigned char) s[i] == c) {
+					if (i + 1 < n && (unsigned char) s[i + 1] == c) {
+						i++;
+					} else {
+						break;
+					}
+				}
+			}
+			i++;
+			EMIT('?');
+		} else if ((c >= '0' && c <= '9' && !ident_char((unsigned char) prev))
+				|| (c == '.' && i + 1 < n && s[i + 1] >= '0' && s[i + 1] <= '9' && !ident_char((unsigned char) prev))) {
+			for (i++; i < n; i++) {              /* 12, 1.5, 0x1F, 1e-3 */
+				unsigned char d = (unsigned char) s[i];
+				if (!(ident_char(d) || d == '.' || ((d == '+' || d == '-') && (s[i - 1] == 'e' || s[i - 1] == 'E')))) {
+					break;
+				}
+			}
+			EMIT('?');
+		} else if ((c == ':' && i + 1 < n && ident_char((unsigned char) s[i + 1]) && prev != ':'
+				&& !(i > 0 && s[i - 1] == ':'))
+				|| (c == '$' && i + 1 < n && s[i + 1] >= '0' && s[i + 1] <= '9')) {
+			i = word_end(s, i + 1, n);           /* :name, $1 */
+			EMIT('?');
+		} else if (c == '`' || c == '[') {       /* a quoted identifier: kept */
+			char close = c == '`' ? '`' : ']';
+			EMIT((char) c);
+			for (i++; i < n && s[i] != close; i++) {
+				EMIT(s[i]);
+			}
+			if (i < n) {
+				EMIT(close);
+				i++;
+			}
+		} else if (ident_char(c)) {
+			size_t e = word_end(s, i, n);
+			for (; i < e; i++) {
+				EMIT(s[i]);
+			}
+		} else {
+			i++;
+			if (c == ',') {
+				EMIT(',');
+				space = true;                      /* one space after a comma */
+				continue;
+			}
+			EMIT((char) c);
+			if (c == ')') {
+				/* "(?, ?, ?)" -> "(?)" */
+				size_t k = o - 1, q = 0;
+				while (k > 0 && (out[k - 1] == '?' || out[k - 1] == ',' || out[k - 1] == ' ')) {
+					q += out[k - 1] == '?';
+					k--;
+				}
+				if (k > 0 && out[k - 1] == '(' && q > 0) {
+					o = k;
+					EMIT('?');
+					EMIT(')');
+				}
+				/* "(?), (?)" -> "(?)": rows of VALUES */
+				if (o >= 8 && !memcmp(out + o - 8, "(?), (?)", 8)) {
+					o -= 5;
+				}
+			}
+		}
+	}
+#undef EMIT
+	return o;
+}
+
+/* the store's entry for qid: claimed if new; NULL when the store is full */
+static bool stmt_store(uint64_t qid, const char *text, size_t len, bool truncated)
+{
+	uint32_t n = pp_hdr->max_queries;
+	for (uint32_t k = 0; k < n; k++) {
+		pp_stmt_text *e = &pp_stmt_texts[(qid + k) % n];
+		uint32_t st = __atomic_load_n(&e->state, __ATOMIC_ACQUIRE);
+		if (st == PP_SLOT_READY) {
+			if (e->qid == qid) {
+				return true;
+			}
+			continue;
+		}
+		uint32_t empty = PP_SLOT_EMPTY;
+		if (st == PP_SLOT_EMPTY && __atomic_compare_exchange_n(&e->state, &empty, PP_SLOT_CLAIMING, false,
+				__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+			e->qid = qid;
+			e->len = (uint16_t) (len < PP_STMT_TEXT ? len : PP_STMT_TEXT);
+			e->truncated = len > PP_STMT_TEXT;
+			memcpy(e->text, text, e->len);
+			__atomic_store_n(&e->state, PP_SLOT_READY, __ATOMIC_RELEASE);
+			return true;
+		}
+		/* being claimed by another process, perhaps for this very statement:
+		 * a duplicate entry is harmless, the listener writes each qid once */
+	}
+	(void) truncated;
+	return false;
+}
+
+/*
+ * The statement's query_id. A thread remembers it by the SQL string's own
+ * hash, which PHP keeps in the string: an ORM that runs the same SQL string
+ * again (Doctrine's query cache) gets it with one lookup, without normalizing.
+ * SQL with values written into it is new text each time: normalized and
+ * hashed at every call. Stored in the shared store when first seen;
+ * PP_QID_OTHER when the store is full.
+ */
+static uint64_t fingerprint(zend_string *sql)
+{
+	if (!PPG(fpbuf)) {
+		PPG(fpbuf) = pemalloc(PP_FP_IN, 1);
+		PPG(fpseen) = pecalloc(PP_FP_SEEN * 2, sizeof(uint64_t), 1);
+	}
+	uint64_t raw = (uint64_t) zend_string_hash_val(sql) ^ ((uint64_t) ZSTR_LEN(sql) << 40);
+	uint64_t *seen = &PPG(fpseen)[(raw % PP_FP_SEEN) * 2]; /* [raw key, query_id] */
+	if (seen[0] == raw && seen[1]) {
+		return seen[1];
+	}
+	size_t len = normalize(ZSTR_VAL(sql), ZSTR_LEN(sql), PPG(fpbuf));
+	uint64_t qid = (pp_fnv1a(PPG(fpbuf), len) & UINT64_C(0xffffffffffff)) | 2; /* never NONE or OTHER */
+	if (!stmt_store(qid, PPG(fpbuf), len, len > PP_STMT_TEXT)) {
+		qid = PP_QID_OTHER;
+	}
+	seen[0] = raw;
+	seen[1] = qid;
+	return qid;
+}
+
 /* ---- prepared statements ---- */
 
 static pp_stmt *stmt_entry(const zend_object *o)
@@ -314,7 +484,7 @@ static pp_slot *query_slot(const shape_t *q, const zend_function *caller)
 {
 	uint64_t th = q->tslot == PP_NO_SLOT ? 3 : __atomic_load_n(&pp_slots[q->tslot].hash, __ATOMIC_RELAXED);
 	uint64_t key = mix(pp_fnv1a(q->table, q->tlen) ^ ((uint64_t) q->op << 56) ^ ((uint64_t) q->type << 48))
-		^ mix(th) ^ mix(caller ? pp_function_key(caller) : 5);
+		^ mix(th) ^ mix(caller ? pp_function_key(caller) : 5) ^ mix(q->qid * 7 + 11);
 	key |= 1;
 	if (!PPG(qcache)) {
 		PPG(qcache) = pecalloc(PP_QCACHE, sizeof(pp_qcache), 1);
@@ -339,6 +509,20 @@ static pp_slot *query_slot(const shape_t *q, const zend_function *caller)
 	put(name, &n, "\x1f", 1);
 	put(name, &n, q->table, q->tlen);
 	put(name, &n, "\x1f", 1);
+	if (pp_stmt_texts) { /* "query_id\x1f": 12 hex digits, "other" or "", before the caller,
+	                      * so caller="other" groups keep it */
+		static const char hex[] = "0123456789abcdef";
+		char id[12];
+		if (q->qid == PP_QID_OTHER) {
+			put(name, &n, "other", 5);
+		} else if (q->qid != PP_QID_NONE) {
+			for (int k = 0; k < 12; k++) {
+				id[k] = hex[(q->qid >> (44 - 4 * k)) & 15];
+			}
+			put(name, &n, id, 12);
+		}
+		put(name, &n, "\x1f", 1);
+	}
 	if (caller) {
 		size_t cl = pp_display_name(caller, cname);
 		put(name, &n, cname, cl);
@@ -381,6 +565,7 @@ static bool shape_of(zend_execute_data *ex, uint32_t n, const zend_object *conn,
 	q->type = type;
 	q->tslot = pp_conn_target_of(conn);
 	sql_shape(Z_STRVAL_P(z), Z_STRLEN_P(z), q);
+	q->qid = pp_stmt_texts ? fingerprint(Z_STR_P(z)) : PP_QID_NONE;
 	return true;
 }
 
@@ -453,5 +638,11 @@ void pp_query_free(void)
 	if (PPG(qcache)) {
 		pefree(PPG(qcache), 1);
 		PPG(qcache) = NULL;
+	}
+	if (PPG(fpbuf)) {
+		pefree(PPG(fpbuf), 1);
+		pefree(PPG(fpseen), 1);
+		PPG(fpbuf) = NULL;
+		PPG(fpseen) = NULL;
 	}
 }
