@@ -19,6 +19,6 @@ $m = pp_scrape(19840);
 var_dump(strpos($m, 'php_entrypoint') === false, pp_calls($m, 'work'));
 ?>
 --EXPECTF--
-%Aphp_prometheus.entrypoint_label_categories: "nonsense" is not a category; no entrypoint label%A
+%Aphp_prometheus.entrypoint_label_categories: "nonsense" is not a category; the setting is off%A
 bool(true)
 int(1)
