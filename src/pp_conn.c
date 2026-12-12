@@ -88,7 +88,7 @@ static const struct { const char *name; uint8_t kind; } connect_fns[] = {
 };
 
 static const char *type_names[PP_CT_END] = {
-	"", "pdo", "mysqli", "pgsql", "redis", "amqp", "socket", "swoole", "http",
+	"", "pdo", "mysqli", "pgsql", "redis", "amqp", "socket", "swoole", "http", "predis", "amqplib", "rdkafka",
 };
 
 const char *pp_conn_type_name(uint8_t type)
@@ -167,7 +167,11 @@ static zend_long port_num(const char *s)
 void pp_conn_begin(const zend_execute_data *ex)
 {
 	uint32_t d = PPG(cdepth);
-	if (PPG(quiet) || d == sizeof(PPG(conns)) / sizeof(PPG(conns)[0])) {
+	if (PPG(quiet)) {
+		return;
+	}
+	pp_note_fork();
+	if (d == sizeof(PPG(conns)) / sizeof(PPG(conns)[0])) {
 		return; /* counted at the end without a time */
 	}
 	PPG(conns)[d].ex = ex;
@@ -469,6 +473,19 @@ uint32_t pp_conn_target_of(const zend_object *obj)
 		}
 	}
 	return PP_NO_SLOT;
+}
+
+/* ... of a connection object or resource (pgsql on PHP 7) */
+uint32_t pp_conn_target_zv(zval *h)
+{
+	if (!h || !PPG(lconns)) {
+		return PP_NO_SLOT;
+	}
+	if (Z_TYPE_P(h) == IS_OBJECT) {
+		return pp_conn_target_of(Z_OBJ_P(h));
+	}
+	int k = Z_TYPE_P(h) == IS_RESOURCE ? lconn_find(h) : -1;
+	return k >= 0 ? pp_opens[PPG(lconns)[k].entry].slot : PP_NO_SLOT;
 }
 
 void pp_open_sweep(void)

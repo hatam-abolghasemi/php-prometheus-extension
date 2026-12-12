@@ -158,11 +158,15 @@ int pp_shm_create(void)
 		s->kind = PP_KIND_CALLER;
 		s->state = PP_SLOT_READY;
 	}
-	/* queries over max_queries: every label "other" */
+	/* client operations over max_queries, and their errors: every label "other" */
 	pp_slots[PP_QUERY_OTHER].name_len = (uint16_t) snprintf(pp_slots[PP_QUERY_OTHER].name,
 		sizeof(pp_slots[PP_QUERY_OTHER].name), "other\x1fother\x1fother\x1fother\x1fother");
 	pp_slots[PP_QUERY_OTHER].kind = PP_KIND_QUERY;
 	pp_slots[PP_QUERY_OTHER].state = PP_SLOT_READY;
+	pp_slots[PP_QERR_OTHER].name_len = (uint16_t) snprintf(pp_slots[PP_QERR_OTHER].name,
+		sizeof(pp_slots[PP_QERR_OTHER].name), "other\x1fother\x1fother\x1fother\x1fother\x1fother");
+	pp_slots[PP_QERR_OTHER].kind = PP_KIND_CLERR;
+	pp_slots[PP_QERR_OTHER].state = PP_SLOT_READY;
 	memcpy(pp_slots[PP_HTTP_OTHER].name, "other", 6);
 	pp_slots[PP_HTTP_OTHER].name_len = 5;
 	pp_slots[PP_HTTP_OTHER].kind = PP_KIND_HTTP;
@@ -209,7 +213,7 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t w
 	uint64_t h = pp_fnv1a(name, len) ^ ((uint64_t) want * UINT64_C(0x9e3779b97f4a7c14));
 	/* entrypoints and targets have regions of their own: functions never crowd them out */
 	uint32_t base = PP_FIRST_NAMED, n = pp_hdr->max_functions;
-	if (want & PP_KIND_QUERY) {
+	if (want & (PP_KIND_QUERY | PP_KIND_CLERR)) {
 		base += pp_hdr->max_functions + pp_hdr->max_entrypoints + pp_hdr->max_targets;
 		n = pp_hdr->max_queries;
 	} else if (want & PP_KIND_TARGET) {
@@ -285,8 +289,8 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t w
 	}
 	/* full: the hidden slot, exported as name="other" (or entrypoint="other",
 	 * or caller="other"); a target's caller passes its hidden slot as the category */
-	if (want & PP_KIND_QUERY) {
-		return PP_QUERY_OTHER;
+	if (want & (PP_KIND_QUERY | PP_KIND_CLERR)) {
+		return want & PP_KIND_CLERR ? PP_QERR_OTHER : PP_QUERY_OTHER;
 	}
 	if (want & PP_KIND_CALLER) {
 		return PP_CALLER_OTHER + (category < PP_MAX_CATS ? category : 0);

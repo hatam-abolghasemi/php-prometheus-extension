@@ -1,115 +1,98 @@
 /*
- * Queries (php_prometheus.queries): database calls by operation, table,
- * target and caller, without their values; Redis commands (phpredis) by
- * command, target and caller.
+ * SQL operations: PDO, mysqli and pgsql queries, prepared statements and
+ * transactions, by operation, table, target and caller, without their values.
  *
  * The SQL is read only far enough to find its shape: the first keyword (the
  * operation) and the first table after FROM, INTO or UPDATE. A small scanner,
  * not a parser: it skips comments, strings and parentheses, and reads at most
  * PP_SQL_SCAN bytes. A query run directly (PDO::query, mysqli::query) is read
  * at each call; a prepared one once at prepare(), and its shape is found again
- * at execute() through a small per-thread table keyed by the statement object.
+ * at execute() through a small per-thread table keyed by the statement.
  *
- * Per call: the scan (direct queries only), one lookup in the thread's query
- * slot cache, and the slot's counters. Nothing is allocated per call; the
- * thread's two tables are made at its first query.
+ * A failed query (an exception, or false from a client in silent mode) is an
+ * error, by the kind its SQLSTATE names: a deadlock, a lock wait timeout, a
+ * constraint, a lost connection. A transaction is also an operation of its
+ * own, from begin to commit or rollback: the time it held its locks.
  */
-#include "pp.h"
+#include "pp_client.h"
 
 #include <string.h>
+
+#include "zend_exceptions.h"
 
 #define PP_SQL_SCAN   4096 /* bytes of SQL read for the shape */
 #define PP_TABLE_MAX  63
 #define PP_STMTS      256  /* prepared statements remembered per thread (direct-mapped) */
-#define PP_QCACHE     512  /* query slots remembered per thread (direct-mapped) */
 #define PP_FP_IN      16384 /* query_fingerprint: bytes of SQL normalized */
 #define PP_FP_SEEN    256   /* SQL strings a thread remembers the query_id of */
-#define PP_QID_NONE   0     /* no fingerprint: query_id="" */
-#define PP_QID_OTHER  1     /* the statement store was full: query_id="other" */
-
-enum {
-	PP_QK_NONE = 0,
-	PP_QK_PDO_QUERY,      /* PDO::query, PDO::exec: (sql), $this the connection */
-	PP_QK_PDO_PREPARE,    /* PDO::prepare: (sql), returns the statement */
-	PP_QK_PDO_EXECUTE,    /* PDOStatement::execute: $this the statement */
-	PP_QK_MY_QUERY,       /* mysqli::query, mysqli::real_query: (sql), $this the connection */
-	PP_QK_MY_QUERY_FN,    /* mysqli_query, mysqli_real_query: (link, sql) */
-	PP_QK_MY_PREPARE,     /* mysqli::prepare: (sql), returns the statement */
-	PP_QK_MY_PREPARE_FN,  /* mysqli_prepare: (link, sql) */
-	PP_QK_MY_EXECUTE,     /* mysqli_stmt::execute: $this the statement */
-	PP_QK_MY_EXECUTE_FN,  /* mysqli_stmt_execute: (stmt) */
-	PP_QK_REDIS,          /* Redis::*, RedisCluster::*: a command, $this the connection */
-};
-
-/* phpredis methods that never reach the server: not queries */
-static const char *redis_local[] = {
-	"__construct", "__destruct", "connect", "pconnect", "open", "popen", "close", "auth", "select",
-	"setoption", "getoption", "isconnected", "gethost", "getport", "getdbnum", "gettimeout", "getreadtimeout",
-	"getpersistentid", "getauth", "getlasterror", "clearlasterror", "getmode", "_prefix", "_serialize",
-	"_unserialize", "_pack", "_unpack", "_compress", "_uncompress", "_masters", "_redir", "getsocket",
-	"multi", "pipeline", "discard", "watch", "unwatch", "clearTransferredBytes", "getTransferredBytes",
-};
-
-static const struct { const char *name; uint8_t kind; } query_fns[] = {
-	{"PDO::query", PP_QK_PDO_QUERY},
-	{"PDO::exec", PP_QK_PDO_QUERY},
-	{"PDO::prepare", PP_QK_PDO_PREPARE},
-	{"PDOStatement::execute", PP_QK_PDO_EXECUTE},
-	{"mysqli::query", PP_QK_MY_QUERY},
-	{"mysqli::real_query", PP_QK_MY_QUERY},
-	{"mysqli_query", PP_QK_MY_QUERY_FN},
-	{"mysqli_real_query", PP_QK_MY_QUERY_FN},
-	{"mysqli::prepare", PP_QK_MY_PREPARE},
-	{"mysqli_prepare", PP_QK_MY_PREPARE_FN},
-	{"mysqli_stmt::execute", PP_QK_MY_EXECUTE},
-	{"mysqli_stmt_execute", PP_QK_MY_EXECUTE_FN},
-};
 
 enum { OP_SELECT, OP_INSERT, OP_UPDATE, OP_DELETE, OP_OTHER };
 static const char *op_names[] = {"select", "insert", "update", "delete", "other"};
 
-/* a query's shape: what the slot is named after, besides its caller */
+/* what the scanner finds */
 typedef struct {
-	uint8_t  type;      /* PP_CT_PDO or PP_CT_MYSQLI */
-	uint8_t  op;
-	uint8_t  tlen;
-	uint32_t tslot;     /* the connection's target slot, or PP_NO_SLOT */
-	uint64_t qid;       /* query_fingerprint: the statement's query_id, or PP_QID_NONE / PP_QID_OTHER */
-	uint8_t  clen;      /* Redis: the command, the operation label instead of op */
-	char     cmd[31];
-	char     table[PP_TABLE_MAX + 1];
+	uint8_t op;
+	uint8_t tlen;
+	char    table[PP_TABLE_MAX + 1];
 } shape_t;
 
 typedef struct pp_stmt {
-	const zend_object *obj;
-	uint32_t handle;
-	shape_t  shape;
+	uint64_t key;       /* the statement object, or a pgsql statement's name and connection */
+	pp_shape shape;
 } pp_stmt;
 
-typedef struct pp_qcache {
-	uint64_t key;
-	uint32_t slot;
-	uint16_t gen;
-} pp_qcache;
+#define FN 1 /* a function: the connection or statement is its first argument */
 
-uint8_t pp_query_kind(const char *name, size_t len)
+static const struct { const char *name; uint8_t kind; uint8_t type; uint8_t flags; } sql_fns[] = {
+	{"PDO::query", PP_QK_SQL_QUERY, PP_CT_PDO, 0},
+	{"PDO::exec", PP_QK_SQL_QUERY, PP_CT_PDO, 0},
+	{"PDO::prepare", PP_QK_SQL_PREPARE, PP_CT_PDO, 0},
+	{"PDOStatement::execute", PP_QK_SQL_EXECUTE, PP_CT_PDO, 0},
+	{"PDO::beginTransaction", PP_QK_TX_BEGIN, PP_CT_PDO, 0},
+	{"PDO::commit", PP_QK_TX_COMMIT, PP_CT_PDO, 0},
+	{"PDO::rollBack", PP_QK_TX_ROLLBACK, PP_CT_PDO, 0},
+	{"mysqli::query", PP_QK_SQL_QUERY, PP_CT_MYSQLI, 0},
+	{"mysqli::real_query", PP_QK_SQL_QUERY, PP_CT_MYSQLI, 0},
+	{"mysqli::multi_query", PP_QK_SQL_QUERY, PP_CT_MYSQLI, 0},
+	{"mysqli::execute_query", PP_QK_SQL_QUERY, PP_CT_MYSQLI, 0},
+	{"mysqli_query", PP_QK_SQL_QUERY, PP_CT_MYSQLI, FN},
+	{"mysqli_real_query", PP_QK_SQL_QUERY, PP_CT_MYSQLI, FN},
+	{"mysqli_multi_query", PP_QK_SQL_QUERY, PP_CT_MYSQLI, FN},
+	{"mysqli_execute_query", PP_QK_SQL_QUERY, PP_CT_MYSQLI, FN},
+	{"mysqli::prepare", PP_QK_SQL_PREPARE, PP_CT_MYSQLI, 0},
+	{"mysqli_prepare", PP_QK_SQL_PREPARE, PP_CT_MYSQLI, FN},
+	{"mysqli_stmt::execute", PP_QK_SQL_EXECUTE, PP_CT_MYSQLI, 0},
+	{"mysqli_stmt_execute", PP_QK_SQL_EXECUTE, PP_CT_MYSQLI, FN},
+	{"mysqli::begin_transaction", PP_QK_TX_BEGIN, PP_CT_MYSQLI, 0},
+	{"mysqli::commit", PP_QK_TX_COMMIT, PP_CT_MYSQLI, 0},
+	{"mysqli::rollback", PP_QK_TX_ROLLBACK, PP_CT_MYSQLI, 0},
+	{"mysqli_begin_transaction", PP_QK_TX_BEGIN, PP_CT_MYSQLI, FN},
+	{"mysqli_commit", PP_QK_TX_COMMIT, PP_CT_MYSQLI, FN},
+	{"mysqli_rollback", PP_QK_TX_ROLLBACK, PP_CT_MYSQLI, FN},
+	{"pg_query", PP_QK_PG_QUERY, PP_CT_PGSQL, 0},
+	{"pg_query_params", PP_QK_PG_QUERY, PP_CT_PGSQL, 0},
+	{"pg_prepare", PP_QK_PG_PREPARE, PP_CT_PGSQL, 0},
+	{"pg_execute", PP_QK_PG_EXECUTE, PP_CT_PGSQL, 0},
+};
+
+uint8_t pp_sql_kind(const char *name, size_t len, bool user, uint8_t *type)
 {
-	size_t pl = len >= 7 && !strncasecmp(name, "Redis::", 7) ? 7
-		: len >= 14 && !strncasecmp(name, "RedisCluster::", 14) ? 14 : 0;
-	if (pl) {
-		for (size_t i = 0; i < sizeof(redis_local) / sizeof(redis_local[0]); i++) {
-			if (strlen(redis_local[i]) == len - pl && !strncasecmp(redis_local[i], name + pl, len - pl)) {
-				return PP_QK_NONE;
-			}
-		}
-		return PP_QK_REDIS;
+	if (user) {
+		return 0;
 	}
-	for (size_t i = 0; i < sizeof(query_fns) / sizeof(query_fns[0]); i++) {
-		if (strlen(query_fns[i].name) == len && !strncasecmp(query_fns[i].name, name, len)) {
-			return query_fns[i].kind;
+	for (size_t i = 0; i < sizeof(sql_fns) / sizeof(sql_fns[0]); i++) {
+		if (strlen(sql_fns[i].name) == len && !strncasecmp(sql_fns[i].name, name, len)) {
+			*type = sql_fns[i].type;
+			return sql_fns[i].kind;
 		}
 	}
-	return PP_QK_NONE;
+	return 0;
+}
+
+/* whether a function of the table takes its connection or statement first */
+static bool is_fn(const zend_execute_data *ex)
+{
+	return !ex->func->common.scope;
 }
 
 /* ---- the SQL scanner ---- */
@@ -445,231 +428,359 @@ static uint64_t fingerprint(zend_string *sql)
 	return qid;
 }
 
+
 /* ---- prepared statements ---- */
 
-static pp_stmt *stmt_entry(const zend_object *o)
+static pp_stmt *stmt_entry(uint64_t key, bool take)
 {
-	if (!PPG(stmts) && !(PPG(stmts) = pp_lazy_alloc(PP_STMTS * sizeof(pp_stmt)))) {
-		return NULL;
-	}
-	return &PPG(stmts)[o->handle % PP_STMTS];
-}
-
-/* the shape remembered at prepare(), or NULL (prepared before queries were
- * seen, or its entry was taken by another statement since) */
-static const shape_t *stmt_shape(const zend_object *o)
-{
-	if (!o || !PPG(stmts)) {
-		return NULL;
-	}
-	const pp_stmt *e = &PPG(stmts)[o->handle % PP_STMTS];
-	return e->obj == o && e->handle == o->handle ? &e->shape : NULL;
-}
-
-/* ---- slots ---- */
-
-/* a field of a slot name "a\x1fb\x1f...": field k */
-static const char *field(const pp_slot *s, int k, size_t *len)
-{
-	const char *p = s->name, *end = s->name + s->name_len;
-	for (; k > 0 && p < end; k--) {
-		const char *sep = memchr(p, PP_LABEL_SEP, (size_t) (end - p));
-		p = sep ? sep + 1 : end;
-	}
-	const char *sep = memchr(p, PP_LABEL_SEP, (size_t) (end - p));
-	*len = (size_t) ((sep ? sep : end) - p);
-	return p;
-}
-
-static void put(char *name, size_t *n, const char *s, size_t len)
-{
-	if (*n + len > PP_NAME_MAX) {
-		len = PP_NAME_MAX - *n;
-	}
-	memcpy(name + *n, s, len);
-	*n += len;
-}
-
-/*
- * The slot of a shape run by caller: "type\x1ftarget\x1foperation\x1ftable\x1fcaller".
- * Found through the thread's direct-mapped cache; the name is built only on
- * a miss, and checked against the slot's gen so a recycled slot is claimed again.
- */
-static pp_slot *query_slot(const shape_t *q, const zend_function *caller)
-{
-	uint64_t th = q->tslot == PP_NO_SLOT ? 3 : __atomic_load_n(&pp_slots[q->tslot].hash, __ATOMIC_RELAXED);
-	uint64_t key = pp_mix(pp_fnv1a(q->table, q->tlen) ^ ((uint64_t) q->op << 56) ^ ((uint64_t) q->type << 48)
-			^ (q->clen ? pp_mix(pp_fnv1a(q->cmd, q->clen)) : 0))
-		^ pp_mix(th) ^ pp_mix(caller ? pp_function_key(caller) : 5) ^ pp_mix(q->qid * 7 + 11);
-	key |= 1;
-	if (!PPG(qcache) && !(PPG(qcache) = pp_lazy_alloc(PP_QCACHE * sizeof(pp_qcache)))) {
-		return &pp_slots[PP_QUERY_OTHER]; /* no memory for the cache: counted, as "other" */
-	}
-	pp_qcache *c = &PPG(qcache)[key % PP_QCACHE];
-	if (c->key == key && (c->slot < PP_FIRST_NAMED
-			|| (uint16_t) __atomic_load_n(&pp_slots[c->slot].gen, __ATOMIC_RELAXED) == c->gen)) {
-		return &pp_slots[c->slot];
-	}
-
-	char name[PP_NAME_MAX + 1], cname[PP_NAME_MAX + 1];
-	size_t n = 0, tl = 0;
-	const char *t = pp_conn_type_name(q->type);
-	put(name, &n, t, strlen(t));
-	put(name, &n, "\x1f", 1);
-	if (q->tslot != PP_NO_SLOT) { /* the connection slot is "type\x1ftarget\x1f0|1" */
-		const char *target = field(&pp_slots[q->tslot], 1, &tl);
-		put(name, &n, target, tl);
-	}
-	put(name, &n, "\x1f", 1);
-	if (q->clen) {
-		put(name, &n, q->cmd, q->clen);
-	} else {
-		put(name, &n, op_names[q->op], strlen(op_names[q->op]));
-	}
-	put(name, &n, "\x1f", 1);
-	put(name, &n, q->table, q->tlen);
-	put(name, &n, "\x1f", 1);
-	if (pp_stmt_texts) { /* "query_id\x1f": 12 hex digits, "other" or "", before the caller,
-	                      * so caller="other" groups keep it */
-		static const char hex[] = "0123456789abcdef";
-		char id[12];
-		if (q->qid == PP_QID_OTHER) {
-			put(name, &n, "other", 5);
-		} else if (q->qid != PP_QID_NONE) {
-			for (int k = 0; k < 12; k++) {
-				id[k] = hex[(q->qid >> (44 - 4 * k)) & 15];
-			}
-			put(name, &n, id, 12);
+	if (!PPG(stmts)) {
+		if (!take || !(PPG(stmts) = pp_lazy_alloc(PP_STMTS * sizeof(pp_stmt)))) {
+			return NULL;
 		}
-		put(name, &n, "\x1f", 1);
 	}
-	if (caller) {
-		size_t cl = pp_display_name(caller, cname);
-		put(name, &n, cname, cl);
-	}
-	uint32_t idx = pp_shm_claim(name, n, 0, PP_KIND_QUERY);
-	c->key = key;
-	c->slot = idx;
-	c->gen = (uint16_t) __atomic_load_n(&pp_slots[idx].gen, __ATOMIC_RELAXED);
-	return &pp_slots[idx];
+	pp_stmt *e = &PPG(stmts)[pp_mix(key) % PP_STMTS];
+	return take || e->key == key ? e : NULL;
 }
 
-static const zend_object *arg_obj(zend_execute_data *ex, uint32_t n)
+static uint64_t obj_key(const zend_object *o)
 {
-	zval *z = pp_arg(ex, n);
-	return z && Z_TYPE_P(z) == IS_OBJECT ? Z_OBJ_P(z) : NULL;
+	return ((uint64_t) (uintptr_t) o << 1) ^ ((uint64_t) o->handle << 48) ^ 1;
 }
 
-static const zend_object *this_obj(zend_execute_data *ex)
+/* a pgsql statement: its name on its connection */
+static uint64_t pg_key(zval *conn, zval *name)
 {
-	return Z_TYPE(ex->This) == IS_OBJECT ? Z_OBJ(ex->This) : NULL;
+	uint64_t c = conn && Z_TYPE_P(conn) == IS_OBJECT ? (uint64_t) (uintptr_t) Z_OBJ_P(conn)
+		: conn && Z_TYPE_P(conn) == IS_RESOURCE ? (uint64_t) Z_RES_HANDLE_P(conn) : 0;
+	return (pp_fnv1a(Z_STRVAL_P(name), Z_STRLEN_P(name)) ^ pp_mix(c + 7)) | 2;
 }
 
-/* the shape of a query whose SQL is argument n, run on connection conn */
-static bool shape_of(zend_execute_data *ex, uint32_t n, const zend_object *conn, uint8_t type, shape_t *q)
+/* ---- shapes ---- */
+
+static void set_sql(pp_op *op, zval *z)
 {
-	zval *z = pp_arg(ex, n);
 	if (!z || Z_TYPE_P(z) != IS_STRING) {
-		return false;
+		PP_SET_OP(&op->q, "other", 5);
+		return;
 	}
-	q->type = type;
-	q->clen = 0;
-	q->tslot = pp_conn_target_of(conn);
-	sql_shape(Z_STRVAL_P(z), Z_STRLEN_P(z), q);
-	q->qid = pp_stmt_texts ? fingerprint(Z_STR_P(z)) : PP_QID_NONE;
-	return true;
+	shape_t s;
+	sql_shape(Z_STRVAL_P(z), Z_STRLEN_P(z), &s);
+	PP_SET_OP(&op->q, op_names[s.op], strlen(op_names[s.op]));
+	PP_SET_RES(&op->q, s.table, s.tlen);
+	op->q.qid = pp_stmt_texts ? fingerprint(Z_STR_P(z)) : PP_QID_NONE;
 }
 
-/*
- * The end of a call of a query function (observed, with queries on). A
- * prepare only remembers the statement's shape; a query or an execute is
- * counted. An execute whose statement wasn't seen prepared counts with
- * operation="other": the totals stay right.
- */
-void pp_query_end(zend_execute_data *ex, zval *retval, uint8_t kind, uint8_t status, uint64_t ns, bool timed,
-	const zend_function *caller)
+static void set_conn(pp_op *op, zend_object *conn)
 {
-	shape_t q;
-	const shape_t *qp = &q;
-	const zend_object *st = NULL;
+	op->obj = conn;
+	op->q.tslot = pp_conn_target_of(conn);
+}
 
-	switch (kind) {
-		case PP_QK_PDO_PREPARE:
-		case PP_QK_MY_PREPARE:
-		case PP_QK_MY_PREPARE_FN: {
-			bool fn = kind == PP_QK_MY_PREPARE_FN;
-			if (!retval || Z_TYPE_P(retval) != IS_OBJECT
-					|| !shape_of(ex, fn ? 2 : 1, fn ? arg_obj(ex, 1) : this_obj(ex),
-						kind == PP_QK_PDO_PREPARE ? PP_CT_PDO : PP_CT_MYSQLI, &q)) {
-				return;
+/* pgsql functions take an optional connection first: a string there is the SQL or the name */
+static zval *pg_args(zend_execute_data *ex, zval **conn)
+{
+	zval *a1 = pp_arg(ex, 1);
+	if (a1 && Z_TYPE_P(a1) != IS_STRING) {
+		*conn = a1;
+		return pp_arg(ex, 2);
+	}
+	*conn = NULL;
+	return a1;
+}
+
+void pp_sql_begin(pp_op *op, zend_execute_data *ex)
+{
+	/* the client, from the class or function name: PDO*, mysqli*, pg_* */
+	const zend_string *n = ex->func->common.scope ? ex->func->common.scope->name : ex->func->common.function_name;
+	char c0 = ZSTR_LEN(n) > 1 ? (char) (ZSTR_VAL(n)[0] | 32) : 0, c1 = ZSTR_LEN(n) > 1 ? (char) (ZSTR_VAL(n)[1] | 32) : 0;
+	op->q.type = c0 == 'm' ? PP_CT_MYSQLI : c1 == 'g' ? PP_CT_PGSQL : PP_CT_PDO;
+	bool fn = is_fn(ex);
+
+	switch (op->kind) {
+		case PP_QK_SQL_QUERY:
+		case PP_QK_SQL_PREPARE:
+			set_conn(op, fn ? pp_arg_obj(ex, 1) : pp_this(ex));
+			set_sql(op, pp_arg(ex, fn ? 2 : 1));
+			if (op->kind == PP_QK_SQL_PREPARE) {
+				op->flags |= PP_OPF_SKIP; /* remembered for its executes */
 			}
-			pp_stmt *e = stmt_entry(Z_OBJ_P(retval));
-			if (!e) {
-				return;
+			return;
+		case PP_QK_SQL_EXECUTE: {
+			zend_object *st = fn ? pp_arg_obj(ex, 1) : pp_this(ex);
+			pp_stmt *e = st ? stmt_entry(obj_key(st), false) : NULL;
+			op->obj = st;
+			if (e) {
+				op->q = e->shape;
+			} else { /* prepared before queries were seen, or its entry was taken since */
+				PP_SET_OP(&op->q, "other", 5);
 			}
-			e->obj = Z_OBJ_P(retval);
-			e->handle = Z_OBJ_P(retval)->handle;
-			e->shape = q;
 			return;
 		}
-		case PP_QK_PDO_QUERY:
-		case PP_QK_MY_QUERY:
-			if (!shape_of(ex, 1, this_obj(ex), kind == PP_QK_PDO_QUERY ? PP_CT_PDO : PP_CT_MYSQLI, &q)) {
-				return;
+		case PP_QK_PG_QUERY:
+		case PP_QK_PG_PREPARE: {
+			zval *conn, *a = pg_args(ex, &conn);
+			if (conn && Z_TYPE_P(conn) == IS_OBJECT) {
+				set_conn(op, Z_OBJ_P(conn));
+			} else {
+				op->q.tslot = pp_conn_target_zv(conn); /* a resource on PHP 7 */
+			}
+			if (op->kind == PP_QK_PG_PREPARE) {
+				op->flags |= PP_OPF_SKIP;
+				zval *sql = pp_arg(ex, conn ? 3 : 2);
+				set_sql(op, sql);
+				op->aux = a && Z_TYPE_P(a) == IS_STRING ? pg_key(conn, a) : 0;
+			} else {
+				set_sql(op, a);
+			}
+			return;
+		}
+		case PP_QK_PG_EXECUTE: {
+			zval *conn, *name = pg_args(ex, &conn);
+			pp_stmt *e = name && Z_TYPE_P(name) == IS_STRING ? stmt_entry(pg_key(conn, name), false) : NULL;
+			if (e) {
+				op->q = e->shape;
+			} else {
+				PP_SET_OP(&op->q, "other", 5);
+				op->q.tslot = pp_conn_target_zv(conn);
+			}
+			if (conn && Z_TYPE_P(conn) == IS_OBJECT) {
+				op->obj = Z_OBJ_P(conn);
+			}
+			return;
+		}
+		case PP_QK_TX_BEGIN:
+		case PP_QK_TX_COMMIT:
+		case PP_QK_TX_ROLLBACK:
+			set_conn(op, fn ? pp_arg_obj(ex, 1) : pp_this(ex));
+			if (op->kind == PP_QK_TX_BEGIN) {
+				PP_SET_OP(&op->q, "begin", 5);
+			} else if (op->kind == PP_QK_TX_COMMIT) {
+				PP_SET_OP(&op->q, "commit", 6);
+			} else {
+				PP_SET_OP(&op->q, "rollback", 8);
+			}
+			return;
+	}
+}
+
+/* ---- errors ---- */
+
+/* a bounded name for a failed statement: from its SQLSTATE, and the driver's
+ * own code where the SQLSTATE says too little (MySQL's HY000) */
+static const char *sqlstate_kind(const char *st, size_t len, long code)
+{
+	switch (code) {
+		case 1205: case 3572: return "lock_timeout";   /* lock wait timeout, NOWAIT */
+		case 1213: return "deadlock";
+		case 2002: case 2003: case 2006: case 2013: case 2055: return "connection";
+		case 3024: return "timeout";                    /* max_execution_time */
+	}
+	if (len < 2) {
+		return NULL;
+	}
+	if (len >= 5 && !strncmp(st, "55P03", 5)) {
+		return "lock_timeout";
+	}
+	if (len >= 5 && !strncmp(st, "57014", 5)) {
+		return "timeout";                               /* statement_timeout, a cancel */
+	}
+	if (!strncmp(st, "40", 2)) {
+		return "deadlock";                              /* deadlock, serialization failure */
+	}
+	if (!strncmp(st, "08", 2) || !strncmp(st, "57P", 3)) {
+		return "connection";
+	}
+	if (!strncmp(st, "23", 2)) {
+		return "constraint";
+	}
+	if (!strncmp(st, "42", 2)) {
+		return "syntax_or_access";
+	}
+	if (!strncmp(st, "22", 2)) {
+		return "data";
+	}
+	if (!strncmp(st, "53", 2)) {
+		return "resources";
+	}
+	return "other";
+}
+
+/* [SQLSTATE, driver code, message] as errorInfo() gives it */
+static const char *from_info(zval *info)
+{
+	if (!info || Z_TYPE_P(info) != IS_ARRAY) {
+		return NULL;
+	}
+	zval *st = zend_hash_index_find(Z_ARRVAL_P(info), 0);
+	zval *code = zend_hash_index_find(Z_ARRVAL_P(info), 1);
+	if (!st || Z_TYPE_P(st) != IS_STRING) {
+		return NULL;
+	}
+	if (!strcmp(Z_STRVAL_P(st), "00000")) {
+		return NULL;
+	}
+	return sqlstate_kind(Z_STRVAL_P(st), Z_STRLEN_P(st), code && Z_TYPE_P(code) == IS_LONG ? (long) Z_LVAL_P(code) : 0);
+}
+
+static const char *exception_kind(zend_object *exc)
+{
+	const char *k = from_info(pp_prop(exc, "errorInfo", 9)); /* PDOException */
+	if (k) {
+		return k;
+	}
+	zval *st = pp_prop(exc, "sqlstate", 8);                     /* mysqli_sql_exception */
+	zval *code = pp_prop(exc, "code", 4);
+	long c = code && Z_TYPE_P(code) == IS_LONG ? (long) Z_LVAL_P(code) : 0;
+	if (st && Z_TYPE_P(st) == IS_STRING) {
+		k = sqlstate_kind(Z_STRVAL_P(st), Z_STRLEN_P(st), c);
+	} else if (code && Z_TYPE_P(code) == IS_STRING) {             /* a PDOException's code is its SQLSTATE */
+		k = sqlstate_kind(Z_STRVAL_P(code), Z_STRLEN_P(code), 0);
+	}
+	return k && strcmp(k, "other") ? k : pp_error_kind(exc);
+}
+
+static bool has(const char *hay, size_t n, const char *needle)
+{
+	size_t l = strlen(needle);
+	for (size_t i = 0; i + l <= n; i++) {
+		if (!strncasecmp(hay + i, needle, l)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* pgsql reports a failed query by false and a message only: its wording */
+static const char *pg_message_kind(zend_object *conn)
+{
+	zval arg, rv;
+	ZVAL_OBJ(&arg, conn);
+	if (!pp_call_function("pg_last_error", 1, &arg, &rv)) {
+		return "other";
+	}
+	const char *k = "other";
+	if (Z_TYPE(rv) == IS_STRING) {
+		const char *m = Z_STRVAL(rv);
+		size_t n = Z_STRLEN(rv) < 256 ? Z_STRLEN(rv) : 256;
+		k = has(m, n, "constraint") ? "constraint"
+			: has(m, n, "deadlock") || has(m, n, "could not serialize") ? "deadlock"
+			: has(m, n, "lock timeout") || has(m, n, "could not obtain lock") ? "lock_timeout"
+			: has(m, n, "statement timeout") || has(m, n, "canceling statement") ? "timeout"
+			: has(m, n, "syntax error") || has(m, n, "does not exist") || has(m, n, "permission denied") ? "syntax_or_access"
+			: has(m, n, "invalid input") || has(m, n, "out of range") ? "data"
+			: has(m, n, "connection") || has(m, n, "server closed") ? "connection" : "other";
+	}
+	zval_ptr_dtor(&rv);
+	return k;
+}
+
+/* a failure reported by the result: the connection's or statement's own error */
+static const char *object_kind(zend_object *o)
+{
+	if (!o) {
+		return "other";
+	}
+	zval rv;
+	if (pp_class_is(o->ce, "pgsql\\connection", 16)) {
+		return pg_message_kind(o);
+	}
+	if (pp_class_is(o->ce, "pdo", 3) || pp_class_is(o->ce, "pdostatement", 12)) {
+		if (pp_call_method(o, "errorinfo", 0, NULL, &rv)) {
+			const char *k = from_info(&rv);
+			zval_ptr_dtor(&rv);
+			return k ? k : "other";
+		}
+		return "other";
+	}
+	if (pp_class_is(o->ce, "mysqli", 6) || pp_class_is(o->ce, "mysqli_stmt", 11)) {
+		zval st, no;
+#if PHP_VERSION_ID >= 80000
+		zval *s = zend_read_property(o->ce, o, "sqlstate", 8, 1, &st);
+		zval *n = zend_read_property(o->ce, o, "errno", 5, 1, &no);
+#else
+		zval obj;
+		ZVAL_OBJ(&obj, o);
+		zval *s = zend_read_property(o->ce, &obj, "sqlstate", 8, 1, &st);
+		zval *n = zend_read_property(o->ce, &obj, "errno", 5, 1, &no);
+#endif
+		const char *k = s && Z_TYPE_P(s) == IS_STRING
+			? sqlstate_kind(Z_STRVAL_P(s), Z_STRLEN_P(s), n && Z_TYPE_P(n) == IS_LONG ? (long) Z_LVAL_P(n) : 0)
+			: NULL;
+		if (s == &st) {
+			zval_ptr_dtor(&st);
+		}
+		if (n == &no) {
+			zval_ptr_dtor(&no);
+		}
+		if (EG(exception)) {
+			zend_clear_exception();
+		}
+		return k ? k : "other";
+	}
+	return "other";
+}
+
+void pp_sql_end(pp_op *op, zval *retval, uint8_t *status, uint64_t end_ns)
+{
+	bool ok = *status == PP_OK;
+	if (ok && retval && Z_TYPE_P(retval) == IS_FALSE) {
+		op->flags |= PP_OPF_FAILED;
+	}
+	switch (op->kind) {
+		case PP_QK_SQL_PREPARE:
+		case PP_QK_PG_PREPARE: {
+			bool good = ok && retval && Z_TYPE_P(retval) != IS_FALSE && Z_TYPE_P(retval) != IS_NULL;
+			uint64_t key = op->kind == PP_QK_PG_PREPARE ? op->aux
+				: retval && Z_TYPE_P(retval) == IS_OBJECT ? obj_key(Z_OBJ_P(retval)) : 0;
+			pp_stmt *e = good && key ? stmt_entry(key, true) : NULL;
+			if (e) {
+				e->key = key;
+				e->shape = op->q;
+			}
+			return;
+		}
+		case PP_QK_TX_BEGIN:
+			if (ok && !(op->flags & PP_OPF_FAILED)) {
+				pp_cobj *c = pp_cobj_take(op->obj);
+				if (c) {
+					c->t0 = op->start_ns;
+				}
 			}
 			break;
-		case PP_QK_MY_QUERY_FN:
-			if (!shape_of(ex, 2, arg_obj(ex, 1), PP_CT_MYSQLI, &q)) {
-				return;
-			}
-			break;
-		case PP_QK_PDO_EXECUTE:
-		case PP_QK_MY_EXECUTE:
-		case PP_QK_MY_EXECUTE_FN:
-			st = kind == PP_QK_MY_EXECUTE_FN ? arg_obj(ex, 1) : this_obj(ex);
-			qp = stmt_shape(st);
-			if (!qp) {
-				memset(&q, 0, sizeof(q));
-				q.type = kind == PP_QK_PDO_EXECUTE ? PP_CT_PDO : PP_CT_MYSQLI;
-				q.op = OP_OTHER;
-				q.tslot = PP_NO_SLOT;
-				qp = &q;
-			}
-			break;
-		case PP_QK_REDIS: {
-			/* the command is the method's name, lowercased: get, hgetall, ... */
-			const zend_string *fn = ex->func->common.function_name;
-			memset(&q, 0, sizeof(q));
-			q.type = PP_CT_REDIS;
-			q.op = OP_OTHER;
-			q.tslot = pp_conn_target_of(this_obj(ex));
-			q.clen = (uint8_t) (fn && ZSTR_LEN(fn) < sizeof(q.cmd) ? ZSTR_LEN(fn) : 0);
-			for (uint8_t k = 0; k < q.clen; k++) {
-				char c = ZSTR_VAL(fn)[k];
-				q.cmd[k] = (char) (c >= 'A' && c <= 'Z' ? c + 32 : c);
-			}
-			if (!q.clen) {
-				memcpy(q.cmd, "other", 5);
-				q.clen = 5;
+		case PP_QK_TX_COMMIT:
+		case PP_QK_TX_ROLLBACK: {
+			pp_cobj *c = pp_cobj_find(op->obj);
+			if (c && c->t0) {
+				pp_shape t = op->q;
+				PP_SET_OP(&t, "transaction", 11);
+				PP_SET_RES(&t, op->kind == PP_QK_TX_COMMIT ? "commit" : "rollback",
+					op->kind == PP_QK_TX_COMMIT ? 6 : 8);
+				uint8_t st = (op->flags & PP_OPF_FAILED) && *status == PP_OK ? PP_EXCEPTION : *status;
+				pp_op e;
+				memset(&e, 0, offsetof(pp_op, q));
+				if (st == PP_EXCEPTION) {
+					e.err = EG(exception) ? exception_kind(EG(exception)) : object_kind(op->obj);
+				}
+				pp_client_emit(&t, op->caller, st, end_ns - c->t0, &e);
+				c->t0 = 0;
 			}
 			break;
 		}
 		default:
-			return;
+			break;
 	}
-
-	pp_count(query_slot(qp, caller), status, ns, timed);
+	if (EG(exception) && *status == PP_EXCEPTION) {
+		op->err = exception_kind(EG(exception));
+	} else if (op->flags & PP_OPF_FAILED) {
+		op->err = object_kind(op->obj);
+	}
 }
 
-void pp_query_free(void)
+void pp_sql_free(void)
 {
 	if (PPG(stmts)) {
 		pp_lazy_free(PPG(stmts), PP_STMTS * sizeof(pp_stmt));
 		PPG(stmts) = NULL;
-	}
-	if (PPG(qcache)) {
-		pp_lazy_free(PPG(qcache), PP_QCACHE * sizeof(pp_qcache));
-		PPG(qcache) = NULL;
 	}
 	if (PPG(fpbuf)) {
 		pefree(PPG(fpbuf), 1);

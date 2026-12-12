@@ -17,7 +17,7 @@ if test "$PHP_PHP_PROMETHEUS" != "no"; then
   AC_MSG_RESULT([yes])
 
   PHP_NEW_EXTENSION(php_prometheus,
-    [src/php_prometheus.c src/pp_shm.c src/pp_names.c src/pp_hooks.c src/pp_runtime.c src/pp_http.c src/pp_scrape.c src/pp_conn.c src/pp_query.c],
+    [src/php_prometheus.c src/pp_shm.c src/pp_names.c src/pp_hooks.c src/pp_runtime.c src/pp_http.c src/pp_scrape.c src/pp_conn.c src/pp_client.c src/pp_query.c src/pp_redis.c src/pp_queue.c],
     $ext_shared,, [-DZEND_ENABLE_STATIC_TSRMLS_CACHE=1 -D_GNU_SOURCE -fvisibility=hidden -Wall -Wextra])
   PHP_ADD_BUILD_DIR([$ext_builddir/src])
   PHP_ADD_INCLUDE([$ext_srcdir/src])

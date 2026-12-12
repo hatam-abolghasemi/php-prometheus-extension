@@ -684,8 +684,8 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	if (pp_cfg.connections && f->type == ZEND_INTERNAL_FUNCTION) {
 		r.conn = pp_conn_kind(name, len);
 	}
-	if (pp_cfg.queries && f->type == ZEND_INTERNAL_FUNCTION) {
-		r.query = pp_query_kind(name, len);
+	if (pp_cfg.queries && pp_cfg.clients) {
+		r.query = pp_client_kind(name, len, f->type == ZEND_USER_FUNCTION);
 	}
 	if (pp_cfg.entrypoints) {
 		if (glob_any(&pp_cfg.entry_callers, name, len)) {

@@ -76,6 +76,8 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.queries",         "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.max_queries",     "512",           PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.query_fingerprint", "0",           PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.clients",         "auto",          PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.clients_disabled", "",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.last_duration",   "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.gauge_expiry",    "15",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.slot_idle_expiry", "300",         PHP_INI_SYSTEM, NULL)
@@ -619,6 +621,16 @@ static void parse_config(void)
 	pp_cfg.queries = ini_bool("php_prometheus.queries", false);
 	pp_cfg.max_queries = pp_cfg.queries ? ini_uint("php_prometheus.max_queries", 16, 4096, 512) : 0; /* no region when off */
 	pp_cfg.query_fingerprint = ini_bool("php_prometheus.query_fingerprint", false) && pp_cfg.queries;
+	int cbad = pp_client_config(ini("php_prometheus.clients"), ini("php_prometheus.clients_disabled"));
+	if (cbad & 1) {
+		bad("php_prometheus.clients", ini("php_prometheus.clients"),
+			"\"auto\" or a comma-separated list of pdo, mysqli, pgsql, redis, predis, amqp, amqplib, rdkafka",
+			"\"auto\"");
+	}
+	if (cbad & 2) {
+		bad("php_prometheus.clients_disabled", ini("php_prometheus.clients_disabled"),
+			"a comma-separated list of pdo, mysqli, pgsql, redis, predis, amqp, amqplib, rdkafka", "none");
+	}
 	pp_cfg.entry_histogram = ini_bool("php_prometheus.entrypoint_histogram", false);
 	pp_cfg.entry_errors = ini_bool("php_prometheus.entrypoint_errors", true) && pp_cfg.entrypoints;
 	pp_cfg.entry_exceptions = ini_bool("php_prometheus.entrypoint_exceptions", false) && pp_cfg.entrypoints;
@@ -676,7 +688,8 @@ static void build_startup_line(void)
 		"php_prometheus " PHP_PROMETHEUS_VERSION ": PHP %s, type=%s, function_hook=%s (%s), listen=%s%s, "
 		"functions=%s%s, function_metrics=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s, "
 		"flush_interval=%s%s, gauge_expiry=%s%s, slot_idle_expiry=%s%s, "
-		"entrypoint_callers=\"%s\"%s, entrypoints=\"%s\"%s, caller_categories=\"%s\"%s, linger=%s%s\n",
+		"entrypoint_callers=\"%s\"%s, entrypoints=\"%s\"%s, caller_categories=\"%s\"%s, linger=%s%s, "
+		"queries=%s, clients=%s%s, clients_disabled=\"%s\"\n",
 		pp_cfg.php_version, *pp_cfg.type ? pp_cfg.type : "none",
 		pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer", hook_reason,
 		ini("php_prometheus.listen"), dflt("php_prometheus.listen", DEFAULT_LISTEN),
@@ -695,7 +708,9 @@ static void build_startup_line(void)
 		dflt("php_prometheus.entrypoints", ""),
 		pp_cfg.caller_cats ? ini("php_prometheus.caller_categories") : "",
 		dflt("php_prometheus.caller_categories", ""),
-		lg, dflt("php_prometheus.linger", "0"));
+		lg, dflt("php_prometheus.linger", "0"),
+		pp_cfg.queries ? "1" : "0", ini("php_prometheus.clients"), dflt("php_prometheus.clients", "auto"),
+		ini("php_prometheus.clients_disabled"));
 }
 
 static PHP_GINIT_FUNCTION(php_prometheus)
@@ -779,6 +794,7 @@ static PHP_RINIT_FUNCTION(php_prometheus)
 	PPG(depth) = 0;
 	PPG(bailing) = false;
 	PPG(cdepth) = 0;
+	PPG(nops) = 0;
 	PPG(quiet) = false;
 	if (pp_cfg.run_metrics && __atomic_load_n(&pp_hdr->run_state, __ATOMIC_ACQUIRE) == 0) {
 		uint32_t zero = 0; /* the first request of the group is the run */
@@ -814,6 +830,9 @@ static PHP_RSHUTDOWN_FUNCTION(php_prometheus)
 	PPG(depth) = 0;
 	PPG(bailing) = false;
 	PPG(cdepth) = 0;
+	if (PPG(nops)) {
+		pp_client_reset();
+	}
 	PPG(quiet) = false;
 	return SUCCESS;
 }

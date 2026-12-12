@@ -333,14 +333,14 @@ void pp_running_forget(void)
  * entry_only: the call is an entrypoint whose function is not observed
  * (excluded): it gets a transparent frame, for the entrypoint's metrics only.
  */
-static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
+/*
+ * The first hook in a new process (any call: an observed one, a connect, a
+ * client operation) registers it and drops what the parent held. Every hook
+ * checks, not only observed calls: a connection opened before the process's
+ * first observed call would otherwise be taken for the parent's and dropped.
+ */
+void pp_note_fork(void)
 {
-	if (UNEXPECTED(PPG(quiet))) {
-		return; /* the extension's own calls (curl_getinfo, ...) */
-	}
-	/* a call starting means execution goes on: no bailout in progress */
-	PPG(bailing) = false;
-
 	if (UNEXPECTED(*pp_fork_flag == 0)
 			&& __atomic_exchange_n(pp_fork_flag, 1, __ATOMIC_RELAXED) == 0) {
 		/* first call in this process; the exchange lets only one of the
@@ -356,6 +356,17 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 		PPG(calls_since_pid_check) = 0;
 		pp_shm_register_pid(); /* no WIPEONFORK: catch forks now and then */
 	}
+}
+
+static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
+{
+	if (UNEXPECTED(PPG(quiet))) {
+		return; /* the extension's own calls (curl_getinfo, ...) */
+	}
+	/* a call starting means execution goes on: no bailout in progress */
+	PPG(bailing) = false;
+
+	pp_note_fork();
 
 	if (UNEXPECTED(PPG(depth) >= PPG(cap))) {
 		return; /* counted at end as untimed */
@@ -462,6 +473,18 @@ static void pp_begin_impl(zend_execute_data *ex, bool entry_only)
 static void pp_begin(zend_execute_data *ex)
 {
 	pp_begin_impl(ex, false);
+}
+
+uint8_t pp_outcome(void)
+{
+	return outcome();
+}
+
+const zend_function *pp_caller_of(const zend_execute_data *ex)
+{
+	int32_t any;
+	int32_t p = PPG(frames) ? find_parent(ex, &any) : -1;
+	return p >= 0 ? PPG(frames)[p].func : NULL;
 }
 
 /*
@@ -571,6 +594,37 @@ void pp_count(pp_slot *s, uint8_t status, uint64_t ns, bool timed)
 	if (timed) {
 		ACC(d, timed, 1);
 		ACC(d, sum_ns, ns);
+	}
+}
+
+void pp_count_op(pp_slot *s, uint8_t status, uint64_t ns, bool timed, uint64_t msgs, uint64_t bytes,
+	uint64_t misses, uint64_t redeliv)
+{
+	pp_counts *d = acc(s);
+	ACC(d, calls[status], 1);
+	if (timed) {
+		ACC(d, timed, 1);
+		ACC(d, sum_ns, ns);
+		if (pp_cfg.last_duration) {
+			if (EXPECTED(!pp_cfg.flush_ns)) {
+				__atomic_store_n(&s->last_ns, ns ? ns : 1, __ATOMIC_RELAXED);
+			} else {
+				d->last_ns = ns ? ns : 1; /* 0 means "none": a 0 ns operation is 1 ns */
+			}
+		}
+	}
+	/* what an operation moved, in the counters a client slot doesn't use otherwise */
+	if (msgs) {
+		ACC(d, mem_peak, msgs);
+	}
+	if (bytes) {
+		ACC(d, mem_retained, bytes);
+	}
+	if (misses) {
+		ACC(d, in_bytes, misses);
+	}
+	if (redeliv) {
+		ACC(d, out_bytes, redeliv);
 	}
 }
 
@@ -854,11 +908,6 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 		pp_count(pp_caller_slot(func, e, parent >= 0 ? fr[parent].func : NULL), status, end - f->start_ns,
 			(f->flags & PP_FR_TIMED) != 0);
 	}
-	/* queries: the call's SQL shape, by the same caller */
-	if (UNEXPECTED(e->query)) {
-		pp_query_end((zend_execute_data *) ex, retval, e->query, status, end - f->start_ns,
-			(f->flags & PP_FR_TIMED) != 0, parent >= 0 ? fr[parent].func : NULL);
-	}
 	if (UNEXPECTED(f->flags & PP_FR_ENTRY)) {
 		record_entry(fr, f, status, end, cpu_end);
 	}
@@ -887,6 +936,9 @@ void pp_abort_all(void)
 		zend_execute_data *ex = (zend_execute_data *) PPG(conns)[PPG(cdepth) - 1].ex;
 		pp_conn_end(ex, ex->func, NULL, PPG(cache) ? pp_resolve(ex->func)->conn : 0);
 	}
+	if (pp_cfg.hook == PP_HOOK_EXECUTE) {
+		pp_client_abort_all();
+	}
 }
 
 #if PHP_VERSION_ID >= 80000
@@ -903,27 +955,39 @@ static void pp_end_ep(zend_execute_data *ex, zval *retval)
 	pp_end_fn(ex, ex->func, retval, true);
 }
 
-/* connect functions and curl transfer ends: _c when not observed as a function */
-static void pp_begin_c(zend_execute_data *ex)
+/* connect functions, curl transfer ends and client operations: hooked whether
+ * or not they are observed as functions */
+static void pp_begin_any(zend_execute_data *ex)
 {
-	pp_conn_begin(ex);
+	const pp_centry *e = pp_resolve(ex->func);
+	uint8_t query = e->query, conn = e->conn;
+	bool observed = !(e->flags & PP_CE_EXCLUDED);
+	if (query) {
+		pp_client_begin(ex, query);
+	}
+	if (conn) {
+		pp_conn_begin(ex);
+	}
+	if (observed) {
+		pp_begin(ex);
+	}
 }
 
-static void pp_end_c(zend_execute_data *ex, zval *retval)
+static void pp_end_any(zend_execute_data *ex, zval *retval)
 {
-	pp_conn_end(ex, ex->func, retval, pp_resolve(ex->func)->conn);
-}
-
-static void pp_begin_cx(zend_execute_data *ex)
-{
-	pp_conn_begin(ex);
-	pp_begin(ex);
-}
-
-static void pp_end_cx(zend_execute_data *ex, zval *retval)
-{
-	pp_end(ex, retval);
-	pp_conn_end(ex, ex->func, retval, pp_resolve(ex->func)->conn);
+	const pp_centry *e = pp_resolve(ex->func);
+	uint8_t query = e->query, conn = e->conn;
+	bool observed = !(e->flags & PP_CE_EXCLUDED);
+	/* e may move from here: pp_end can grow the cache */
+	if (observed) {
+		pp_end(ex, retval);
+	}
+	if (conn) {
+		pp_conn_end(ex, ex->func, retval, conn);
+	}
+	if (query) {
+		pp_client_end(ex, retval);
+	}
 }
 
 /* Called once per function per request (the engine clears the install state
@@ -940,9 +1004,8 @@ static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
 		return none;
 	}
 	const pp_centry *e = pp_resolve(f);
-	if (UNEXPECTED(e->conn)) {
-		return (e->flags & PP_CE_EXCLUDED) ? (zend_observer_fcall_handlers){pp_begin_c, pp_end_c}
-			: (zend_observer_fcall_handlers){pp_begin_cx, pp_end_cx};
+	if (UNEXPECTED(e->conn || e->query)) {
+		return (zend_observer_fcall_handlers){pp_begin_any, pp_end_any};
 	}
 	if (e->flags & PP_CE_EXCLUDED) {
 		/* not observed, but an entrypoint (a controller outside the app's
@@ -982,7 +1045,34 @@ static void pp_execute_ex(zend_execute_data *ex)
 		prev_execute_ex(ex);
 		return;
 	}
-	if (pp_resolve(f)->flags & PP_CE_EXCLUDED) {
+	const pp_centry *ce = pp_resolve(f);
+	uint8_t query = ce->query;
+	if (UNEXPECTED(query)) {
+		/* a client library's operation (Predis, php-amqplib): ex is freed by the
+		 * return, so its end matches by pointer only */
+		zval tmp, *crv = NULL;
+		ZVAL_UNDEF(&tmp);
+		if (!(f->common.fn_flags & ZEND_ACC_GENERATOR)) {
+			/* an unused result is freed by the return: keep it for the end */
+			if (!ex->return_value) {
+				ex->return_value = &tmp;
+			}
+			crv = ex->return_value;
+		}
+		bool observed = !(ce->flags & PP_CE_EXCLUDED);
+		pp_client_begin(ex, query);
+		if (observed) {
+			pp_begin(ex);
+		}
+		prev_execute_ex(ex);
+		if (observed) {
+			pp_end_fn(ex, f, crv == &tmp ? NULL : crv, false);
+		}
+		pp_client_end(ex, crv);
+		zval_ptr_dtor(&tmp);
+		return;
+	}
+	if (ce->flags & PP_CE_EXCLUDED) {
 		if (UNEXPECTED(pp_cfg.entrypoints) && entry_call(ex)) {
 			pp_begin_impl(ex, true); /* an entrypoint not observed as a function */
 			prev_execute_ex(ex);
@@ -1023,10 +1113,15 @@ static void pp_execute_internal(zend_execute_data *ex, zval *rv)
 		goto passthrough;
 	}
 	const pp_centry *e = pp_resolve(ex->func);
-	uint8_t conn = e->conn;
-	if (UNEXPECTED(conn)) {
+	uint8_t conn = e->conn, query = e->query;
+	if (UNEXPECTED(conn || query)) {
 		bool observed = !(e->flags & PP_CE_EXCLUDED);
-		pp_conn_begin(ex);
+		if (query) {
+			pp_client_begin(ex, query);
+		}
+		if (conn) {
+			pp_conn_begin(ex);
+		}
 		if (observed) {
 			pp_begin(ex);
 		}
@@ -1038,7 +1133,12 @@ static void pp_execute_internal(zend_execute_data *ex, zval *rv)
 		if (observed) {
 			pp_end(ex, rv);
 		}
-		pp_conn_end(ex, ex->func, rv, conn);
+		if (conn) {
+			pp_conn_end(ex, ex->func, rv, conn);
+		}
+		if (query) {
+			pp_client_end(ex, rv);
+		}
 		return;
 	}
 	if (e->flags & PP_CE_EXCLUDED) {
@@ -1173,7 +1273,7 @@ void pp_thread_free(void)
 		PPG(didx) = NULL;
 		PPG(ndirty) = 0;
 	}
-	pp_query_free();
+	pp_client_free();
 	pp_lazy_free(PPG(frames), (size_t) pp_cfg.max_stack * sizeof(pp_frame));
 	PPG(frames) = NULL;
 	if (PPG(cache)) {

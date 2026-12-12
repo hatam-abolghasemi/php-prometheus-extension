@@ -163,7 +163,7 @@ static void fold(uint32_t i)
 	pp_slot *r = (s->kind & PP_KIND_ENTRY) ? &pp_slots[PP_EP_RETIRED]
 		: &pp_slots[PP_RETIRED_BASE + (s->category < PP_MAX_CATS ? s->category : 0)];
 	pp_slot drop; /* a caller pair or a query counts calls its function's slot has already counted */
-	if (s->kind & (PP_KIND_CALLER | PP_KIND_QUERY)) {
+	if (s->kind & (PP_KIND_CALLER | PP_KIND_QUERY | PP_KIND_CLERR)) {
 		memset(&drop, 0, sizeof(drop));
 		r = &drop;
 	}
@@ -513,7 +513,7 @@ void pp_scrape_prepare(conn_t *c)
 		if (i == PP_EP_OTHER || i == PP_EP_RETIRED || (i >= PP_CALLER_OTHER && i < PP_FIRST_NAMED)) {
 			continue; /* entrypoints, caller pairs and queries are not more calls: no category totals */
 		}
-		if (s->kind & (PP_KIND_CALLER | PP_KIND_QUERY)) {
+		if (s->kind & (PP_KIND_CALLER | PP_KIND_QUERY | PP_KIND_CLERR)) {
 			find_alias(c, i, s);
 			continue;
 		}
@@ -1313,26 +1313,29 @@ static bool scrape_caller(conn_t *c, out_t *o)
 	return false;
 }
 
-/* type="...",target="...",operation="...",table="...",caller="..." from
- * a query slot's name; the first k fields from it, the rest "other" */
-static void o_query_labels(out_t *o, const pp_slot *s, int k)
+/* type="...",target="...",operation="...",resource="...",caller="..." (and
+ * error="..." for an error slot) from a client slot's name; the first k
+ * fields from it, the rest "other" */
+static void o_client_labels(out_t *o, const pp_slot *s, int k)
 {
-	static const char *plain[5] = {"type", "target", "operation", "table", "caller"};
-	static const char *fp[6] = {"type", "target", "operation", "table", "query_id", "caller"};
+	static const char *plain[6] = {"type", "target", "operation", "resource", "caller", "error"};
+	static const char *fp[7] = {"type", "target", "operation", "resource", "query_id", "caller", "error"};
 	bool qfp = (pp_hdr->flags & PP_F_QFP) != 0;
 	const char **names = qfp ? fp : plain;
-	int nf = qfp ? 6 : 5;
+	int nf = (qfp ? 7 : 6) - ((s->kind & PP_KIND_CLERR) ? 0 : 1);
 	if (k > nf) {
 		k = nf;
 	}
 	const char *p = s->name, *end = s->name + s->name_len;
+	/* the overflow slots have no query_id field */
+	bool short_other = qfp && (s == &pp_slots[PP_QUERY_OTHER] || s == &pp_slots[PP_QERR_OTHER]);
 	for (int f = 0; f < nf; f++) {
 		const char *sep = p < end ? memchr(p, PP_LABEL_SEP, (size_t) (end - p)) : NULL;
 		const char *fe = sep ? sep : end;
 		o_str(o, f ? "\",": "");
 		o_str(o, names[f]);
 		o_str(o, "=\"");
-		if (f < k) {
+		if (f < k && !short_other) {
 			o_label(o, p, p < end ? (size_t) (fe - p) : 0);
 		} else {
 			o_str(o, "other");
@@ -1342,59 +1345,149 @@ static void o_query_labels(out_t *o, const pp_slot *s, int k)
 	o_str(o, "\"");
 }
 
-static void o_query(out_t *o, bool calls, const pp_slot *s, int k, const snap_t *v)
+/* a client type that has this kind of count: messages for queues, misses for caches */
+static bool type_has(const pp_slot *s, int fam)
 {
-	static const char *st[3] = {"ok", "exception", "abort"};
-	bool z = zeros();
-	if (!calls) {
-		if (v->timed || z) {
-			o_str(o, "php_db_query_duration_seconds_total{");
-			o_query_labels(o, s, k);
-			o_str(o, "} ");
-			o_secs(o, v->sum);
-			o_str(o, "\n");
-		}
-		return;
+	const char *t = s->name;
+	size_t n = 0;
+	while (n < s->name_len && t[n] != PP_LABEL_SEP) {
+		n++;
 	}
-	for (int j = 0; j < 3; j++) {
-		if (v->calls[j] || z) {
-			o_str(o, "php_db_queries_total{");
-			o_query_labels(o, s, k);
-			o_str(o, ",status=\"");
-			o_str(o, st[j]);
-			o_str(o, "\"} ");
-			o_u64(o, v->calls[j]);
-			o_str(o, "\n");
-		}
+#define IS(x) (n == sizeof(x) - 1 && !memcmp(t, x, n))
+	switch (fam) {
+		case F_CL_MSGS: case F_CL_BYTES: return IS("amqp") || IS("amqplib") || IS("rdkafka");
+		case F_CL_REDELIV: return IS("amqp") || IS("amqplib");
+		case F_CL_MISSES: return IS("redis") || IS("predis");
+	}
+#undef IS
+	return true;
+}
+
+static void o_client(out_t *o, int fam, const pp_slot *s, int k, const snap_t *v)
+{
+	static const char *st[3] = {"ok", "error", "abort"};
+	bool z = zeros();
+	uint64_t n = 0;
+	const char *name = NULL;
+	switch (fam) {
+		case F_CL_OPS:
+			for (int j = 0; j < 3; j++) {
+				if (v->calls[j] || z) {
+					o_str(o, "php_client_operations_total{");
+					o_client_labels(o, s, k);
+					o_str(o, ",status=\"");
+					o_str(o, st[j]);
+					o_str(o, "\"} ");
+					o_u64(o, v->calls[j]);
+					o_str(o, "\n");
+				}
+			}
+			return;
+		case F_CL_TIME:
+			if (v->timed || z) {
+				o_str(o, "php_client_operation_duration_seconds_total{");
+				o_client_labels(o, s, k);
+				o_str(o, "} ");
+				o_secs(o, v->sum);
+				o_str(o, "\n");
+			}
+			return;
+		case F_CL_LAST:
+			if (v->last) {
+				o_str(o, "php_client_operation_duration_seconds{");
+				o_client_labels(o, s, k);
+				o_str(o, "} ");
+				o_secs(o, v->last);
+				o_str(o, "\n");
+			}
+			return;
+		case F_CL_ERRORS:
+			n = v->calls[PP_EXCEPTION];
+			name = "php_client_errors_total{";
+			break;
+		case F_CL_MSGS:
+			n = v->peak;
+			name = "php_client_messages_total{";
+			break;
+		case F_CL_BYTES:
+			n = v->retained;
+			name = "php_client_message_bytes_total{";
+			break;
+		case F_CL_MISSES:
+			n = v->in;
+			name = "php_client_misses_total{";
+			break;
+		case F_CL_REDELIV:
+			n = v->out;
+			name = "php_client_redeliveries_total{";
+			break;
+	}
+	if (n || (z && type_has(s, fam))) {
+		o_str(o, name);
+		o_client_labels(o, s, k);
+		o_str(o, "} ");
+		o_u64(o, n);
+		o_str(o, "\n");
 	}
 }
 
+static const struct { const char *name, *type, *help; } cl_fams[] = {
+	[F_CL_OPS - F_CL_OPS] = {"php_client_operations_total", "counter",
+		"Client operations: SQL queries and transactions, Redis commands, RabbitMQ and Kafka operations, by "
+		"client type, target (host:port the connection was opened to; for pdo, mysqli, pgsql, redis and amqp "
+		"from connection_lifetime), operation (select, insert, update, delete, other, begin, commit, rollback, "
+		"transaction; a Redis command; publish, get, ack, nack, reject, consume, handle, declare, ...; "
+		"produce, flush, consume, commit, handle), resource (the first table; the Redis database; the queue, "
+		"exchange or topic), caller (the nearest observed function below) and status (error: the call threw "
+		"or reported a failure). Never their values. caller=\"other\": operations outside the top set "
+		"(function_metrics = top); every label \"other\": over php_prometheus.max_queries."},
+	[F_CL_TIME - F_CL_OPS] = {"php_client_operation_duration_seconds_total", "counter",
+		"Total wall time of the operations counted in php_client_operations_total; transaction: from begin "
+		"to commit or rollback; handle: from receiving a message to its ack, or its callback's time."},
+	[F_CL_LAST - F_CL_OPS] = {"php_client_operation_duration_seconds", "gauge",
+		"Wall time of the last operation of each series with its own caller; gone once the series has had no "
+		"operation for php_prometheus.gauge_expiry seconds."},
+	[F_CL_MSGS - F_CL_OPS] = {"php_client_messages_total", "counter",
+		"Messages published or produced, and messages received (get, consume, handle), by the operation that "
+		"moved them. RabbitMQ and Kafka only."},
+	[F_CL_BYTES - F_CL_OPS] = {"php_client_message_bytes_total", "counter",
+		"Bytes of the bodies of the messages counted in php_client_messages_total."},
+	[F_CL_MISSES - F_CL_OPS] = {"php_client_misses_total", "counter",
+		"Redis read commands (get, hget, getex, getdel, hgetall) that found nothing; the hits are the rest "
+		"of their php_client_operations_total{status=\"ok\"}."},
+	[F_CL_REDELIV - F_CL_OPS] = {"php_client_redeliveries_total", "counter",
+		"RabbitMQ messages received that had been delivered before (nacked, rejected or never acked)."},
+	[F_CL_ERRORS - F_CL_OPS] = {"php_client_errors_total", "counter",
+		"Failed client operations by what went wrong (error): connection, timeout, deadlock, lock_timeout, "
+		"constraint, syntax_or_access, data, resources, readonly, oom, wrongtype, cluster, not_found, "
+		"access_refused, precondition, queue_full or other. Every failure, also outside the top set."},
+};
+
 /*
- * One step of php_db_queries_total or php_db_query_duration_seconds_total:
- * the shapes with series of their own, then (function_metrics = top) one
- * caller="other" series per shape for those outside the top set, then the
- * all-"other" slot over max_queries. False once the family is out.
+ * One step of a php_client_* family: the slots with series of their own, then
+ * (function_metrics = top) one caller="other" series per shape for those
+ * outside the top set, then the all-"other" slot over max_queries. The gauge
+ * only has the first part. False once the family is out.
  */
-static bool scrape_query(conn_t *c, out_t *o)
+static bool scrape_client(conn_t *c, out_t *o)
 {
 	uint32_t nb = pp_hdr->nbounds, lo = query_lo(), end = lo + pp_hdr->max_queries;
-	bool calls = c->fam == F_DB_CALLS;
+	int fam = c->fam;
+	bool errs = fam == F_CL_ERRORS;
+	uint16_t want = errs ? PP_KIND_CLERR : PP_KIND_QUERY;
 
 	if (c->idx == 0) {
-		o_family(o, calls ? "php_db_queries_total" : "php_db_query_duration_seconds_total", "counter", calls
-			? "Database queries by client type, target (from the connection, with connection_lifetime), "
-			  "operation (the first keyword: select, insert, update, delete, other), table (the first after "
-			  "FROM, INTO or UPDATE, lowercased; \"\" when none), caller (the nearest observed function below) "
-			  "and status. Never their values. caller=\"other\": shapes outside the top set (function_metrics = "
-			  "top); every label \"other\": shapes over php_prometheus.max_queries."
-			: "Total wall time of the sampled queries counted in php_db_queries_total.");
+		if (fam == F_CL_LAST && !(pp_hdr->flags & PP_F_LAST)) {
+			return false;
+		}
+		o_family(o, cl_fams[fam - F_CL_OPS].name, cl_fams[fam - F_CL_OPS].type, cl_fams[fam - F_CL_OPS].help);
 		c->idx = lo;
 	}
 	while (c->idx < end) {
 		uint32_t i = c->idx++;
 		const pp_slot *s = &pp_slots[i];
-		if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || !(s->kind & PP_KIND_QUERY)
-				|| is_alias(c, i) || !shown(c, i)) {
+		if (!live(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) || (s->kind & PP_KIND_MASK) != want
+				|| is_alias(c, i) || !shown(c, i) || (fam == F_CL_LAST && !active(c, i))) {
 			continue;
 		}
 		snap_t v;
@@ -1405,10 +1498,13 @@ static bool scrape_query(conn_t *c, out_t *o)
 				snap_add(&v, &pp_slots[c->alias_from[a]], nb);
 			}
 		}
-		o_query(o, calls, s, 6, &v);
+		o_client(o, fam, s, 7, &v);
 		return true;
 	}
-	while (c->idx < end + c->nqhid) {
+	if (fam == F_CL_LAST) {
+		return false; /* a last value of a group of series is no one's */
+	}
+	while (!errs && c->idx < end + c->nqhid) {
 		uint32_t g = c->idx - end;
 		const pp_slot *s = &pp_slots[c->qhid[g]];
 		snap_t v;
@@ -1418,28 +1514,29 @@ static bool scrape_query(conn_t *c, out_t *o)
 			g++;
 		} while (g < c->nqhid && hid_cmp(c->qhid[g - 1], c->qhid[g]) == 0);
 		c->idx = end + g;
-		o_query(o, calls, s, (pp_hdr->flags & PP_F_QFP) ? 5 : 4, &v); /* all but the caller */
+		o_client(o, fam, s, (pp_hdr->flags & PP_F_QFP) ? 5 : 4, &v); /* all but the caller */
 		return true;
 	}
-	if (c->idx == end + c->nqhid) {
-		c->idx++;
+	if (c->idx == end + (errs ? 0 : c->nqhid)) {
+		c->idx = end + c->nqhid + 1;
+		const pp_slot *s = &pp_slots[errs ? PP_QERR_OTHER : PP_QUERY_OTHER];
 		snap_t v;
 		memset(&v, 0, sizeof(v));
-		snap_add(&v, &pp_slots[PP_QUERY_OTHER], nb);
+		snap_add(&v, s, nb);
 		if (v.calls[0] + v.calls[1] + v.calls[2]) {
-			o_query(o, calls, &pp_slots[PP_QUERY_OTHER], 0, &v);
+			o_client(o, fam, s, 0, &v);
 			return true;
 		}
 	}
 	return false;
 }
 
-/* php_db_query_info: one series per stored statement; false once out */
+/* php_client_query_info: one series per stored statement; false once out */
 static bool scrape_stmt_info(conn_t *c, out_t *o)
 {
 	static const char hex[] = "0123456789abcdef";
 	if (c->idx == 0) {
-		o_family(o, "php_db_query_info", "gauge",
+		o_family(o, "php_client_query_info", "gauge",
 			"The normalized statement of each query_id, always 1: values, numbers and placeholders as ?, "
 			"lists as (?), comments dropped, cut at 1008 bytes (\"...\" at the end). "
 			"php_prometheus.query_fingerprint.");
@@ -1461,7 +1558,7 @@ static bool scrape_stmt_info(conn_t *c, out_t *o)
 		for (int k = 0; k < 12; k++) {
 			id[k] = hex[(e->qid >> (44 - 4 * k)) & 15];
 		}
-		o_str(o, "php_db_query_info{query_id=\"");
+		o_str(o, "php_client_query_info{query_id=\"");
 		o_mem(o, id, 12);
 		o_str(o, "\",statement=\"");
 		o_label(o, e->text, e->len);
@@ -1664,20 +1761,20 @@ bool pp_scrape_step(conn_t *c, out_t *o)
 			c->idx = 0;
 			continue;
 		}
-		if (c->fam == F_DB_CALLS || c->fam == F_DB_TIME) {
+		if (c->fam >= F_CL_OPS && c->fam <= F_CL_ERRORS) {
 			if (!(pp_hdr->flags & PP_F_QUERY)) {
 				c->fam++;
 				c->idx = 0;
 				continue;
 			}
-			if (scrape_query(c, o)) {
+			if (scrape_client(c, o)) {
 				return true;
 			}
 			c->fam++;
 			c->idx = 0;
 			continue;
 		}
-		if (c->fam == F_DB_INFO) {
+		if (c->fam == F_CL_INFO) {
 			if (!(pp_hdr->flags & PP_F_QFP)) {
 				c->fam++;
 				c->idx = 0;

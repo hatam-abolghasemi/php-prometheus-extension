@@ -34,11 +34,13 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   11
+#define PP_SHM_VERSION   12
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
+/* client types (php_client_*{type}, php_prometheus.clients); 0 is not a type.
+ * The last three are libraries and extensions seen only by their operations. */
 enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_SOCKET, PP_CT_SWOOLE,
-	PP_CT_HTTP, PP_CT_END };
+	PP_CT_HTTP, PP_CT_PREDIS, PP_CT_AMQPLIB, PP_CT_RDKAFKA, PP_CT_END };
 
 /* slot index ranges: per category a hidden "other" slot, then per category a
  * hidden "retired" slot holding what recycled slots counted, then the same two
@@ -52,8 +54,9 @@ enum { PP_CT_PDO = 1, PP_CT_MYSQLI, PP_CT_PGSQL, PP_CT_REDIS, PP_CT_AMQP, PP_CT_
 #define PP_TG_OTHER      (2 * PP_MAX_CATS + 2)           /* + type * 2 + persistent */
 #define PP_HTTP_OTHER    (PP_TG_OTHER + 2 * PP_CT_END)
 #define PP_CALLER_OTHER  (PP_HTTP_OTHER + 1)              /* + category */
-#define PP_QUERY_OTHER   (PP_CALLER_OTHER + PP_MAX_CATS) /* queries over max_queries */
-#define PP_FIRST_NAMED   (PP_QUERY_OTHER + 1)
+#define PP_QUERY_OTHER   (PP_CALLER_OTHER + PP_MAX_CATS) /* client operations over max_queries */
+#define PP_QERR_OTHER    (PP_QUERY_OTHER + 1)             /* ... and their errors */
+#define PP_FIRST_NAMED   (PP_QERR_OTHER + 1)
 
 enum { PP_MODE_LEAF = 0, PP_MODE_SELF = 1, PP_MODE_INCLUSIVE = 2 };
 /* how calls are seen: the Observer API (8.x), or wrapping zend_execute_ex and
@@ -74,11 +77,13 @@ enum { PP_SLOT_EMPTY = 0, PP_SLOT_CLAIMING = 1, PP_SLOT_READY = 2, PP_SLOT_RETIR
 #define PP_KIND_TARGET     (PP_KIND_CONN | PP_KIND_HTTP)
 #define PP_KIND_EPPAIR     64 /* a target slot for one entrypoint: its name ends in "\x1fentrypoint" */
 #define PP_KIND_CALLER     128 /* a function called by one observed function: name is "function\x1fcaller" */
-#define PP_KIND_QUERY      256 /* a query shape: name is "type\x1ftarget\x1foperation\x1ftable\x1fcaller",
+#define PP_KIND_QUERY      256 /* a client operation: name is "type\x1ftarget\x1foperation\x1fresource\x1fcaller",
                                   with "query_id\x1f" before the caller with query_fingerprint */
-#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_CALLER | PP_KIND_QUERY) /* slots that are not php_function_* series */
+#define PP_KIND_CLERR      512 /* errors of one kind of a client operation: its name, then "\x1ferror" */
+#define PP_KIND_NOT_FN     (PP_KIND_ENTRY | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_CALLER | PP_KIND_QUERY \
+                            | PP_KIND_CLERR) /* slots that are not php_function_* series */
 #define PP_KIND_MASK       (PP_KIND_ENTRY | PP_KIND_LABELED | PP_KIND_TARGET | PP_KIND_EP_ERR | PP_KIND_EPPAIR \
-                            | PP_KIND_CALLER | PP_KIND_QUERY) /* what makes two slots of one name different */
+                            | PP_KIND_CALLER | PP_KIND_QUERY | PP_KIND_CLERR) /* what makes two slots of one name different */
 #define PP_LABEL_SEP       '\x1f'
 #define PP_EXC_MARK        '\x1e' /* first byte of an EP_ERR slot that counts an exception class, not a level */
 
@@ -212,8 +217,8 @@ typedef struct {
 #define PP_F_RUN       262144u /* php_run_* (run_metrics, CLI) */
 #define PP_F_LIVE      524288u /* php_entrypoint*_in_progress*, php_entrypoint_last_end_time_seconds */
 #define PP_F_LIFE      1048576u /* php_worker_*, php_memory_limit_bytes */
-#define PP_F_QUERY     2097152u /* php_db_* (queries) */
-#define PP_F_QFP       4194304u /* query_id labels and php_db_query_info (query_fingerprint) */
+#define PP_F_QUERY     2097152u /* php_client_* (queries) */
+#define PP_F_QFP       4194304u /* query_id labels and php_client_query_info (query_fingerprint) */
 
 /* One open connection (connection_lifetime): taken with a CAS on pid, freed by
  * its process, or by the listener once that process is gone. */
@@ -321,7 +326,8 @@ typedef struct {
 	uint32_t linger_s;       /* CLI: seconds to keep the listener up after the run */
 	bool     entry_liveness; /* entrypoint calls in progress and the last one's end */
 	bool     worker_lifecycle; /* each process's age, units of work and memory */
-	bool     queries;        /* php_db_*: database queries by operation, table, target and caller */
+	bool     queries;        /* php_client_*: client operations by type, target, operation, resource and caller */
+	uint32_t clients;        /* queries: a bit per PP_CT_* client whose operations are counted */
 	uint32_t max_queries;
 	bool     query_fingerprint; /* query_id and the normalized statement */
 	bool     buckets;        /* either histogram on: calls fill the buckets */
@@ -406,7 +412,7 @@ typedef struct {
 	uint32_t eslot; /* its entrypoint slot, PP_SLOT_PENDING until it is one */
 	uint16_t egen;
 	uint8_t  conn;  /* PP_CN_*: a connect function or a curl transfer end, with connections on */
-	uint8_t  query; /* PP_QK_*: a function that runs or prepares SQL, with queries on (the entry's spare byte) */
+	uint8_t  query; /* PP_QK_*: a client operation, with queries on (the entry's spare byte) */
 } pp_centry;
 
 #define PP_CE_EXCLUDED    1u
@@ -445,9 +451,14 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	/* entrypoint_liveness */
 	uint32_t   owner;       /* this thread's token in the in-progress table */
 	uint32_t   nrunning;    /* entries it holds */
-	/* queries: prepared statements' shapes, and query slots, made at first use */
+	/* queries: operations in progress, client objects, prepared statements'
+	 * shapes, the slot cache and pending deliveries, each made at first use */
+	struct pp_op *ops;
+	uint32_t   nops;
+	struct pp_cobj *cobjs;
 	struct pp_stmt *stmts;
 	struct pp_qcache *qcache;
+	struct pp_pending *pending;
 	char      *fpbuf;       /* query_fingerprint: the statement being normalized */
 	uint64_t  *fpseen;      /* ... SQL string hash -> query_id, for SQL this thread has seen */
 ZEND_END_MODULE_GLOBALS(php_prometheus)
@@ -489,14 +500,23 @@ static zend_always_inline pp_centry *pp_resolve(const zend_function *f)
 	return pp_resolve_slow(f, key);
 }
 
-/* ---- queries (pp_query.c) ---- */
+/* ---- client operations (pp_client.c) ---- */
 
-uint8_t pp_query_kind(const char *name, size_t len); /* PP_QK_* for a function's display name, or 0 */
-void    pp_query_end(zend_execute_data *ex, zval *retval, uint8_t kind, uint8_t status, uint64_t ns, bool timed,
-                     const zend_function *caller);
-void    pp_query_free(void);                         /* thread end */
-uint32_t pp_conn_target_of(const zend_object *obj);  /* the connection slot of a live PDO or mysqli object, or PP_NO_SLOT */
+uint8_t pp_client_kind(const char *name, size_t len, bool user); /* PP_QK_* for a function's display name, or 0 */
+void    pp_client_begin(zend_execute_data *ex, uint8_t kind);
+void    pp_client_end(zend_execute_data *ex, zval *retval);
+void    pp_client_abort_all(void);                   /* execute backend: a bailout skips the ends */
+void    pp_client_free(void);                        /* thread end */
+void    pp_client_reset(void);                       /* request end: drop operations left open */
+int     pp_client_config(const char *clients, const char *disabled);
+uint32_t pp_conn_target_of(const zend_object *obj);  /* the connection slot of a live object this thread connected, or PP_NO_SLOT */
+uint32_t pp_conn_target_zv(zval *h);                 /* ... of an object or a resource */
 void    pp_count(pp_slot *s, uint8_t status, uint64_t ns, bool timed); /* a call, held per flush_interval */
+/* an operation: a call, its time and gauge, and what it moved */
+void    pp_count_op(pp_slot *s, uint8_t status, uint64_t ns, bool timed, uint64_t msgs, uint64_t bytes,
+                    uint64_t misses, uint64_t redeliv);
+const zend_function *pp_caller_of(const zend_execute_data *ex); /* the nearest observed frame below, or NULL */
+uint8_t pp_outcome(void);                            /* PP_OK, PP_EXCEPTION or PP_ABORT for the call ending now */
 size_t  pp_display_name(const zend_function *f, char *out); /* the series name; out holds PP_NAME_MAX + 1 */
 
 /* ---- connections (pp_conn.c) ---- */
@@ -513,6 +533,7 @@ const char *pp_conn_type_name(uint8_t type);
 /* ---- hooks (pp_hooks.c) ---- */
 
 void pp_hooks_register(void);
+void pp_note_fork(void);    /* the first hook in a process registers it; a fork's child drops its parent's state */
 void pp_hooks_unregister(void);
 void pp_abort_all(void);
 void pp_flush(void);       /* add this thread's held counts to the shared slots */
