@@ -6,24 +6,24 @@
  <name>php_prometheus</name>
  <channel>pecl.php.net</channel>
  <summary>Function-level Prometheus metrics for any PHP application</summary>
- <description>Exposes calls, outcomes and durations of every function an application calls, by function and by category, plus errors, garbage collection and autoloading, in Prometheus text format on a TCP port. No application change; the same under php-fpm, Apache, CLI, Swoole, RoadRunner and FrankenPHP.</description>
+ <description>Exposes calls, outcomes and durations of every function an application calls, by function and by category, the operations it sends to its databases, caches and brokers (SQL, Redis, RabbitMQ, Kafka), plus errors, garbage collection and autoloading, in Prometheus text format on a TCP port. No application change; the same under php-fpm, Apache, CLI, Swoole, RoadRunner and FrankenPHP.</description>
  <lead>
   <name>Hatam Abolghasemi</name>
   <user>hatam</user>
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-11</date>
+ <date>2026-12-12</date>
  <version>
-  <release>1.7.0</release>
-  <api>1.7.0</api>
+  <release>2.0.0</release>
+  <api>2.0.0</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Lean and clean: memory per worker follows use (about a tenth of 1.6.0 per php-fpm worker), the listener split by job, docs that describe the extension as it is, maintainer docs, and label values always valid UTF-8. See CHANGELOG.md.</notes>
+ <notes>Clients: SQL queries and transactions, Redis commands, RabbitMQ and Kafka operations in one family (php_client_*), by type, target, operation, resource and caller, with failures by kind, cache misses, messages and handling time; every client detected on its own, each one can be turned off. Breaking: the php_db_* query metrics are renamed. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -36,6 +36,7 @@
    <file name="README.md" role="doc"/>
    <dir name="docs">
     <file name="README.md" role="doc"/>
+    <file name="clients.md" role="doc"/>
     <file name="configuration.md" role="doc"/>
     <file name="connections.md" role="doc"/>
     <file name="cost.md" role="doc"/>
@@ -51,6 +52,7 @@
     <file name="workloads.md" role="doc"/>
     <dir name="decisions">
      <file name="0001-language.md" role="doc"/>
+     <file name="0002-client-libraries.md" role="doc"/>
     </dir>
     <dir name="maintainers">
      <file name="README.md" role="doc"/>
@@ -66,8 +68,12 @@
     <file name="php_prometheus.c" role="src"/>
     <file name="php_prometheus.h" role="src"/>
     <file name="pp.h" role="src"/>
+    <file name="pp_client.c" role="src"/>
+    <file name="pp_client.h" role="src"/>
     <file name="pp_conn.c" role="src"/>
     <file name="pp_query.c" role="src"/>
+    <file name="pp_queue.c" role="src"/>
+    <file name="pp_redis.c" role="src"/>
     <file name="pp_hooks.c" role="src"/>
     <file name="pp_http.c" role="src"/>
     <file name="pp_listener.h" role="src"/>
@@ -155,12 +161,25 @@
     <file name="075-query-fingerprint.phpt" role="test"/>
     <file name="076-queries-redis.phpt" role="test"/>
     <file name="077-label-utf8.phpt" role="test"/>
+    <file name="078-clients-libraries.phpt" role="test"/>
+    <file name="079-clients-sql.phpt" role="test"/>
+    <file name="080-clients-settings.phpt" role="test"/>
+    <file name="081-clients-invalid-ini.phpt" role="test"/>
+    <file name="082-connection-before-first-call.phpt" role="test"/>
+    <file name="083-clients-phpredis.phpt" role="test"/>
+    <file name="084-clients-amqp.phpt" role="test"/>
+    <file name="085-clients-rdkafka.phpt" role="test"/>
+    <file name="086-clients-mysql-pgsql.phpt" role="test"/>
+    <file name="087-clients-top.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
       <dir name="acme">
        <file name="lib.php" role="test"/>
        <file name="controller.php" role="test"/>
+      </dir>
+      <dir name="clients">
+       <file name="stubs.php" role="test"/>
       </dir>
      </dir>
     </dir>

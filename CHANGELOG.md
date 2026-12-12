@@ -1,5 +1,95 @@
 # Changelog
 
+## 2.0.0
+
+Clients: every operation the app sends to its databases, caches and brokers,
+in one family. SQL queries and transactions (PDO, mysqli, pgsql), Redis
+commands (phpredis, Predis), RabbitMQ (the amqp extension, php-amqplib) and
+Kafka (rdkafka), each by type, target, operation, resource (a table, a Redis
+database, a queue or topic) and caller, with a last-duration gauge like the
+function and HTTP ones, failures by kind (a deadlock, a lock wait, a lost
+connection, a full queue), cache misses, messages and their bytes, the time
+each message takes to handle, and redeliveries. Every client is covered as
+soon as the app uses it, and each one can be turned off. The query metrics of
+1.x become this family: that rename is why this is 2.0.0.
+([clients](docs/clients.md))
+
+### Breaking
+
+- `php_db_queries_total`, `php_db_query_duration_seconds_total` and
+  `php_db_query_info` are now `php_client_operations_total`,
+  `php_client_operation_duration_seconds_total` and `php_client_query_info`.
+- Their `table` label is `resource`. For Redis it is the database number
+  (`"0"`), where it was `""`.
+- Their `status` is `ok`, `error` or `abort`: `exception` became `error`, which
+  also counts a failure reported through the result (`false` from a client in
+  silent mode, a Kafka `flush` that timed out).
+- Client operations are hooked whether or not their function is observed,
+  and every one is timed: `sample_rate` no longer applies to them, and
+  `functions` or `app_categories` no longer hide them.
+- The Grafana dashboard's Queries row is the Clients row: its panels use the
+  new names.
+
+### Added
+
+- **SQL**: transactions as operations of their own
+  (`operation="transaction"`, `resource="commit"` or `"rollback"`, from
+  begin to end: how long locks were held), and `begin`, `commit` and
+  `rollback`; failures by SQLSTATE kind (`deadlock`, `lock_timeout`,
+  `timeout`, `connection`, `constraint`, `syntax_or_access`, `data`,
+  `resources`); pgsql's `pg_query`, `pg_query_params`, `pg_prepare` and
+  `pg_execute`; mysqli's `multi_query` and `execute_query`.
+- **Redis**: the database each command runs on; misses of read commands
+  (`get`, `hget`, `getex`, `getdel`, `hgetall`), so a cache's hit ratio by the
+  function that reads it; Predis (`type="predis"`): every command, pipelines
+  and transactions.
+- **RabbitMQ**: the amqp extension (`type="amqp"`) and php-amqplib
+  (`type="amqplib"`): publish, get, ack, nack, reject, consume, declare, bind,
+  purge, delete; messages and bytes per queue or exchange; the handling time
+  of each message (`operation="handle"`: from its get to its ack, or a
+  consumer callback's time); redeliveries; empty polls (gets without a
+  message).
+- **Kafka**: the rdkafka extension (`type="rdkafka"`): produce, flush,
+  consume (and its empty polls), commit; messages and bytes per topic; the
+  handling time between consumes; a `flush` that timed out as an error.
+- `php_client_operation_duration_seconds`, the last operation's time per
+  series, gone after `gauge_expiry` seconds without one;
+  `php_client_messages_total`, `php_client_message_bytes_total`,
+  `php_client_misses_total`, `php_client_redeliveries_total` and
+  `php_client_errors_total` (by `error`: one short list for every client).
+- `php_prometheus.clients` (default `auto`: every client) and
+  `php_prometheus.clients_disabled` (default empty): the clients covered;
+  one left out is not hooked at all. The startup line shows them and
+  `queries`.
+- [Clients](docs/clients.md), a page of its own; [decision
+  0002](docs/decisions/0002-client-libraries.md), why client libraries may be
+  named in the code when frameworks never are.
+- The Grafana dashboard's Clients row: an Operations table with messages and
+  misses, errors by kind, messages by queue or topic, handling time per
+  message and cache hit ratio by caller.
+- `bench/clients.sh`: what an operation costs (measured about 110 ns per PDO
+  query and 130 ns per Predis command on top of the call, PHP 8.3).
+  `tests/integration/clients.sh`: the suite against real Redis, RabbitMQ,
+  Kafka, MySQL and PostgreSQL servers in Docker.
+
+### Changed
+
+- The query code is split by client: `pp_client.c` (the engine), `pp_query.c`
+  (SQL), `pp_redis.c`, `pp_queue.c`. Function calls that are not operations
+  pay nothing for any of it: the check left the observed calls' end.
+- Shared memory layout version 12.
+
+### Fixed
+
+- **A connection opened before the process's first observed call was taken
+  for its parent's** and dropped from the process's list: its operations had
+  no target, and its close was never seen, so `php_connections_open` counted
+  it until the process exited. It happened in a script that connects in its
+  top-level code, and in a forked worker whose first hooked call is a
+  connect. Any hook now registers the process, not only an observed call.
+- A test (`045-connections-settings`) connected to ports other tests listen
+  on, and failed when they ran at the same time.
+
 ## 1.7.0
 
 Lean and clean: each php-fpm worker holds a tenth of the memory it did, the
