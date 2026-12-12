@@ -15835,8 +15835,8 @@
         "kind": "Panel",
         "spec": {
           "id": 104,
-          "title": "Query Time by Table, Top 10",
-          "description": "Seconds per second spent in database queries, by operation and table (the first table after FROM, INTO or UPDATE). Needs php_prometheus.queries (on with any type); target needs connection_lifetime (on by default).",
+          "title": "Operation Time by Resource, Top 10",
+          "description": "Time spent in client operations per second, by operation and resource: the tables, Redis databases, queues and topics that take the most time. Needs php_prometheus.queries (on with any type).",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -15854,8 +15854,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (operation, table) ((((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (operation, table) topk(10, (sum by (operation, table) (((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (operation, table) (((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0)",
-                        "legendFormat": "{{operation}} {{table}}",
+                        "expr": "(sum by (operation, resource) ((((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (operation, resource) topk(10, (sum by (operation, resource) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (operation, resource) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0)",
+                        "legendFormat": "{{operation}} {{resource}}",
                         "range": true
                       }
                     },
@@ -15962,8 +15962,8 @@
         "kind": "Panel",
         "spec": {
           "id": 105,
-          "title": "Queries by Caller, Top 10",
-          "description": "Queries per second by the function of yours that ran them, with their operation and table: a repository method or entity getter behind a burst of queries. caller=\"other\": shapes outside the top set (function_metrics = top). Needs php_prometheus.queries (on with any type); target needs connection_lifetime (on by default).",
+          "title": "Operations by Caller, Top 10",
+          "description": "Client operations per second by the function of yours that ran them, with their operation and resource: a repository method or entity getter behind a burst of queries, a loop of cache reads. caller=\"other\": shapes outside the top set (function_metrics = top). Needs php_prometheus.queries (on with any type); target needs connection_lifetime (on by default) for pdo, mysqli, pgsql, redis and amqp.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -15981,8 +15981,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (caller, operation, table) ((((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (caller, operation, table) topk(10, (sum by (caller, operation, table) (((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (caller, operation, table) (((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0)",
-                        "legendFormat": "{{caller}}: {{operation}} {{table}}",
+                        "expr": "(sum by (caller, operation, resource) ((((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (caller, operation, resource) topk(10, (sum by (caller, operation, resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (caller, operation, resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0)",
+                        "legendFormat": "{{caller}}: {{operation}} {{resource}}",
                         "range": true
                       }
                     },
@@ -16108,7 +16108,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "((sum by (query_id) ((((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (query_id) topk(10, (sum by (query_id) (((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (query_id) (((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0)) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "expr": "((sum by (query_id) ((((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (query_id) topk(10, (sum by (query_id) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (query_id) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))) > 0)) * on (query_id) group_left (statement) max by (query_id, statement) (php_client_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
                         "legendFormat": "{{statement}}",
                         "range": true
                       }
@@ -16216,8 +16216,8 @@
         "kind": "Panel",
         "spec": {
           "id": 107,
-          "title": "Queries",
-          "description": "Every query shape run in the time range, per component: database queries by type, target, operation and first table, and Redis commands (type redis, operation the command), by the function of yours that ran them (caller). Queries, total time, average per query and errors (status other than ok). With php_prometheus.query_fingerprint, the normalized statement too. caller=\"other\": shapes outside the top set (function_metrics = top). Needs php_prometheus.queries (on with any type); target needs connection_lifetime (on by default). One row per component; component colour is the workload kind.",
+          "title": "Operations",
+          "description": "Every client operation shape run in the time range, per component: SQL queries and transactions by operation and first table, Redis commands by database, RabbitMQ and Kafka operations by queue, exchange or topic, by the function of yours that ran them (caller). Operations, total time, average, errors (status other than ok), messages (queues) and misses (Redis reads that found nothing). With php_prometheus.query_fingerprint, the normalized statement too. caller=\"other\": shapes outside the top set (function_metrics = top). Needs php_prometheus.queries (on with any type); target needs connection_lifetime (on by default) for pdo, mysqli, pgsql, redis and amqp. One row per component; component colour is the workload kind.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -16235,7 +16235,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "((sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
+                        "expr": "((sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0) * on (query_id) group_left (statement) max by (query_id, statement) (php_client_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -16259,7 +16259,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "((sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")))",
+                        "expr": "((sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))) * on (query_id) group_left (statement) max by (query_id, statement) (php_client_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")))",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -16283,7 +16283,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "((sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) / (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_query_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) / (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0))",
+                        "expr": "((sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) / (sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)) * on (query_id) group_left (statement) max by (query_id, statement) (php_client_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) / (sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0))",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -16307,7 +16307,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "((sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0) * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, table, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range]) unless php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"} offset $__range) or increase(php_db_queries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
+                        "expr": "((sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0) * on (query_id) group_left (statement) max by (query_id, statement) (php_client_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", status!=\"ok\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -16316,6 +16316,54 @@
                       }
                     },
                     "refId": "err",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "((sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0) * on (query_id) group_left (statement) max by (query_id, statement) (php_client_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "msgs",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "((sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0) * on (query_id) group_left (statement) max by (query_id, statement) (php_client_query_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"})) or ignoring (statement) (sum by (type, target, operation, resource, caller, query_id, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range]) unless php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__range) or increase(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "miss",
                     "hidden": false
                   }
                 }
@@ -16358,13 +16406,15 @@
                           "type",
                           "target",
                           "operation",
-                          "table",
+                          "resource",
                           "caller",
                           "statement",
                           "Value #calls",
                           "Value #time",
                           "Value #avg",
                           "Value #err",
+                          "Value #msgs",
+                          "Value #miss",
                           "style"
                         ]
                       }
@@ -16383,19 +16433,23 @@
                         "type": 1,
                         "target": 2,
                         "operation": 3,
-                        "table": 4,
                         "caller": 5,
                         "statement": 6,
                         "Value #calls": 7,
                         "Value #time": 8,
                         "Value #avg": 9,
-                        "Value #err": 10
+                        "Value #err": 10,
+                        "resource": 4,
+                        "Value #msgs": 11,
+                        "Value #miss": 12
                       },
                       "renameByName": {
-                        "Value #calls": "queries",
+                        "Value #calls": "operations",
                         "Value #time": "time",
-                        "Value #avg": "avg / query",
-                        "Value #err": "errors"
+                        "Value #avg": "avg",
+                        "Value #err": "errors",
+                        "Value #msgs": "messages",
+                        "Value #miss": "misses"
                       }
                     }
                   }
@@ -16581,7 +16635,7 @@
                     "matcher": {
                       "id": "byName",
                       "scope": "series",
-                      "options": "table"
+                      "options": "resource"
                     },
                     "properties": [
                       {
@@ -16659,7 +16713,7 @@
                     "matcher": {
                       "id": "byName",
                       "scope": "series",
-                      "options": "queries"
+                      "options": "operations"
                     },
                     "properties": [
                       {
@@ -16743,7 +16797,7 @@
                     "matcher": {
                       "id": "byName",
                       "scope": "series",
-                      "options": "avg / query"
+                      "options": "avg"
                     },
                     "properties": [
                       {
@@ -16876,8 +16930,633 @@
                         "value": true
                       }
                     ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "messages"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 95
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "value": 0,
+                              "color": "#7fb87a"
+                            },
+                            {
+                              "value": 1,
+                              "color": "#e0a960"
+                            },
+                            {
+                              "value": 100,
+                              "color": "#e0566b"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#7eb26d",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "misses"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 95
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "value": 0,
+                              "color": "#7fb87a"
+                            },
+                            {
+                              "value": 1,
+                              "color": "#e0a960"
+                            },
+                            {
+                              "value": 100,
+                              "color": "#e0566b"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#e0b400",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      }
+                    ]
                   }
                 ]
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-108": {
+        "kind": "Panel",
+        "spec": {
+          "id": 108,
+          "title": "Errors by Kind",
+          "description": "Failed client operations per second by client type and what went wrong: connection, timeout, deadlock, lock_timeout, constraint, syntax_or_access, readonly, not_found, queue_full, ... Every failure, also outside the top set. Needs php_prometheus.queries (on with any type).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (type, error) (((max_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0",
+                        "legendFormat": "{{type}} {{error}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-109": {
+        "kind": "Panel",
+        "spec": {
+          "id": 109,
+          "title": "Messages by Queue or Topic",
+          "description": "RabbitMQ and Kafka messages per second by queue, exchange or topic and the operation that moved them: publish and produce out; get, handle (delivered to a consumer) and consume in. Needs php_prometheus.queries (on with any type).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (type, resource, operation) (((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0",
+                        "legendFormat": "{{type}} {{operation}} {{resource}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-110": {
+        "kind": "Panel",
+        "spec": {
+          "id": 110,
+          "title": "Handling Time per Message",
+          "description": "Average time your code takes per message, by queue or topic: from a get to its ack, nack or reject; a php-amqplib consumer callback; from a Kafka consume to the next. Needs php_prometheus.queries (on with any type).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (type, resource) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) / sum by (type, resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))",
+                        "legendFormat": "{{type}} {{resource}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-111": {
+        "kind": "Panel",
+        "spec": {
+          "id": 111,
+          "title": "Cache Hit Ratio by Caller",
+          "description": "Share of Redis reads (get, hget, getex, getdel, hgetall) that found their key, by the function of yours that read it: 1 - misses / reads. Needs php_prometheus.queries (on with any type).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "1 - (sum by (caller) (((max_over_time(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) or 0 * sum by (caller) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) / sum by (caller) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))",
+                        "legendFormat": "{{caller}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "percentunit",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "max": 1
+                },
+                "overrides": []
               }
             }
           },
@@ -17926,7 +18605,7 @@
                     {
                       "kind": "RowsLayoutRow",
                       "spec": {
-                        "title": "Queries",
+                        "title": "Clients",
                         "collapse": true,
                         "layout": {
                           "kind": "GridLayout",
@@ -17981,6 +18660,58 @@
                                   "element": {
                                     "kind": "ElementReference",
                                     "name": "panel-106"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 32,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-108"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 32,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-109"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 42,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-110"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 42,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-111"
                                   }
                                 }
                               }
@@ -18047,7 +18778,7 @@
                     "hide": "dontHide",
                     "refresh": "onTimeRangeChanged",
                     "skipUrlSync": false,
-                    "description": "Client type: pdo, mysqli, pgsql, redis, amqp, socket, stream, http, ...",
+                    "description": "Client type: pdo, mysqli, pgsql, redis, predis, amqp, amqplib, rdkafka, socket, swoole, http",
                     "query": {
                       "kind": "DataQuery",
                       "group": "prometheus",
@@ -18057,14 +18788,14 @@
                       },
                       "spec": {
                         "qryType": 1,
-                        "query": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, type)",
+                        "query": "label_values({__name__=~\"php_connections_opened_total|php_client_operations_total\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, type)",
                         "refId": "PrometheusVariableQueryEditor-VariableQuery"
                       }
                     },
                     "regex": "",
                     "regexApplyTo": "value",
                     "sort": "alphabeticalAsc",
-                    "definition": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, type)",
+                    "definition": "label_values({__name__=~\"php_connections_opened_total|php_client_operations_total\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, type)",
                     "options": [],
                     "multi": true,
                     "includeAll": true,
@@ -18096,14 +18827,14 @@
                       },
                       "spec": {
                         "qryType": 1,
-                        "query": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\"}, target)",
+                        "query": "label_values({__name__=~\"php_connections_opened_total|php_client_operations_total\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\"}, target)",
                         "refId": "PrometheusVariableQueryEditor-VariableQuery"
                       }
                     },
                     "regex": "",
                     "regexApplyTo": "value",
                     "sort": "alphabeticalAsc",
-                    "definition": "label_values(php_connections_opened_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\"}, target)",
+                    "definition": "label_values({__name__=~\"php_connections_opened_total|php_client_operations_total\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\"}, target)",
                     "options": [],
                     "multi": true,
                     "includeAll": true,
