@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+Grafana: every metric the extension exposes now has a panel, and lines no
+longer break into dots where a series has nothing in a step.
+([Grafana dashboard](docs/grafana.md))
+
+### Added
+
+- **Clients row**: Message Bytes by Queue or Topic
+  (`php_client_message_bytes_total`), Redeliveries by Queue
+  (`php_client_redeliveries_total`) and Last Operation Duration, Top 10
+  Slowest (`php_client_operation_duration_seconds`).
+- **Entrypoints tab**: HTTP Requests per Request by Target and New HTTP
+  Connections per Request by Target, Top 10
+  (`php_entrypoint_http_client_requests_total`).
+- **Workers row**: Calls Handled by the Oldest Worker
+  (`php_worker_units_handled_max`).
+- **Cron Runs row**: a Runs table, one row per component: the last start and
+  end (`php_run_start_time_seconds`, `php_run_end_time_seconds`), the runs,
+  the failed ones and the longest.
+- **The extension itself**: Entrypoint Slots Used and Target Slots Used
+  (`php_prometheus_entrypoints_tracked` against `max_entrypoints`,
+  `php_prometheus_targets_tracked` against `max_targets`), Left Out of a Full
+  Table (`php_prometheus_targets_overflow_total`,
+  `php_prometheus_connections_untracked_total`,
+  `php_prometheus_entrypoints_untracked_total`), Recycled Slots
+  (`php_prometheus_recycled_slots_total`) and Shared Memory
+  (`php_prometheus_shm_bytes`).
+
+### Changed
+
+- **Operations table**: type and operation are coloured pills (SQL verbs,
+  Redis reads and writes, and queue operations each have a colour), a
+  target filters the dashboard to it, an empty cell is `–` rather than `0`,
+  errors, messages and misses stay dim until they are 1 or more, and time and
+  average are wide enough for values like `905.51 ms`.
+
+### Fixed
+
+- Peak and Retained Memory per Request broke into dots: a step with no calls
+  divided 0 by 0, and that NaN is a value the zero fill cannot replace. The
+  calls must now be above 0, as in the other per-request panels. Handling
+  Time per Message had the same division.
+- Errors by Kind, Messages by Queue or Topic, Handling Time per Message,
+  Entrypoint Calls in Progress, Failed Runs and the per-pod, garbage
+  collector, autoload and extension panels draw 0 where their series has
+  nothing, like the rest of the dashboard.
+
 ## 2.0.0
 
 Clients: every operation the app sends to its databases, caches and brokers,

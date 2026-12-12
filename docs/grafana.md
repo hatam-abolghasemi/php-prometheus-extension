@@ -32,22 +32,32 @@ The Entrypoints tab also shows exceptions by class, and peak and retained
 memory per request: in a worker or under Octane, the entrypoint whose retained
 memory stays above 0 is the one that leaks. Its table has a calls / req
 column, and Function Calls per Request, Top 10 shows the jump when a deploy
-adds a loop or an N+1. The Functions tab shows database, cache and HTTP time
+adds a loop or an N+1. HTTP Requests per Request by Target and New HTTP
+Connections per Request by Target do the same for curl, and show a handle
+that is not reused (`entrypoint_connections`). The Functions tab shows database, cache and HTTP time
 and calls by the function of yours that made them (Database, Cache and HTTP
 Time by Caller; Calls by Caller), which need `caller_categories`, on with any
 `type`. Pod Status shows each pod's `type`.
 
 Collapsed rows for the long-running and one-shot processes: Liveness on the
 Entrypoints tab (calls in progress, the oldest call still running, time since
-the last end: `entrypoint_liveness`), and Workers (oldest worker age, memory
-against `memory_limit`: `worker_lifecycle`) and Cron Runs (duration and
-failed runs per component: `run_metrics`) on the Runtime tab. A collapsed
+the last end: `entrypoint_liveness`), and Workers (oldest worker age, the
+calls it has handled, memory against `memory_limit`: `worker_lifecycle`) and
+Cron Runs (a Runs table with one row per component: its last start and end,
+how many runs, how many failed and the longest; duration and failed runs over
+time: `run_metrics`) on the Runtime tab. A collapsed
 Clients row on the Connections tab has an Operations table (one row per
 component, type, target, operation, resource and caller: operations, time,
 average, errors, messages and misses, and the statement with
-`query_fingerprint`), operation time by resource, operations by caller,
-errors by kind, messages by queue or topic, handling time per message, cache
-hit ratio, and the statements taking the most time (`query_fingerprint`).
+`query_fingerprint`; type and operation are coloured pills, and an empty cell
+is `–`), operation time by resource, operations by caller,
+errors by kind, messages and their bytes by queue or topic, redeliveries,
+handling time per message, cache hit ratio, the last duration of the slowest
+operations (`last_duration`), and the statements taking the most time
+(`query_fingerprint`). The collapsed "The extension itself" row on the
+Runtime tab shows how full its tables are (function, entrypoint and target
+slots), what a full table left out or counted under `other`, recycled slots,
+the shared memory size, scrape write time and untimed calls.
 
 The tables (Functions, Entrypoints, Connection Targets, Categories) have one
 row per component: a share or calls per request is within its component. The
@@ -63,5 +73,8 @@ Every counter panel counts a series that first appears inside its window from
 for a scrape shows on every tab like any other component, and a function first
 called in a long-running process counts from its first call. A short-lived
 series draws as a block about one rate interval wide; table and stat totals
-are exact.
+are exact. A rate, a count or a per-request value draws 0 in a step where its
+series has nothing (no calls, no messages, no requests), so lines do not break
+into dots; a gauge of an age, a time or a size stops instead, since 0 would
+read as a value.
 
