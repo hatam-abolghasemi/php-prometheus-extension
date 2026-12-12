@@ -2096,7 +2096,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -2229,7 +2229,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8432,7 +8432,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8699,7 +8699,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8832,7 +8832,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8965,7 +8965,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -9098,7 +9098,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -9365,7 +9365,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -9631,7 +9631,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))",
+                        "expr": "sum by (pod) ((((max_over_time(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -14290,7 +14290,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (entrypoint) (((max_over_time(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) and on (entrypoint) topk(10, (sum by (entrypoint) (((max_over_time(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (entrypoint) (((max_over_time(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))) > 0)",
+                        "expr": "(sum by (entrypoint) (((max_over_time(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) / (sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) > 0) and on (entrypoint) topk(10, (sum by (entrypoint) (((max_over_time(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (entrypoint) (((max_over_time(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_memory_peak_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))) > 0)",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -14423,7 +14423,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (entrypoint) (((max_over_time(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) and on (entrypoint) topk(10, (sum by (entrypoint) (((max_over_time(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (entrypoint) (((max_over_time(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))) > 0)",
+                        "expr": "(sum by (entrypoint) (((max_over_time(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) / (sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]))) > 0) and on (entrypoint) topk(10, (sum by (entrypoint) (((max_over_time(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))) > 0))\nor 0 * topk(10, (sum by (entrypoint) (((max_over_time(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_memory_retained_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) / sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))) > 0)",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -14944,7 +14944,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (php_entrypoints_in_progress{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})",
+                        "expr": "sum by (entrypoint) (php_entrypoints_in_progress{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})\nor 0 * group by (entrypoint) (last_over_time(php_entrypoints_in_progress{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -15727,7 +15727,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "count by (component) (label_replace(php_run_exit_code{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} != 0, \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))",
+                        "expr": "count by (component) (label_replace(php_run_exit_code{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} != 0, \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))\nor 0 * group by (component) (label_replace(last_over_time(php_run_exit_code{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))",
                         "legendFormat": "{{component}}",
                         "range": true
                       }
@@ -16488,7 +16488,7 @@
                   "color": {
                     "mode": "thresholds"
                   },
-                  "noValue": "0",
+                  "noValue": "–",
                   "custom": {
                     "align": "auto",
                     "cellOptions": {
@@ -16554,7 +16554,7 @@
                     "properties": [
                       {
                         "id": "custom.width",
-                        "value": 70
+                        "value": 85
                       },
                       {
                         "id": "custom.filterable",
@@ -16563,15 +16563,73 @@
                       {
                         "id": "custom.cellOptions",
                         "value": {
-                          "type": "color-text"
+                          "type": "pill"
                         }
                       },
                       {
                         "id": "color",
                         "value": {
-                          "fixedColor": "#c9c4b6",
+                          "fixedColor": "#5a5a5a",
                           "mode": "fixed"
                         }
+                      },
+                      {
+                        "id": "mappings",
+                        "value": [
+                          {
+                            "type": "value",
+                            "options": {
+                              "pdo": {
+                                "color": "#364359",
+                                "index": 0
+                              },
+                              "mysqli": {
+                                "color": "#2f4a6b",
+                                "index": 1
+                              },
+                              "pgsql": {
+                                "color": "#2f566b",
+                                "index": 2
+                              },
+                              "redis": {
+                                "color": "#593636",
+                                "index": 3
+                              },
+                              "amqp": {
+                                "color": "#594c36",
+                                "index": 4
+                              },
+                              "socket": {
+                                "color": "#365459",
+                                "index": 5
+                              },
+                              "swoole": {
+                                "color": "#493659",
+                                "index": 6
+                              },
+                              "http": {
+                                "color": "#36594c",
+                                "index": 7
+                              },
+                              "predis": {
+                                "color": "#593636",
+                                "index": 8
+                              },
+                              "amqplib": {
+                                "color": "#594c36",
+                                "index": 9
+                              },
+                              "rdkafka": {
+                                "color": "#4c3659",
+                                "index": 10
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
                       }
                     ]
                   },
@@ -16598,6 +16656,19 @@
                           "fixedColor": "#c9c4b6",
                           "mode": "fixed"
                         }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter target to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-target}&var-target=${__value.raw}"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -16610,7 +16681,7 @@
                     "properties": [
                       {
                         "id": "custom.width",
-                        "value": 95
+                        "value": 110
                       },
                       {
                         "id": "custom.filterable",
@@ -16619,15 +16690,85 @@
                       {
                         "id": "custom.cellOptions",
                         "value": {
-                          "type": "color-text"
+                          "type": "pill"
                         }
                       },
                       {
                         "id": "color",
                         "value": {
-                          "fixedColor": "#c9c4b6",
+                          "fixedColor": "#5a5a5a",
                           "mode": "fixed"
                         }
+                      },
+                      {
+                        "id": "mappings",
+                        "value": [
+                          {
+                            "type": "value",
+                            "options": {
+                              "select": {
+                                "color": "#364359",
+                                "index": 0
+                              },
+                              "insert": {
+                                "color": "#3f5936",
+                                "index": 1
+                              },
+                              "update": {
+                                "color": "#594c36",
+                                "index": 2
+                              },
+                              "delete": {
+                                "color": "#593636",
+                                "index": 3
+                              },
+                              "transaction": {
+                                "color": "#493659",
+                                "index": 4
+                              },
+                              "publish": {
+                                "color": "#36594c",
+                                "index": 5
+                              },
+                              "produce": {
+                                "color": "#36594c",
+                                "index": 6
+                              },
+                              "consume": {
+                                "color": "#2f566b",
+                                "index": 7
+                              },
+                              "handle": {
+                                "color": "#2f566b",
+                                "index": 8
+                              }
+                            }
+                          },
+                          {
+                            "type": "regex",
+                            "options": {
+                              "pattern": "^(get|mget|hget|hmget|hgetall|getex|getdel|exists|hexists|lrange|smembers|sismember|zrange.*|zscore|ttl|scan|keys)$",
+                              "result": {
+                                "color": "#2f4a6b",
+                                "index": 9
+                              }
+                            }
+                          },
+                          {
+                            "type": "regex",
+                            "options": {
+                              "pattern": "^(set|setex|setnx|mset|hset|hmset|hdel|del|unlink|expire|pexpire|incr.*|decr.*|lpush|rpush|lpop|rpop|sadd|srem|zadd|zrem|ack|nack|reject)$",
+                              "result": {
+                                "color": "#4c5936",
+                                "index": 10
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
                       }
                     ]
                   },
@@ -16654,6 +16795,10 @@
                           "fixedColor": "#c9c4b6",
                           "mode": "fixed"
                         }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
                       }
                     ]
                   },
@@ -16680,6 +16825,10 @@
                           "fixedColor": "#c9c4b6",
                           "mode": "fixed"
                         }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
                       }
                     ]
                   },
@@ -16706,6 +16855,10 @@
                           "fixedColor": "#c9c4b6",
                           "mode": "fixed"
                         }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
                       }
                     ]
                   },
@@ -16747,7 +16900,7 @@
                       },
                       {
                         "id": "noValue",
-                        "value": "0"
+                        "value": "–"
                       }
                     ]
                   },
@@ -16789,7 +16942,7 @@
                       },
                       {
                         "id": "noValue",
-                        "value": "0"
+                        "value": "–"
                       }
                     ]
                   },
@@ -16802,7 +16955,7 @@
                     "properties": [
                       {
                         "id": "custom.width",
-                        "value": 95
+                        "value": 85
                       },
                       {
                         "id": "custom.filterable",
@@ -16830,7 +16983,7 @@
                       },
                       {
                         "id": "noValue",
-                        "value": "0"
+                        "value": "–"
                       },
                       {
                         "id": "thresholds",
@@ -16871,7 +17024,7 @@
                     "properties": [
                       {
                         "id": "custom.width",
-                        "value": 95
+                        "value": 70
                       },
                       {
                         "id": "custom.filterable",
@@ -16889,16 +17042,16 @@
                           "mode": "absolute",
                           "steps": [
                             {
-                              "value": 0,
-                              "color": "#7fb87a"
+                              "color": "#5a5a5a",
+                              "value": 0
                             },
                             {
-                              "value": 1,
-                              "color": "#e0a960"
+                              "color": "#e0a960",
+                              "value": 1
                             },
                             {
-                              "value": 100,
-                              "color": "#e0566b"
+                              "color": "#e0566b",
+                              "value": 100
                             }
                           ]
                         }
@@ -16915,7 +17068,7 @@
                       },
                       {
                         "id": "noValue",
-                        "value": "0"
+                        "value": "–"
                       }
                     ]
                   },
@@ -16958,16 +17111,12 @@
                           "mode": "absolute",
                           "steps": [
                             {
-                              "value": 0,
-                              "color": "#7fb87a"
+                              "color": "#5a5a5a",
+                              "value": 0
                             },
                             {
-                              "value": 1,
-                              "color": "#e0a960"
-                            },
-                            {
-                              "value": 100,
-                              "color": "#e0566b"
+                              "color": "#7eb26d",
+                              "value": 1
                             }
                           ]
                         }
@@ -16975,8 +17124,7 @@
                       {
                         "id": "color",
                         "value": {
-                          "fixedColor": "#7eb26d",
-                          "mode": "fixed"
+                          "mode": "thresholds"
                         }
                       },
                       {
@@ -16985,7 +17133,7 @@
                       },
                       {
                         "id": "noValue",
-                        "value": "0"
+                        "value": "–"
                       }
                     ]
                   },
@@ -16998,7 +17146,7 @@
                     "properties": [
                       {
                         "id": "custom.width",
-                        "value": 95
+                        "value": 70
                       },
                       {
                         "id": "custom.filterable",
@@ -17016,16 +17164,12 @@
                           "mode": "absolute",
                           "steps": [
                             {
-                              "value": 0,
-                              "color": "#7fb87a"
+                              "color": "#5a5a5a",
+                              "value": 0
                             },
                             {
-                              "value": 1,
-                              "color": "#e0a960"
-                            },
-                            {
-                              "value": 100,
-                              "color": "#e0566b"
+                              "color": "#e0b400",
+                              "value": 1
                             }
                           ]
                         }
@@ -17033,8 +17177,7 @@
                       {
                         "id": "color",
                         "value": {
-                          "fixedColor": "#e0b400",
-                          "mode": "fixed"
+                          "mode": "thresholds"
                         }
                       },
                       {
@@ -17043,7 +17186,7 @@
                       },
                       {
                         "id": "noValue",
-                        "value": "0"
+                        "value": "–"
                       }
                     ]
                   }
@@ -17077,7 +17220,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, error) (((max_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0",
+                        "expr": "sum by (type, error) (((max_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0\nor 0 * group by (type, error) (last_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))",
                         "legendFormat": "{{type}} {{error}}",
                         "range": true
                       }
@@ -17204,7 +17347,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, resource, operation) (((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0",
+                        "expr": "sum by (type, resource, operation) (((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0\nor 0 * group by (type, resource, operation) (last_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))",
                         "legendFormat": "{{type}} {{operation}} {{resource}}",
                         "range": true
                       }
@@ -17331,7 +17474,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, resource) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) / sum by (type, resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))",
+                        "expr": "sum by (type, resource) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) / (sum by (type, resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0)\nor 0 * group by (type, resource) (last_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__range] @ end()))",
                         "legendFormat": "{{type}} {{resource}}",
                         "range": true
                       }
@@ -17555,6 +17698,2019 @@
                   },
                   "min": 0,
                   "max": 1
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-112": {
+        "kind": "Panel",
+        "spec": {
+          "id": 112,
+          "title": "Message Bytes by Queue or Topic",
+          "description": "RabbitMQ and Kafka message bytes per second by queue, exchange or topic and the operation that moved them: publish and produce out; get, handle and consume in. Needs php_prometheus.queries (on with any type).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (type, resource, operation) (((max_over_time(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (type, resource, operation) (last_over_time(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))",
+                        "legendFormat": "{{type}} {{operation}} {{resource}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "Bps",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-113": {
+        "kind": "Panel",
+        "spec": {
+          "id": 113,
+          "title": "Redeliveries by Queue",
+          "description": "RabbitMQ messages per second delivered again after a nack, a reject or a lost consumer, by queue: a message that keeps coming back is failing in your handler. Needs php_prometheus.queries (on with any type).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (type, resource) (((max_over_time(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (type, resource) (last_over_time(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))",
+                        "legendFormat": "{{type}} {{resource}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-114": {
+        "kind": "Panel",
+        "spec": {
+          "id": 114,
+          "title": "Last Operation Duration, Top 10 Slowest",
+          "description": "Duration of each operation shape's most recent run (in any process), for the 10 slowest right now, by client type, operation and resource. A line stops once its shape has been idle for php_prometheus.gauge_expiry. Needs php_prometheus.queries and last_duration.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(max by (type, operation, resource) (php_client_operation_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}) and on (type, operation, resource) topk(10, (max by (type, operation, resource) (max_over_time(php_client_operation_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))) > 0))\nor 0 * topk(10, (max by (type, operation, resource) (max_over_time(php_client_operation_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))) > 0)",
+                        "legendFormat": "{{type}} {{operation}} {{resource}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-115": {
+        "kind": "Panel",
+        "spec": {
+          "id": 115,
+          "title": "HTTP Requests per Request by Target, Top 10",
+          "description": "curl requests each entrypoint makes per request, by target: a jump after a deploy is a new call in a loop. Outside any entrypoint is entrypoint=\"\".",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum by (entrypoint, target) ((((max_over_time(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\n/ on (entrypoint) group_left () (sum by (entrypoint) ((((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) > 0) and on (entrypoint, target) topk(10, (sum by (entrypoint, target) (((max_over_time(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))\n/ on (entrypoint) group_left () (sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) > 0)) > 0))\nor 0 * topk(10, (sum by (entrypoint, target) (((max_over_time(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))\n/ on (entrypoint) group_left () (sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) > 0)) > 0)",
+                        "legendFormat": "{{entrypoint}} → {{target}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.entrypoint_connections = 1",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter entrypoint to ${__field.labels.entrypoint}",
+                      "url": "${__url.path}${__url.params:exclude:var-entrypoint}&var-entrypoint=${__field.labels.entrypoint}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-116": {
+        "kind": "Panel",
+        "spec": {
+          "id": 116,
+          "title": "New HTTP Connections per Request by Target, Top 10",
+          "description": "curl requests per request that had to open a new connection (DNS, TCP and TLS again), by entrypoint and target. Close to HTTP Requests per Request means the handle or connection is not reused.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum by (entrypoint, target) ((((max_over_time(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"}[$__rate_interval]) unless php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"} offset $__rate_interval) or increase(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\n/ on (entrypoint) group_left () (sum by (entrypoint) ((((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) > 0) and on (entrypoint, target) topk(10, (sum by (entrypoint, target) (((max_over_time(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"}[$__range] @ end()) unless php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"} @ end() offset $__range) or increase(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"}[$__range] @ end())))\n/ on (entrypoint) group_left () (sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) > 0)) > 0))\nor 0 * topk(10, (sum by (entrypoint, target) (((max_over_time(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"}[$__range] @ end()) unless php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"} @ end() offset $__range) or increase(php_entrypoint_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", connection=\"new\"}[$__range] @ end())))\n/ on (entrypoint) group_left () (sum by (entrypoint) (((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))) > 0)) > 0)",
+                        "legendFormat": "{{entrypoint}} → {{target}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Needs php_prometheus.entrypoint_connections = 1",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter entrypoint to ${__field.labels.entrypoint}",
+                      "url": "${__url.path}${__url.params:exclude:var-entrypoint}&var-entrypoint=${__field.labels.entrypoint}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-117": {
+        "kind": "Panel",
+        "spec": {
+          "id": 117,
+          "title": "Calls Handled by the Oldest Worker",
+          "description": "Entrypoint calls the oldest live PHP process of each component has handled: it drops when the worker is recycled (pm.max_requests, a worker limit, a crash). Needs php_prometheus.worker_lifecycle (on with type = api and worker).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "max by (component) (label_replace(php_worker_units_handled_max{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))",
+                        "legendFormat": "{{component}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-118": {
+        "kind": "Panel",
+        "spec": {
+          "id": 118,
+          "title": "Runs",
+          "description": "The runs of each cron component still scraped in the time range, one row per component: when the last one started and ended, how many ran, how many failed (a non-zero exit code) and the longest. Each run is a pod. Needs php_prometheus.run_metrics (on with type = cron).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "max by (component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(last_over_time(php_run_start_time_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) * 1000",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "start",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "max by (component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(last_over_time(php_run_end_time_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) * 1000",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "end",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "count by (component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(last_over_time(php_run_start_time_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "runs",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "count by (component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace((last_over_time(php_run_exit_code{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]) != 0), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "failed",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "max by (component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(max_over_time(php_run_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "longest",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "merge",
+                  "spec": {
+                    "options": {}
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
+                  "spec": {
+                    "options": {
+                      "include": {
+                        "names": [
+                          "component",
+                          "Value #start",
+                          "Value #end",
+                          "Value #runs",
+                          "Value #failed",
+                          "Value #longest",
+                          "style"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "organize",
+                  "spec": {
+                    "options": {
+                      "excludeByName": {},
+                      "includeByName": {},
+                      "indexByName": {
+                        "component": 0,
+                        "Value #start": 1,
+                        "Value #end": 2,
+                        "Value #runs": 3,
+                        "Value #failed": 4,
+                        "Value #longest": 5
+                      },
+                      "renameByName": {
+                        "Value #start": "last start",
+                        "Value #end": "last end",
+                        "Value #runs": "runs",
+                        "Value #failed": "failed",
+                        "Value #longest": "longest"
+                      }
+                    }
+                  }
+                }
+              ],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "table",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "cellHeight": "sm",
+                "enablePagination": true,
+                "showHeader": true,
+                "sortBy": [
+                  {
+                    "desc": true,
+                    "displayName": "last start"
+                  }
+                ]
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "–",
+                  "custom": {
+                    "align": "auto",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "filterable": false,
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "component"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "fixed",
+                          "fixedColor": "text"
+                        }
+                      },
+                      {
+                        "id": "custom.styleField",
+                        "value": "style"
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter component to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-component}&var-component=${__value.raw}"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "last start"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "unit",
+                        "value": "dateTimeFromNow"
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 130
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "last end"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "unit",
+                        "value": "dateTimeFromNow"
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 130
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "runs"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#9b759b",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 70
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "failed"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "thresholds"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "#5a5a5a",
+                              "value": 0
+                            },
+                            {
+                              "color": "#e0566b",
+                              "value": 1
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 70
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "longest"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "unit",
+                        "value": "s"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 2
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "thresholds"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "#74afe3",
+                              "value": 0
+                            },
+                            {
+                              "color": "#7fb87a",
+                              "value": 1
+                            },
+                            {
+                              "color": "#d6c36a",
+                              "value": 60
+                            },
+                            {
+                              "color": "#e0a960",
+                              "value": 600
+                            },
+                            {
+                              "color": "#e0566b",
+                              "value": 3600
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 85
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "style"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.hideFrom.viz",
+                        "value": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-119": {
+        "kind": "Panel",
+        "spec": {
+          "id": 119,
+          "title": "Entrypoint Slots Used",
+          "description": "Share of php_prometheus.max_entrypoints in use per pod. A full table sends new entrypoints to entrypoint=\"other\"; raise the setting.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (pod) (php_prometheus_entrypoints_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) / sum by (pod) (php_prometheus_max_entrypoints{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "legendFormat": "{{pod}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "percentunit",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "max": 1,
+                  "links": [
+                    {
+                      "title": "Filter pod to ${__field.labels.pod}",
+                      "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__field.labels.pod}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-120": {
+        "kind": "Panel",
+        "spec": {
+          "id": 120,
+          "title": "Target Slots Used",
+          "description": "Share of php_prometheus.max_targets in use per pod: one slot per client type, target and persistence, one more per curl target. A full table sends new targets to target=\"other\"; raise the setting.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (pod) (php_prometheus_targets_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) / sum by (pod) (php_prometheus_max_targets{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "legendFormat": "{{pod}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "percentunit",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "max": 1,
+                  "links": [
+                    {
+                      "title": "Filter pod to ${__field.labels.pod}",
+                      "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__field.labels.pod}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-121": {
+        "kind": "Panel",
+        "spec": {
+          "id": 121,
+          "title": "Left Out of a Full Table",
+          "description": "Per second, per pod: connects and curl transfers counted under target=\"other\" (every target slot taken), connects left out of php_connections_open (the open table was full), and entrypoint calls left out of php_entrypoints_in_progress (the in-progress table was full).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (pod) (((max_over_time(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (pod) (last_over_time(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "legendFormat": "{{pod}} targets → other",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (pod) (((max_over_time(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (pod) (last_over_time(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "legendFormat": "{{pod}} connections not in open",
+                        "range": true
+                      }
+                    },
+                    "refId": "B",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (pod) (((max_over_time(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (pod) (last_over_time(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "legendFormat": "{{pod}} calls not in progress",
+                        "range": true
+                      }
+                    },
+                    "refId": "C",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter pod to ${__field.labels.pod}",
+                      "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__field.labels.pod}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-122": {
+        "kind": "Panel",
+        "spec": {
+          "id": 122,
+          "title": "Recycled Slots",
+          "description": "Named slots freed per second, per pod, after php_prometheus.slot_idle_expiry seconds without a call while the table was over 90% full. Their counts stay in the category totals; a steady rate means the table is too small for the functions in use.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (pod) (((max_over_time(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (pod) (last_over_time(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "legendFormat": "{{pod}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter pod to ${__field.labels.pod}",
+                      "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__field.labels.pod}"
+                    }
+                  ]
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-123": {
+        "kind": "Panel",
+        "spec": {
+          "id": 123,
+          "title": "Shared Memory",
+          "description": "Size of the extension's shared memory block per pod, sized from max_functions, max_entrypoints, max_targets and the features turned on.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "max by (pod) (php_prometheus_shm_bytes{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "legendFormat": "{{pod}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "bytes",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "links": [
+                    {
+                      "title": "Filter pod to ${__field.labels.pod}",
+                      "url": "${__url.path}${__url.params:exclude:var-pod}&var-pod=${__field.labels.pod}"
+                    }
+                  ]
                 },
                 "overrides": []
               }
@@ -18331,6 +20487,32 @@
                                     "name": "panel-90"
                                   }
                                 }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 90,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-115"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 90,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-116"
+                                  }
+                                }
                               }
                             ]
                           }
@@ -18712,6 +20894,45 @@
                                   "element": {
                                     "kind": "ElementReference",
                                     "name": "panel-111"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 52,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-112"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 52,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-113"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 62,
+                                  "width": 24,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-114"
                                   }
                                 }
                               }
@@ -19561,6 +21782,19 @@
                                     "name": "panel-101"
                                   }
                                 }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 10,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-117"
+                                  }
+                                }
                               }
                             ]
                           }
@@ -19599,6 +21833,19 @@
                                   "element": {
                                     "kind": "ElementReference",
                                     "name": "panel-103"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 10,
+                                  "width": 24,
+                                  "height": 8,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-118"
                                   }
                                 }
                               }
@@ -19705,6 +21952,71 @@
                                   "element": {
                                     "kind": "ElementReference",
                                     "name": "panel-68"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 20,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-119"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 20,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-120"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 30,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-121"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 30,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-122"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 40,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-123"
                                   }
                                 }
                               }
