@@ -116,3 +116,21 @@ function pp_sum(string $text, string $name): float
 {
     return (float) pp_value($text, "php_function_duration_seconds_total{name=\"$name\"}");
 }
+
+/* the sum of every series of that metric carrying at least those labels */
+function pp_total(string $text, string $series): float
+{
+    list($metric, $want) = pp_parse($series);
+    $sum = 0.0;
+    foreach (explode("\n", $text) as $line) {
+        $sp = strrpos($line, ' ');
+        if ($sp === false || $line === '' || $line[0] === '#') {
+            continue;
+        }
+        list($lm, $have) = pp_parse(substr($line, 0, $sp));
+        if ($lm === $metric && array_intersect_assoc($want, $have) == $want) {
+            $sum += (float) substr($line, $sp + 1);
+        }
+    }
+    return $sum;
+}

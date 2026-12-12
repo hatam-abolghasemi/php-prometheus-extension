@@ -1,5 +1,5 @@
 --TEST--
-query_fingerprint: a query_id per normalized statement and php_db_query_info with its text, never a value; a full store gives query_id="other"
+query_fingerprint: a query_id per normalized statement and php_client_query_info with its text, never a value; a full store gives query_id="other"
 --SKIPIF--
 <?php if (!extension_loaded('pdo_sqlite')) die('skip pdo_sqlite not available'); ?>
 --INI--
@@ -33,12 +33,12 @@ $r->rename();                                       /* named placeholders: ? */
 try { $r->db->exec('UPDATE users SET score = "secret-carol" WHERE id = 9'); } catch (\PDOException $e) {}
 $m = \pp_scrape(19876);
 $info = [];
-preg_match_all('/^php_db_query_info\{query_id="([0-9a-f]{12})",statement="(.*)"\} 1$/m', $m, $mm, PREG_SET_ORDER);
+preg_match_all('/^php_client_query_info\{query_id="([0-9a-f]{12})",statement="(.*)"\} 1$/m', $m, $mm, PREG_SET_ORDER);
 foreach ($mm as $x) { $info[$x[2]] = $x[1]; }
 foreach (['INSERT INTO users (id, name, score) VALUES (?)', 'SELECT id, name FROM users WHERE id = ? AND name <> ? LIMIT ?',
         'SELECT * FROM users WHERE id IN (?)', 'UPDATE users SET name = ? WHERE id = ?'] as $st) {
     $id = isset($info[$st]) ? $info[$st] : 'none';
-    echo $st, ' => ', \pp_value($m, "php_db_queries_total{query_id=\"$id\",status=\"ok\"}"), "\n";
+    echo $st, ' => ', \pp_value($m, "php_client_operations_total{query_id=\"$id\",status=\"ok\"}"), "\n";
 }
 var_dump(strpos($m, 'secret-bob') === false && strpos($m, 'secret-carol') === false && strpos($m, 'n4') === false
     && strpos($m, 'why') === false && strpos($m, 'statement="UPDATE users SET score = ? WHERE id = ?"') !== false);
@@ -46,8 +46,8 @@ var_dump(strpos($m, 'secret-bob') === false && strpos($m, 'secret-carol') === fa
  * slot: the query slots, max_queries too, fill at the same time), with no info */
 for ($i = 0; $i < 16; $i++) { $r->shapes($i); }
 $m = \pp_scrape(19876);
-var_dump(\pp_value($m, 'php_db_queries_total{query_id="other",status="ok"}') > 0);
-var_dump(substr_count($m, 'php_db_query_info{') <= 16, strpos($m, 'query_id="other",statement') === false);
+var_dump(\pp_value($m, 'php_client_operations_total{query_id="other",status="ok"}') > 0);
+var_dump(substr_count($m, 'php_client_query_info{') <= 16, strpos($m, 'query_id="other",statement') === false);
 ?>
 --EXPECT--
 INSERT INTO users (id, name, score) VALUES (?) => 2

@@ -30,7 +30,7 @@ $c->warm(); $c->read(); $c->read();
 $c->r->del(['pp-test:0', 'pp-test:1', 'pp-test:2']);
 $m = \pp_scrape(19878);
 $q = function ($op, $caller) use ($m, $port) {
-    return \pp_value($m, "php_db_queries_total{type=\"redis\",target=\"127.0.0.1:$port\",operation=\"$op\",table=\"\",caller=\"$caller\",status=\"ok\"}");
+    return \pp_value($m, "php_client_operations_total{type=\"redis\",target=\"127.0.0.1:$port\",operation=\"$op\",resource=\"0\",caller=\"$caller\",status=\"ok\"}");
 };
 var_dump($q('set', 'App\\\\Cache::warm'), $q('get', 'App\\\\Cache::read'), $q('mget', 'App\\\\Cache::read'), $q('del', ''));
 var_dump(strpos($m, 'operation="setoption"') === false && strpos($m, 'operation="connect"') === false);

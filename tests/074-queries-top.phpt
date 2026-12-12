@@ -26,7 +26,7 @@ light($db); light($db); lighter($db);
 $m = \pp_scrape(19875);
 var_dump(ini_get('php_prometheus.queries'));
 $q = function ($op, $caller) use ($m) {
-    return \pp_value($m, "php_db_queries_total{type=\"pdo\",operation=\"$op\",table=\"t\",caller=\"$caller\",status=\"ok\"}");
+    return \pp_value($m, "php_client_operations_total{type=\"pdo\",operation=\"$op\",resource=\"t\",caller=\"$caller\",status=\"ok\"}");
 };
 var_dump($q('select', 'App\\\\heavy'), $q('select', 'other'), $q('select', 'App\\\\light'));
 var_dump($q('insert', 'other'));

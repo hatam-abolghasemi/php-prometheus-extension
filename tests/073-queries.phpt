@@ -1,5 +1,5 @@
 --TEST--
-queries: database calls by operation, table and caller; prepared statements counted at execute with the shape read at prepare; never their values
+queries: SQL operations by operation, table (resource) and caller; prepared statements counted at execute with the shape read at prepare; never their values
 --SKIPIF--
 <?php if (!extension_loaded('pdo_sqlite')) die('skip pdo_sqlite not available'); ?>
 --INI--
@@ -33,14 +33,14 @@ $r->bump(); $r->purge();
 $db->exec('DELETE FROM orders');                      /* top-level code: caller="" */
 $m = \pp_scrape(19874);
 $q = function ($op, $table, $caller, $st = 'ok') use ($m) {
-    return \pp_value($m, "php_db_queries_total{type=\"pdo\",operation=\"$op\",table=\"$table\",caller=\"$caller\",status=\"$st\"}");
+    return \pp_value($m, "php_client_operations_total{type=\"pdo\",operation=\"$op\",resource=\"$table\",caller=\"$caller\",status=\"$st\"}");
 };
 var_dump($q('insert', 'orders', 'App\\\\Repo::add'));
-var_dump($q('select', 'main.orders', 'App\\\\Repo::open', 'exception'));
+var_dump($q('select', 'main.orders', 'App\\\\Repo::open', 'error'));
 var_dump($q('update', 'orders', 'App\\\\Repo::bump'));
 var_dump($q('delete', 'orders', 'App\\\\Repo::purge'), $q('delete', 'orders', ''));
 var_dump($q('other', '', 'App\\\\Repo::setup'));
-var_dump(\pp_value($m, 'php_db_query_duration_seconds_total{operation="update",table="orders"}') !== null);
+var_dump(\pp_value($m, 'php_client_operation_duration_seconds_total{operation="update",resource="orders"}') !== null);
 /* no values anywhere: not the string, not the numbers */
 var_dump(strpos($m, 'from x') === false && strpos($m, '> 100') === false);
 ?>
