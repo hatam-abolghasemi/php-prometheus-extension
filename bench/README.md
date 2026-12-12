@@ -88,6 +88,27 @@ bench/connections.sh php modules/php_prometheus.so      # 20,000 connects, media
 | default, connections=0 | 11910 | -688 |
 | default (connections=1) | 13571 | +973 |
 
+`clients.sh` measures what the client operation hooks add to an operation
+(`client.php`: SQLite queries through PDO, an extension's method, and
+commands through the Predis stand-in of the tests, a library's method under
+`vendor/`; no server). Same VM, 2.0.0, PHP 8.3; rows vary by about ±50 ns:
+
+```bash
+bench/clients.sh php modules/php_prometheus.so          # 100,000 operations of each kind, median of 7 runs
+```
+
+| configuration | ns per PDO query | added | ns per Predis command | added |
+|---|---:|---:|---:|---:|
+| baseline (no extension) | 1614 | +0 | 58 | +0 |
+| default, queries=0 | 2234 | +620 | 73 | +15 |
+| queries=1 | 2343 | +729 | 205 | +147 |
+| queries=1, query_fingerprint=1 | 2286 | +672 | 204 | +146 |
+| type=api (top 10) | 2312 | +698 | 210 | +152 |
+
+With `queries = 0` the PDO query is still observed as a function of the
+`db` category; the operation itself adds the difference, about 110 ns, and
+130 ns for a library's command, which is not observed otherwise.
+
 `run.sh`'s entrypoint rows (0.3.0) are the per-call cost of looking for a
 dispatcher with `entrypoint_callers` set: 95.9 ns per call where the default
 measured 87.5 in the same run, and 97.5 when every call's caller is a
