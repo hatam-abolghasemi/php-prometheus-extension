@@ -38,9 +38,15 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_entrypoint_connection_connect_seconds_total` | counter | `entrypoint`, `type`, `target`, `persistent` | `entrypoint_connections` |
 | `php_entrypoint_http_client_requests_total` | counter | `entrypoint`, `target`, `connection` | `entrypoint_connections` |
 | `php_function_cpu_calls_total` | counter | `name`, `category` | `collect_cpu` |
-| `php_db_queries_total` | counter | `type`, `target`, `operation`, `table`, `caller`, `status` | `queries` (on with any `type`) |
-| `php_db_query_duration_seconds_total` | counter | `type`, `target`, `operation`, `table`, `caller` | `queries` |
-| `php_db_query_info` | gauge, always 1 | `query_id`, `statement` | `query_fingerprint`, which also adds `query_id` to both query counters |
+| `php_client_operations_total` | counter | `type`, `target`, `operation`, `resource`, `caller`, `status` | `queries` (on with any `type`) |
+| `php_client_operation_duration_seconds_total` | counter | `type`, `target`, `operation`, `resource`, `caller` | `queries` |
+| `php_client_operation_duration_seconds` | gauge, last value | `type`, `target`, `operation`, `resource`, `caller` | `queries` and `last_duration`; expires after `gauge_expiry` |
+| `php_client_messages_total` | counter | `type`, `target`, `operation`, `resource`, `caller` | `queries`, RabbitMQ and Kafka |
+| `php_client_message_bytes_total` | counter | `type`, `target`, `operation`, `resource`, `caller` | `queries`, RabbitMQ and Kafka |
+| `php_client_misses_total` | counter | `type`, `target`, `operation`, `resource`, `caller` | `queries`, Redis |
+| `php_client_redeliveries_total` | counter | `type`, `target`, `operation`, `resource`, `caller` | `queries`, RabbitMQ |
+| `php_client_errors_total` | counter | `type`, `target`, `operation`, `resource`, `caller`, `error` | `queries` |
+| `php_client_query_info` | gauge, always 1 | `query_id`, `statement` | `query_fingerprint`, which also adds `query_id` to every `php_client_*` series |
 | `php_caller_calls_total` | counter | `name`, `category`, `caller`, `status` | `caller_categories` (on with any `type`) |
 | `php_caller_duration_seconds_total` | counter | `name`, `category`, `caller` | `caller_categories` (on with any `type`) |
 | `php_connections_opened_total` | counter | `type`, `target`, `persistent`, `status` | on (`connections`) |
@@ -75,9 +81,12 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   app's code path changes, not when a library's does.
 - `php_caller_*` count the calls of `caller_categories` by the nearest
   observed function below them ([callers](configuration.md#callers)).
-- `php_db_*` count database queries by shape (operation, first table) and
-  Redis commands (`type="redis"`, `operation` the command), by target and
-  caller, never their values ([queries](configuration.md#queries)).
+- `php_client_*` count client operations: SQL queries and transactions,
+  Redis commands, RabbitMQ and Kafka operations, by type, target, operation,
+  resource (the first table, the Redis database, the queue or topic) and
+  caller, never their values ([clients](clients.md)). Their `status` is
+  `ok`, `error` (the call threw or reported a failure through its result)
+  or `abort`.
 - `php_run_*` describe one CLI run: one process group is one run, so they
   need no label; the pod names the run. "Did it run" is whether the series
   exist, "did it succeed" is `php_run_exit_code == 0`.
@@ -131,3 +140,14 @@ default) have series, about 140 per pod, plus `function_series` caller pairs
 and one `caller="other"` series per database, cache or HTTP function. That
 is what keeps function series on in production: 2,000 functions × 7 series
 × 40 pods is over 500,000 series with `1`, and about 6,000 with `top`.
+
+Client operations: an operation shape (type, target, operation, resource,
+caller) has 3 series (its `ok` calls, its total time and its gauge), plus one
+per other status and one per count it moves (messages and bytes for queues,
+misses for Redis reads, redeliveries for RabbitMQ). Shapes are bounded by
+`max_queries` (512), and with `function_metrics = top` only
+`function_series` of them keep their caller: the rest are one
+`caller="other"` series set per type, target, operation and resource. The
+values each label can take: `operation` a few keywords for SQL and queues,
+the commands an app uses for Redis (a few hundred at most); `resource` the
+tables, databases, queues and topics the app uses; `error` 18 names.

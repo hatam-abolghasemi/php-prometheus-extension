@@ -33,8 +33,16 @@ Two places choose a hook, never what is measured, by what is loaded: PHP
 8.1.0 to 8.1.2 (an engine bug) and Swoole without `enable_fiber_mock`
 (`function_hook = auto`, in `php_prometheus.c`). Nothing else may.
 
+Client libraries are not frameworks: Predis and php-amqplib are named in
+their client's file (`pp_redis.c`, `pp_queue.c`), each a value of
+`php_prometheus.clients` that can be turned off
+([decision 0002](../decisions/0002-client-libraries.md)). A new one follows
+the same pattern: its public methods by name, its properties read with
+`pp_prop`, none of its code run.
+
 **Check:** `grep -i` the sources for framework and server names: only those
-two checks and comments explaining an engine behaviour may name one.
+two checks, the client libraries' classes in their client's file, and
+comments explaining an engine behaviour may name one.
 
 ## 3. The hot path stays small
 

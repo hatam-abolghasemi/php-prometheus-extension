@@ -43,7 +43,11 @@ default socket. Never user, password, database, path or query.
   counts the first case.
 - Not seen: `file_get_contents('http://…')` and other stream wrappers, gRPC
   (its C core keeps its own connections), and libraries that connect inside
-  their own C code without a PHP call.
+  their own C code without a PHP call: librdkafka (Kafka) connects to its
+  brokers from its own threads, so a Kafka client has
+  [operations](clients.md#kafka) but no connects.
+- What the app does on those connections (queries, commands, publishes,
+  consumes) is in [clients](clients.md).
 
 ## Open connections
 

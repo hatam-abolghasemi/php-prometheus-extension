@@ -109,23 +109,6 @@ max_over_time(php_run_exit_code[1d]) != 0
 max_over_time(php_run_duration_seconds[1d])
 ```
 
-The tables that take the most query time, and the functions of yours
-running the most queries (needs `queries`, on with any `type`):
-
-```promql
-topk(10, sum by (operation, table) (rate(php_db_query_duration_seconds_total[5m])))
-
-topk(10, sum by (caller, operation, table) (rate(php_db_queries_total[5m])))
-```
-
-The statements taking the most time, with their text (needs
-`query_fingerprint`):
-
-```promql
-topk(10, sum by (query_id) (rate(php_db_query_duration_seconds_total[5m])))
-  * on (query_id) group_left (statement) max by (query_id, statement) (php_db_query_info)
-```
-
 Prepared statements executed per request, by entrypoint (a jump after a
 deploy is usually an N+1; needs `entrypoint_label_categories` with `db`, the
 default):
@@ -171,6 +154,67 @@ with any `type`):
 
 ```promql
 topk(10, sum by (entrypoint, class) (rate(php_entrypoint_exceptions_total[5m])))
+```
+
+## Clients
+
+The tables that take the most query time, and the functions of yours
+running the most queries (needs `queries`, on with any `type`):
+
+```promql
+topk(10, sum by (operation, resource) (rate(php_client_operation_duration_seconds_total{type=~"pdo|mysqli|pgsql"}[5m])))
+
+topk(10, sum by (caller, operation, resource) (rate(php_client_operations_total{type=~"pdo|mysqli|pgsql"}[5m])))
+```
+
+The statements taking the most time, with their text (needs
+`query_fingerprint`):
+
+```promql
+topk(10, sum by (query_id) (rate(php_client_operation_duration_seconds_total{query_id!=""}[5m])))
+  * on (query_id) group_left (statement) max by (query_id, statement) (php_client_query_info)
+```
+
+Failures by kind, any client, and deadlocks and lock waits per table:
+
+```promql
+sum by (type, error) (rate(php_client_errors_total[5m]))
+
+sum by (resource, error) (rate(php_client_errors_total{error=~"deadlock|lock_timeout"}[5m]))
+```
+
+Transactions held open longest on average, by the function that commits
+them:
+
+```promql
+topk(10, sum by (caller) (rate(php_client_operation_duration_seconds_total{operation="transaction"}[5m]))
+  / sum by (caller) (rate(php_client_operations_total{operation="transaction"}[5m])))
+```
+
+A cache's hit ratio, by the function that reads it:
+
+```promql
+1 - sum by (caller) (rate(php_client_misses_total[5m]))
+  / sum by (caller) (rate(php_client_operations_total{type=~"redis|predis",operation=~"get|hget|getex|getdel|hgetall",status="ok"}[5m]))
+```
+
+Messages published and consumed per queue or topic, and the average time a
+message takes to handle:
+
+```promql
+sum by (type, resource, operation) (rate(php_client_messages_total[5m]))
+
+sum by (resource) (rate(php_client_operation_duration_seconds_total{operation="handle"}[5m]))
+  / sum by (resource) (rate(php_client_operations_total{operation="handle"}[5m]))
+```
+
+A poison message (redelivered again and again), and a Kafka producer whose
+flush timed out (messages lost if the process exits):
+
+```promql
+sum by (resource) (rate(php_client_redeliveries_total[5m])) > 0
+
+sum by (pod) (increase(php_client_errors_total{type="rdkafka",operation="flush"}[15m])) > 0
 ```
 
 ## Short-lived processes

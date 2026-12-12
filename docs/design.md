@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 1.7.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 2.0.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -644,28 +644,73 @@ duration.
 it registers (its first call); each outermost entrypoint end adds one unit
 and stores the heap usage. The listener reads the live ones.
 
-### 3.12 Queries
+### 3.12 Client operations
 
-**Queries** (`queries`). The functions that run SQL are marked once
-per function in the name cache, in the entry's spare byte (`query`), as
-connects are (`conn`). At the end of such a call, `pp_query_end()` finds the
-query's shape: a direct query's SQL is scanned (`sql_shape`: comments,
-strings and parentheses skipped, stopping at the first table, at most
-4 KiB); a prepare stores the shape in a direct-mapped per-thread table of 256
-statements keyed by the statement object (pointer and handle), and an
-execute looks it up. The shape and the caller (the frame below, as for
-callers) give a key into a direct-mapped per-thread cache of 512 slots; the
-slot name is built only on a miss. Query slots have their own region,
-`max_queries`, mapped only when on, overflowing to one all-"other" slot.
-They are not more calls: no category totals, and `fold()` drops them. With
-`top`, a fourth ranked set (`TOP_QUERY`); the rest are grouped by all but
-the caller, the same sort as caller pairs.
+**Hooks** (`queries`). A function that is a client operation is marked once
+per function in the name cache, in the entry's spare byte (`query`), with a
+kind (`PP_QK_*`, `pp_client.h`) found by its display name: an extension's
+function or method (`PDO::query`, `Redis::get`, `AMQPQueue::get`,
+`RdKafka\KafkaConsumer::consume`), or a library's method
+(`Predis\Client::__call`, `PhpAmqpLib\Channel\AMQPChannel::basic_get`),
+the type of function (internal or user) checked too, so a user class named
+`Redis` is not taken for phpredis. A client left out by `clients` or
+`clients_disabled` gets no kind. Such a function gets handlers whether or not
+it is observed (`pp_begin_any`/`pp_end_any` on the observer; the execute
+wrappers check the byte), like a connect: a library under `vendor/` is
+excluded from the function series, and an extension's queue method is in no
+category the app observes.
+
+**An operation in progress** is an entry of a per-thread stack of 16
+(`pp_op`, 272 bytes, made at the first operation), matched at the end by the
+frame pointer only, so coroutines interleave safely and the execute backend
+(where a user function's frame is freed by its return) can end it. Its begin
+reads everything the arguments say into the entry: the SQL's shape, the
+command, the queue, the message's size; the caller is found as for callers
+(the nearest observed frame below); the clock is read last. Its end reads
+only the result and objects still alive (checked against the object store),
+and counts: `pp_count_op()` adds the call by status, its time and the
+last-value gauge, and what it moved in the slot counters a client slot
+doesn't otherwise use (messages in `mem_peak`, bytes in `mem_retained`,
+misses in `in_bytes`, redeliveries in `out_bytes`). On the execute backend an
+unused result is kept in a temporary for the end, and a message object an
+argument holds is referenced for the call's duration.
+
+**Shapes and slots.** The shape (type, target, operation, resource, caller,
+and `query_id`) gives a key into a direct-mapped per-thread cache of 512
+slots; the slot name is built only on a miss. A failure (an exception, or a
+result that says so) also counts in a second slot of the same name followed
+by the error's kind (`PP_KIND_CLERR`), claimed only when it happens. Client
+slots have their own region, `max_queries`, mapped only when on, overflowing
+to one all-"other" slot (and one for errors). They are not more calls: no
+category totals, and `fold()` drops them. With `top`, a fourth ranked set
+(`TOP_QUERY`); the rest are grouped by all but the caller, the same sort as
+caller pairs; error slots are always written.
+
+**Per client.** `pp_query.c` (SQL): a direct query's SQL is scanned
+(`sql_shape`: comments, strings and parentheses skipped, stopping at the
+first table, at most 4 KiB); a prepare stores the shape in a direct-mapped
+table of 256 statements keyed by the statement object (or a pgsql statement's
+name and connection), and an execute looks it up. A begin marks the
+connection's entry in the per-thread table of client objects (64, keyed by
+handle, `pp_cobj`), and the commit or rollback counts the span as a
+`transaction` operation. SQLSTATE comes from the exception's properties, or
+from `errorInfo()` (PDO) and the `sqlstate` property (mysqli) when a silent
+client returns false. `pp_redis.c`: the command is the method's name (or
+Predis's first argument); the database lives in the client object's entry,
+set by `select` and reset by `connect`. `pp_queue.c`: a get's message is
+remembered (64 per thread, keyed by queue or channel and delivery tag) until
+its ack, which counts the `handle` operation; php-amqplib's consumer tags map
+to their queues (16); a Kafka consumer's entry holds its last message's
+arrival until its next consume. Properties are read from the objects' own
+property tables (`pp_prop`: declared, any visibility), never through
+handlers or `__get`: no code of the app or the library runs. A Kafka
+client's brokers come from its `Conf::dump()`, once at its construction.
 
 **Fingerprint** (`query_fingerprint`). `normalize()` rewrites the
 statement into a per-thread buffer (16 KiB, made at the first query):
 literals, numbers and placeholders as `?`, `(?, ?)` collapsed to `(?)` and
 `(?), (?)` to `(?)` as each `)` is written, comments and extra spaces
-dropped. Its FNV-1a hash, 48 bits, is the `query_id`, a field of the query
+dropped. Its FNV-1a hash, 48 bits, is the `query_id`, a field of the
 slot's name before the caller (so `caller="other"` groups keep it). The
 text goes once into a shared store of `max_queries` entries of 1 KiB,
 claimed by `query_id` with a CAS, never freed; full, the id is `other`. A
@@ -683,16 +728,16 @@ default settings:
 | Region | Contents | Size |
 |---|---|---|
 | header | magic, layout version, slot size, region sizes, bucket bounds (ns), mode, collectors, category names, runtime counters (errors, gc, autoload, untimed calls, recycled slots), 1024 pid entries | 8 KiB |
-| hidden slots | 118: per category `name="other"`, "retired" (4.3) and `name="other",caller="other"` (3.10); `entrypoint="other"` and the entrypoints' retired slot (3.8); `target="other"` per connection type and persistence, and for HTTP requests (3.9); the all-"other" query slot (3.12) | 59 KiB |
+| hidden slots | 125: per category `name="other"`, "retired" (4.3) and `name="other",caller="other"` (3.10); `entrypoint="other"` and the entrypoints' retired slot (3.8); `target="other"` per connection type and persistence, and for HTTP requests (3.9); the all-"other" client operation slot and its errors' (3.12) | 63 KiB |
 | function slots | `max_functions` × 512 B | 2 MiB |
 | entrypoint slots | `max_entrypoints` × 512 B, with `entrypoint_callers` set (the default) | 128 KiB |
 | target slots | `max_targets` × 512 B, with `connections` on (the default) | 128 KiB |
-| query slots | `max_queries` × 512 B, only with `queries` on | 256 KiB when on |
+| client operation slots | `max_queries` × 512 B, only with `queries` on | 256 KiB when on |
 | open connections | 4096 × 16 B, with `connection_lifetime` on (the default) | 64 KiB |
 | entrypoint calls in progress | 1024 × 24 B, only with `entrypoint_liveness` on (3.11) | 24 KiB when on |
 | worker lifecycle | 1024 × 24 B, only with `worker_lifecycle` on (3.11) | 24 KiB when on |
 | statement texts | `max_queries` × 1 KiB, only with `query_fingerprint` on (3.12) | 512 KiB when on |
-| **total** | | **2,436 KiB** (2,494,464 bytes, measured) |
+| **total** | | **2,440 KiB** (2,498,560 bytes, measured) |
 
 `php_prometheus_shm_bytes` reports the size of the running group's block.
 
@@ -868,7 +913,10 @@ allocated at its first request, never per call. The large tables are mapped
 | name cache (3.3) | 1024 × 24 B, doubling at a safe point when half full, up to max(4096, 4 × `max_functions`) entries | every entry |
 | flush deltas and index | slots × 112 B (248 with a histogram) + slots × 4 B, mapped, with `flush_interval` | slots counted between flushes |
 | open connections (3.9) | 256 × 72 B, mapped at the first connect | per open connection |
-| prepared statements and query cache (3.12) | 256 × 128 B and 512 × 16 B, mapped at the first query | per statement, per shape |
+| operations in progress (3.12) | 16 × 272 B, at the first operation | every entry |
+| client slot cache, client objects (3.12) | 512 × 16 B and 64 × 168 B, mapped at the first operation | per shape, per client object |
+| prepared statements (3.12) | 256 × 176 B, mapped at the first prepare | per statement |
+| messages awaiting their ack, consumer tags (3.12) | 64 × 200 B and 16 × 80 B, mapped at the first RabbitMQ get or consume | per message |
 | fingerprint buffer (3.12) | 16 KiB + 4 KiB, at the first query, with `query_fingerprint` | per query |
 
 Measured (`bench/memory.sh`, PHP 8.3 php-fpm, 2,000 functions): 253 KiB of
@@ -1234,7 +1282,10 @@ src/
   pp_names.c               display names, cache, globs, categories
   pp_runtime.c             errors, gc, autoload, runs, workers
   pp_conn.c                connects, curl transfers, open connections
-  pp_query.c               query shapes, the SQL scanner, fingerprints, Redis commands
+  pp_client.h/.c           client operations: kinds, the stack of operations, slots, errors, client objects
+  pp_query.c               SQL: the scanner, prepared statements, transactions, SQLSTATE, fingerprints
+  pp_redis.c               Redis: phpredis and Predis
+  pp_queue.c               RabbitMQ (amqp, php-amqplib) and Kafka (rdkafka)
   pp_listener.h            what the two listener files share
   pp_http.c                the listener process: lifetime, sockets, HTTP
   pp_scrape.c              the exposition: every metric family, top N ranking

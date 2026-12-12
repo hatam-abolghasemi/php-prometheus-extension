@@ -42,11 +42,12 @@ Entrypoints tab (calls in progress, the oldest call still running, time since
 the last end: `entrypoint_liveness`), and Workers (oldest worker age, memory
 against `memory_limit`: `worker_lifecycle`) and Cron Runs (duration and
 failed runs per component: `run_metrics`) on the Runtime tab. A collapsed
-Queries row on the Connections tab has a Queries table (one row per
-component, type, target, operation, table and caller, Redis commands
-included: queries, time, average per query and errors, and the statement
-with `query_fingerprint`), query time by table, queries by caller, and the
-statements taking the most time (`query_fingerprint`).
+Clients row on the Connections tab has an Operations table (one row per
+component, type, target, operation, resource and caller: operations, time,
+average, errors, messages and misses, and the statement with
+`query_fingerprint`), operation time by resource, operations by caller,
+errors by kind, messages by queue or topic, handling time per message, cache
+hit ratio, and the statements taking the most time (`query_fingerprint`).
 
 The tables (Functions, Entrypoints, Connection Targets, Categories) have one
 row per component: a share or calls per request is within its component. The

@@ -52,6 +52,35 @@ The checklist every 1.x collector followed.
     `bench/memory.sh` for anything that allocates; the
     [resource ledger](resources.md) gets its entry.
 
+## A new client, or a client's new operation
+
+1. **Kind**: a `PP_QK_*` in `pp_client.h`, in its client's range (SQL before
+   `PP_QK_REDIS`, Redis before `PP_QK_AMQP_PUBLISH`, queues after: the
+   engine dispatches by range), and its name in the client's table, with
+   whether it is an internal or a user function.
+2. **A new client**: a `PP_CT_*` (after `PP_CT_RDKAFKA`, before
+   `PP_CT_END`), its name in `client_names` (`pp_client.c`) and
+   `type_names` (`pp_conn.c`), and in the lists of the `clients` warnings
+   (`php_prometheus.c`) and of [clients](../clients.md). `PP_SHM_VERSION`
+   goes up: the target "other" slots are per type.
+3. **Begin** reads the arguments into the `pp_op` (a user function's frame
+   is gone by its end on the execute backend); **end** reads only the
+   result and `op->obj`/`op->obj2`, which the engine checks are alive (and
+   holds `obj2` for the call). Set `PP_OPF_SKIP` for a call that is not an
+   operation (a prepare, a constructor), `PP_OPF_UNTIMED` for one that
+   blocks for as long as it consumes.
+4. **Properties**: `pp_prop`/`pp_prop2`, never `zend_read_property` on a
+   user class (it can run `__get`); both spellings when the library renamed
+   one between versions. A method of an extension's object only through
+   `pp_call_method`, on a rare path.
+5. **Errors**: a kind from `pp_error_kind`, or the client's own (SQLSTATE,
+   a Kafka code), from the bounded list in [clients](../clients.md#errors);
+   a new name goes into that list and the `php_client_errors_total` help line.
+6. **Tests**: a stand-in under `tests/fixtures/vendor/clients/` for a
+   library (no server needed); a test against a real server for an
+   extension, skipped without one (`PP_*_HOST`), and run against one before
+   a release; both function hooks.
+
 ## A new metric in an existing family
 
 1. Counters in `PP_COUNT_FIELDS` (before `buckets`) if a call adds to them,
@@ -70,6 +99,10 @@ The checklist every 1.x collector followed.
   `pp_value`, `pp_ep`, ...) instead of new parsing.
 - Avoid wall-clock thresholds that a loaded CI machine can miss; assert
   counts, and durations only with a wide margin.
+- Tests against a server skip without one: `PP_REDIS_PORT`,
+  `PP_AMQP_HOST`, `PP_KAFKA_BROKERS`, `PP_MYSQL_HOST` and `PP_PGSQL_HOST`
+  (root / pw and postgres / pw). Before a release, run them against real
+  servers: `tests/integration/clients.sh` starts them in Docker.
 - It must pass without opcache, with opcache, with the JIT and with
   `function_hook = execute`:
 

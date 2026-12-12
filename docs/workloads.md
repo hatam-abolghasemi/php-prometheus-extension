@@ -27,7 +27,7 @@ in the file still wins ([configuration](configuration.md#types)). With
 | Function series (`function_metrics`) | [top 10 by time and by memory](configuration.md#top-functions) | all | all |
 | Database, cache and HTTP calls by the function that made them (`caller_categories`) | on | on | on |
 | Function calls per entrypoint call | on | on | on |
-| Queries by operation, table and caller (`queries`) | on, top 10 | on | on |
+| Client operations: SQL, Redis, RabbitMQ, Kafka (`queries`) | on, top 10 | on | on |
 | Entrypoints | on | where the framework calls handlers through a callable, or [named](entrypoints.md#named-entrypoints) | [named](entrypoints.md#named-entrypoints): `App\Command\*::execute` |
 | Connections | on | on | on |
 | Counts reach the shared counters (`flush_interval`) | each request end, at most 1 s apart | at most 1 s apart | at once (`0`) |

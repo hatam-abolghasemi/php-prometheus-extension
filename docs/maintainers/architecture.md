@@ -15,7 +15,10 @@ page is the map.
 | `src/pp_shm.c` | the shared block: creation, lock-free slot claim (`pp_shm_claim`), the pid table, the fork flag | PHP processes |
 | `src/pp_runtime.c` | errors, GC, autoload, runs (`run_metrics`, `linger`), worker lifecycle | PHP processes, on those events |
 | `src/pp_conn.c` | connects, curl transfers and open connections by target | PHP processes, connect calls and transfer ends |
-| `src/pp_query.c` | query shapes, the SQL scanner, prepared statements, fingerprints, Redis commands | PHP processes, query calls |
+| `src/pp_client.h`, `src/pp_client.c` | client operations: which function is which client's operation (`pp_client_kind`), the stack of operations in progress (`pp_client_begin`/`pp_client_end`), their slots and error slots, client objects, property reads (`pp_prop`) | PHP processes, client operations |
+| `src/pp_query.c` | SQL: the scanner, prepared statements, transactions, SQLSTATE errors, fingerprints | PHP processes, SQL calls |
+| `src/pp_redis.c` | Redis: phpredis and Predis commands, databases, misses | PHP processes, Redis commands |
+| `src/pp_queue.c` | RabbitMQ (amqp, php-amqplib) and Kafka (rdkafka): messages, handling, redeliveries | PHP processes, queue operations |
 | `src/pp_listener.h` | what the two listener files share: limits, `conn_t`, `out_t`, families | listener |
 | `src/pp_http.c` | the listener process: fork, lifetime pipe, bind, `poll`, HTTP, the token check | listener |
 | `src/pp_scrape.c` | the exposition: snapshot, top N ranking (`rank_top`), recycling idle slots, every metric family, streamed step by step (`pp_scrape_step`) | listener |
@@ -25,7 +28,8 @@ page is the map.
 1. **Startup (MINIT).** Settings are read once and checked; the `type`'s
    values are applied where php.ini didn't set a value. The shared block is
    mapped (`pp_shm_create`), sized from the settings: regions for functions,
-   entrypoints, targets and queries exist only when their collectors are on.
+   entrypoints, targets and client operations exist only when their
+   collectors are on.
    The listener is forked (`pp_http.c`). Then the hook is registered: an
    observer (`pp_observer_init`) on PHP 8, a `zend_execute_ex` wrapper on
    PHP 7 and on 8.1.0 to 8.1.2. With `enable = 0`, none of this happens.
@@ -41,8 +45,11 @@ page is the map.
    duration (self, leaf or inclusive), and adds to the slot's counters
    (`observe`): with `flush_interval` on, into the thread's private copy
    (`acc()`, a packed `pp_delta`), else with relaxed atomic adds into the
-   shared slot. Entrypoint, caller, labelled, connection and query slots are
-   added to on the same end, when their collectors are on.
+   shared slot. Entrypoint, caller and labelled slots are added to on the
+   same end, when their collectors are on. Connects and client operations
+   have handlers of their own (`pp_begin_any`/`pp_end_any`), which run
+   whether or not the function is observed: a client library under
+   `vendor/` is not.
 4. **Request end (RSHUTDOWN).** `pp_flush` adds each touched copy to its
    shared slot and clears the list. Workers whose requests never end
    (Swoole, RoadRunner, consumers) flush on the hot path every
@@ -78,7 +85,7 @@ with the size of each region. What to remember when changing it:
 ## Per-thread state
 
 `PPG(...)`: the shadow stack, the name cache, the flush copies, the
-connection list, the query tables. Everything is allocated at the thread's
+connection list, the operations in progress and the client tables. Everything is allocated at the thread's
 first request or at its first use, never per call; the big tables are
 mapped (`pp_lazy_alloc`) so only the pages written cost memory. Sizes:
 [design.md section 5](../design.md#5-the-hot-path).

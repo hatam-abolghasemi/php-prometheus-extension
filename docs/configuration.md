@@ -34,7 +34,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 1.7.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type)
+php_prometheus 2.0.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type), queries=1, clients=auto (default), clients_disabled=""
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -71,8 +71,10 @@ empty there is no listener and no line.
 | `php_prometheus.entrypoint_connections` | `1` | [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with entrypoints on and `connections` on |
 | `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with entrypoints on |
 | `php_prometheus.entrypoint_exceptions` | `0` (`1` with any type) | [exceptions by class](entrypoints.md#exceptions-per-entrypoint) that escaped an entrypoint, `php_entrypoint_exceptions_total`; only with entrypoints on |
-| `php_prometheus.queries` | `0` (`1` with any type) | [database queries and Redis commands](#queries) by operation, table, target and caller, `php_db_*` |
-| `php_prometheus.query_fingerprint` | `0` | with `queries`: a [`query_id`](#query-fingerprint) label per normalized statement, and its text in `php_db_query_info`; puts the schema on `/metrics` |
+| `php_prometheus.queries` | `0` (`1` with any type) | [client operations](clients.md): SQL queries and transactions, Redis commands, RabbitMQ and Kafka operations by type, target, operation, resource and caller, `php_client_*` |
+| `php_prometheus.clients` | `auto` | with `queries`: the clients covered, `auto` (every one) or a comma-separated list of `pdo`, `mysqli`, `pgsql`, `redis`, `predis`, `amqp`, `amqplib`, `rdkafka` |
+| `php_prometheus.clients_disabled` | empty | with `queries`: clients left out, from the same list; they are not hooked at all |
+| `php_prometheus.query_fingerprint` | `0` | with `queries`: a [`query_id`](clients.md#query-fingerprint) label per normalized SQL statement, and its text in `php_client_query_info`; puts the schema on `/metrics` |
 | `php_prometheus.entrypoint_liveness` | `0` (`1` with `type = worker`) | [entrypoint calls in progress](entrypoints.md#liveness), how long the oldest has run, and when the last one ended; only with entrypoints on |
 | `php_prometheus.worker_lifecycle` | `0` (`1` with `api` and `worker`) | [each process's age, units of work and memory](#worker-lifecycle), `php_worker_*` and `php_memory_limit_bytes` |
 | `php_prometheus.run_metrics` | `0` (`1` with `type = cron`) | CLI only: the [run's](workloads.md#cron-stay-up-to-be-scraped) start, end, duration and exit code, `php_run_*` |
@@ -148,88 +150,15 @@ php_caller_duration_seconds_total{name="PDOStatement::execute",category="db",cal
 An entity getter that triggers lazy loading shows up as the caller of the
 queries it runs: usually where an N+1 sits.
 
-## Queries
+## Client operations
 
-`queries = 1` (on with any type) counts each database query by its shape,
-never its values:
-
-```
-php_db_queries_total{type="pdo",target="db-main:3306",operation="select",table="orders",caller="App\\Repository\\OrderRepository::findOpen",status="ok"} 1840
-php_db_query_duration_seconds_total{type="pdo",target="db-main:3306",operation="select",table="orders",caller="App\\Repository\\OrderRepository::findOpen"} 3.62
-```
-
-- `operation`: the first keyword, `select`, `insert` (and `replace`),
-  `update`, `delete`, or `other` (DDL, transactions, `WITH`, `SET`, ...);
-  for Redis, the command.
-- `table`: the first table after `FROM` (at the top level, not in a
-  subquery), `INTO` or `UPDATE`, lowercased, quotes dropped, a schema kept
-  (`main.orders`); `""` when there is none.
-- `target`: the connection's, as in `php_connections_opened_total`. It needs
-  `connection_lifetime` (on by default), which knows which connection a PDO
-  or mysqli object is; `""` without it, and for SQLite, which has none.
-- `caller`: the nearest observed function below the query, as for
-  [callers](#callers): with `functions = app`, your repository or service
-  method, past Doctrine, Eloquent or the query builder.
-- Seen: `PDO::query`, `PDO::exec`, `PDOStatement::execute`, and mysqli's
-  `query`, `real_query` and `mysqli_stmt::execute`, as methods or functions;
-  and every command of phpredis's `Redis` and `RedisCluster` as
-  `type="redis"`, `operation` the command (`get`, `hgetall`, `mget`, ...),
-  `table=""` and no key, ever. Methods that don't reach the server (connect,
-  options, serializers, `multi`/`pipeline` themselves) are not counted.
-  Predis is PHP code, not a client the extension sees: its calls show as your
-  functions and the socket's connects.
-  A prepared statement is read once, at `prepare()`, and counted at each
-  `execute()`; one prepared before the shape could be read counts with
-  `operation="other"`. They must be observed, which `functions = app` does
-  through the `db` category (`app_categories`).
-- A small scanner, not a SQL parser: it reads up to 4 KiB of the statement,
-  skips comments, strings and parentheses, and stops at the first table.
-- Shapes have a region of their own, `max_queries` (512). With
-  `function_metrics = top`, only the `function_series` shapes with the most
-  time get series of their own; the rest are summed with
-  `caller="other"` per type, target, operation and table, so totals stay
-  exact.
-- Cost: the scan, about 60 ns for a short query, and nothing for a prepared
-  one beyond a lookup (measured, `bench/`-style loop on SQLite: +17 ns per
-  `execute()`, +60 ns per `query()`); 512 bytes of shared memory per shape,
-  and about 30 KiB per thread for the statements and shapes it has seen,
-  made at its first query.
-
-### Query fingerprint
-
-`query_fingerprint = 1` (off by default, in every type) tells statements
-apart, not only tables: a `query_id` label on both query counters, and the
-statement itself, once, in `php_db_query_info`:
-
-```
-php_db_queries_total{type="pdo",target="db-main:3306",operation="select",table="users",query_id="27ffff8de39f",caller="App\\Repository\\UserRepository::find",status="ok"} 1840
-php_db_query_info{query_id="27ffff8de39f",statement="SELECT id, name FROM users WHERE id = ? AND name <> ? LIMIT ?"} 1
-```
-
-- Normalized: string literals, numbers and placeholders (`?`, `:name`,
-  `$1`) become `?`; a list of only `?` becomes `(?)`, so `IN (1, 2, 3)` and
-  `IN (4)` are one statement; rows of `VALUES` collapse to one; comments go
-  and whitespace is one space. A double-quoted text is taken for a value
-  (MySQL's strings), never kept, so no value reaches `/metrics`; PostgreSQL
-  and SQLite identifiers quoted that way show as `?`.
-- `query_id` is 12 hex digits of a hash of the normalized statement: the
-  same statement has the same id in every pod and every release.
-- Statements are stored in shared memory, `max_queries` of them (1 KiB
-  each, cut at 1008 bytes), made only when on. Once it is full, new
-  statements count with `query_id="other"` and have no info series.
-- Cost: a prepared statement is normalized once, at `prepare()`. A thread
-  remembers each SQL string's `query_id` by the hash PHP already keeps in the
-  string, so SQL that is run again (an ORM's query cache, a literal in the
-  code) costs one lookup: nothing measurable. SQL with values written into
-  it is new text at every call and is normalized each time: about 0.3 µs for
-  a 70-byte statement (measured, PHP 8.3).
-- ⚠️ `php_db_query_info` puts your schema (tables, columns, statement
-  shapes) on `/metrics`, and `listen` binds to `0.0.0.0` by default: protect
-  it with `auth_token_file`, or listen on an address only Prometheus
-  reaches. That is why it is off by default.
-
-The Grafana dashboard's Queries row shows the statements taking the most
-time (Statement Time, Top 10).
+`queries = 1` (on with any type) counts what the app asks of its databases,
+caches and brokers: SQL queries and transactions, Redis commands, RabbitMQ
+and Kafka operations, by type, target, operation, resource (a table, a Redis
+database, a queue or topic) and caller, never their values. Every client the
+app uses is covered (`clients = auto`); `clients_disabled` leaves some out.
+Everything about them is in [clients](clients.md), the statement
+fingerprint (`query_fingerprint`) included.
 
 ## Worker lifecycle
 
@@ -346,7 +275,7 @@ other setting.
 | `php_prometheus.max_stack` | `512` | open calls tracked per thread (64 to 8192) |
 | `php_prometheus.max_entrypoints` | `256` | entrypoints with their own series (16 to 4096), apart from `max_functions` |
 | `php_prometheus.max_targets` | `256` | target slots (16 to 4096), apart from `max_functions`; beyond it, `target="other"` |
-| `php_prometheus.max_queries` | `512` | query shapes with their own series (16 to 4096), in a region of their own; beyond it, every label `other`; also how many statements `query_fingerprint` stores |
+| `php_prometheus.max_queries` | `512` | client operation shapes with their own series (16 to 4096), in a region of their own; beyond it, every label `other`; also how many statements `query_fingerprint` stores |
 | `php_prometheus.sample_rate` | `1` | time 1 call in N; every call is still counted |
 | `php_prometheus.buckets` | `0.00005,...,1` | 1 to 15 increasing histogram bounds, in seconds |
 | `php_prometheus.user` | `nobody` | user the listener switches to when PHP starts as root |

@@ -2,7 +2,7 @@
 
 # php-prometheus-extension
 
-**Your PHP code's functions, and the database, cache and HTTP calls they make, as Prometheus metrics. One `.so`, no code change.**
+**Your PHP code's functions, and the database, cache, queue and HTTP calls they make, as Prometheus metrics. One `.so`, no code change.**
 
 [![CI](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/hatam-abolghasemi/php-prometheus-extension/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hatam-abolghasemi/php-prometheus-extension)](https://github.com/hatam-abolghasemi/php-prometheus-extension/releases/latest)
@@ -13,7 +13,8 @@
 </div>
 
 A PHP extension that exposes metrics about the functions your team wrote, and
-the PDO, Redis, curl and other calls they make, in Prometheus format, at
+the SQL, Redis, RabbitMQ, Kafka, curl and other calls they make, in
+Prometheus format, at
 `GET /metrics`. Metrics, not traces: every call adds into counters, nothing is
 kept per request. Load one `.so`; change nothing else. It works the same under
 php-fpm, Apache, CLI workers, Swoole, RoadRunner and FrankenPHP, whatever the
@@ -34,10 +35,16 @@ What you get:
   slowest and the 10 most memory-keeping functions per pod with
   `function_metrics = top` (for APIs). Framework internals and small built-ins
   stay out.
-- **Who calls the database**: each query's operation and table by the
-  function of yours that ran it, database, cache and HTTP calls by the function
-  of yours that made them, and function calls per request, which jump when a
-  deploy adds a loop or an N+1.
+- **What you ask of your databases, caches and brokers**: every SQL query and
+  transaction, Redis command, RabbitMQ and Kafka operation by its table,
+  database, queue or topic and the function of yours that ran it, with its
+  time, deadlocks, timeouts and other failures by kind, cache misses,
+  messages and the time each one takes to handle. PDO, mysqli, pgsql,
+  phpredis, Predis, the amqp extension, php-amqplib and rdkafka, detected on
+  their own ([clients](docs/clients.md)).
+- **Who calls what**: database, cache and HTTP calls by the function of yours
+  that made them, and function calls per request, which jump when a deploy
+  adds a loop or an N+1.
 - **Your endpoints, handlers and commands**: time, CPU, memory (and which one
   leaks), errors, exceptions by class, connects and database time per
   controller, route, message handler or console command
@@ -48,7 +55,7 @@ What you get:
 - **The runtime**: errors by level, garbage collection, autoloading.
 - **Your crons, without a Pushgateway**: a command that runs for a second is
   kept up for a scrape (`linger`), with its start, duration and exit code,
-  and the queries count each run from 0 ([workloads](docs/workloads.md)).
+  and PromQL counts each run from 0 ([workloads](docs/workloads.md)).
 - **Your workers**: handlers stuck right now, consumers that stopped
   finishing work, and processes growing towards `memory_limit`.
 - **Cheap and out of the way**: about 100 ns per observed call, no
@@ -99,6 +106,7 @@ a machine reachable from outside, set `php_prometheus.listen =
 | [Install](docs/install.md) | builds, `install.sh`, from source, and what it runs on |
 | [Configuration](docs/configuration.md) | every setting, what is observed, modes, per-worker counting |
 | [Entrypoints](docs/entrypoints.md) | per-endpoint metrics, presets for Symfony and Laravel, errors per endpoint |
+| [Clients](docs/clients.md) | SQL queries and transactions, Redis commands, RabbitMQ and Kafka operations |
 | [Connections](docs/connections.md) | connects, curl transfers and open connections by target |
 | [Metrics](docs/metrics.md) | every metric and label, and how many series to expect |
 | [PromQL starters](docs/promql.md) | queries for the first questions |
@@ -108,7 +116,7 @@ a machine reachable from outside, set `php_prometheus.listen =
 | [Troubleshooting](docs/troubleshooting.md) | what to send when PHP crashes, and limits worth knowing |
 | [Cost](docs/cost.md) | what it costs, and how it differs from a profiler |
 | [Design](docs/design.md) | how it works, and why |
-| [Stability](docs/stability.md) | what 1.x keeps compatible |
+| [Stability](docs/stability.md) | what 2.x keeps compatible |
 
 ## Compatibility
 
