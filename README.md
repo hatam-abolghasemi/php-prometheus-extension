@@ -30,11 +30,13 @@ php_category_duration_seconds_total{category="db"} 1204.5
 What you get:
 
 - **Your functions**: calls by outcome, time, memory and argument sizes, for
-  the code outside `vendor/` and PHP's own database, cache, HTTP and file
-  calls, with `function_metrics = 1` (for workers and crons), or for the 10
-  slowest and the 10 most memory-keeping functions per pod with
-  `function_metrics = top` (for APIs). Framework internals and small built-ins
-  stay out.
+  the code outside `vendor/`, with `function_metrics = 1` (for workers and
+  crons), or for the 10 slowest and the 10 most memory-keeping functions per
+  pod with `function_metrics = top` (for APIs). With a `type` the series are
+  your own code only: PHP's database, cache, HTTP and file calls are counted
+  in the category totals, callers and clients instead (`function_categories`
+  brings their series back). Framework internals and small built-ins stay
+  out.
 - **What you ask of your databases, caches and brokers**: every SQL query and
   transaction, Redis command, RabbitMQ and Kafka operation by its table,
   database, queue or topic and the function of yours that ran it, with its
@@ -90,7 +92,8 @@ port `9970` and import the [Grafana dashboard](grafana/php-dashboard.json).
 
 The defaults suit a Symfony API as they are: entrypoints, errors and
 connections per endpoint, time by category, open connections and CPU time
-are on; a series per function is off. For queue consumers and crons, add
+are on; a series per function is off. With `php_prometheus.type = api` the
+series are those of your own functions, the top ones. For queue consumers and crons, add
 `php_prometheus.type = worker` or `cron`: each type turns on what suits it
 ([workloads](docs/workloads.md)). Any of them
 can be overridden ([configuration](docs/configuration.md)). Laravel's

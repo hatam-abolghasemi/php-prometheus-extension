@@ -25,6 +25,7 @@ in the file still wins ([configuration](configuration.md#types)). With
 | | `api` | `worker` | `cron` |
 |---|---|---|---|
 | Function series (`function_metrics`) | [top 10 by time and by memory](configuration.md#top-functions) | all | all |
+| Functions with series (`function_categories`) | your own code | your own code | your own code |
 | Database, cache and HTTP calls by the function that made them (`caller_categories`) | on | on | on |
 | Function calls per entrypoint call | on | on | on |
 | Client operations: SQL, Redis, RabbitMQ, Kafka (`queries`) | on, top 10 | on | on |
@@ -61,6 +62,13 @@ php_prometheus.type   = api
   works; every other function is in its category's `name="other"`
   ([top functions](configuration.md#top-functions)). About 140 series per
   pod, whatever the app does.
+- **`function_categories = other`**, with `entrypoint_label_categories`
+  empty: the function series are your own code. Database, cache, HTTP and
+  file built-ins are still observed and counted in `php_category_*`, callers,
+  clients and connections, but have no `php_function_*` series and take no top
+  place. Set `entrypoint_label_categories = db` to see which endpoint calls the
+  database, `function_categories = all` for the built-ins' own series.
+  `worker` and `cron` set the same two.
 - **`caller_categories = db,cache,http`**: database, cache and HTTP calls by
   the app function that made them, `php_caller_*`; the top 10 pairs by time
   get series, the rest are `caller="other"` per function
@@ -73,8 +81,7 @@ Every type also gets function calls per request
 jumps when a deploy adds a loop or an N+1.
 
 Also kept: the category totals (`php_category_*`: how much time goes to the
-database, cache, HTTP), the database, cache and HTTP functions per entrypoint
-(`entrypoint_label_categories`), entrypoints (calls, time, CPU, memory, last
+database, cache, HTTP), entrypoints (calls, time, CPU, memory, last
 duration), errors per entrypoint, connects and curl transfers by target and
 by entrypoint, open connections, the runtime metrics.
 

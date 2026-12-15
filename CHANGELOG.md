@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
+
+Function series for your own code. With `type` set, built-ins of the database,
+cache, HTTP and other categories are still observed and counted in
+`php_category_*`, the callers, the clients and the connections, but no longer
+get `php_function_*` series of their own and no longer compete for the top
+places. **Breaking for users of a type** (see Changed): the per-endpoint
+series of database, cache and HTTP functions are gone unless you set
+`entrypoint_label_categories` again. With `type` unset nothing changes.
 
 Grafana: every metric the extension exposes now has a panel, and lines no
 longer break into dots where a series has nothing in a step.
@@ -8,6 +16,15 @@ longer break into dots where a series has nothing in a step.
 
 ### Added
 
+- **`php_prometheus.function_categories`** (default `all`; `other` with every
+  type): the categories whose functions get `php_function_*` series, `all` or
+  a comma-separated list of category names (`other` is your own code and
+  everything uncategorized). Functions of the other categories are observed
+  as before; they are counted in their category's hidden slot, so they spend
+  no named slot (`php_prometheus_functions_tracked` drops and `max_functions`
+  goes further) and are never a top candidate. A function named by `include`
+  or by a `categories` rule keeps its series. An unknown category name warns
+  and falls back to `all`.
 - **Clients row**: Message Bytes by Queue or Topic
   (`php_client_message_bytes_total`), Redeliveries by Queue
   (`php_client_redeliveries_total`) and Last Operation Duration, Top 10
@@ -31,6 +48,20 @@ longer break into dots where a series has nothing in a step.
 
 ### Changed
 
+- **Type presets** (breaking for users of a type): `api`, `worker` and `cron`
+  set `function_categories = other` and an empty
+  `entrypoint_label_categories`. The per-endpoint series of database, cache
+  and HTTP functions (`php_function_*` with an `entrypoint` label) are gone;
+  set `php_prometheus.entrypoint_label_categories = db,cache,http` (or `db`)
+  to restore them, and `php_prometheus.function_categories = all` for the
+  built-ins' own series. The category totals, callers, clients, connections,
+  entrypoints, errors, gc and autoload metrics are unchanged. With `type`
+  unset nothing changes. The startup line shows both settings.
+- **Shared memory layout**: the header has one field more
+  (`PP_SHM_VERSION` 13): restart php-fpm after upgrading, as for any release
+  that changes it.
+- **Grafana**: the panel that needs `entrypoint_label_categories` (Time per
+  Request by Category) says that every type sets it empty.
 - **Operations table**: type and operation are coloured pills (SQL verbs,
   Redis reads and writes, and queue operations each have a colour), a
   target filters the dashboard to it, an empty cell is `–` rather than `0`,

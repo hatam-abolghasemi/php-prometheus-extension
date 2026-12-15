@@ -17,9 +17,9 @@ defaults of a few settings to suit it:
 
 | Type | What runs | Changes from the defaults |
 |---|---|---|
-| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1`, `function_metrics = top`, `caller_categories = db,cache,http`, `queries = 1`, `worker_lifecycle = 1` |
-| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `queries = 1`, `entrypoint_liveness = 1`, `worker_lifecycle = 1` |
-| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `caller_categories = db,cache,http`, `queries = 1`, `run_metrics = 1`, `linger = 45`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
+| `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1`, `function_metrics = top`, `function_categories = other`, `entrypoint_label_categories` empty, `caller_categories = db,cache,http`, `queries = 1`, `worker_lifecycle = 1` |
+| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `function_categories = other`, `entrypoint_label_categories` empty, `caller_categories = db,cache,http`, `queries = 1`, `entrypoint_liveness = 1`, `worker_lifecycle = 1` |
+| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `function_categories = other`, `entrypoint_label_categories` empty, `caller_categories = db,cache,http`, `queries = 1`, `run_metrics = 1`, `linger = 45`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
 
 A setting written in php.ini (or with `-d`) always wins over its type's
 value, even when it is written with the built-in value. With `type` unset,
@@ -28,13 +28,24 @@ one. `ini_get()` and `phpinfo()` show the values in use, and the
 startup line marks the ones that came from the type. What each type is for:
 [workloads](workloads.md).
 
+**With a type, `php_function_*` is about your own code.** The built-ins of the
+database, cache, HTTP, file and other categories are still observed and
+counted in `php_category_*`, `php_caller_*`, `php_client_*`, the connections
+and the entrypoints, but they get no `php_function_*` series of their own
+(`function_categories = other`) and no per-endpoint series
+(`entrypoint_label_categories` empty). Coming from 2.0 with a type, the
+per-endpoint series of database, cache and HTTP functions are gone; to have
+them back set `php_prometheus.entrypoint_label_categories = db,cache,http`
+(or `db`), and `php_prometheus.function_categories = all` for the built-ins'
+own series.
+
 About 10 seconds after a process group starts, its listener writes one line
 with the effective settings to the group's standard error (`docker logs`,
 php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 2.0.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), linger=45 (type), queries=1, clients=auto (default), clients_disabled=""
+php_prometheus 2.1.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), function_categories="other" (type), entrypoint_label_categories="" (type), linger=45 (type), queries=1, clients=auto (default), clients_disabled=""
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -48,6 +59,7 @@ empty there is no listener and no line.
 | `php_prometheus.listen` | `0.0.0.0:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |
 | `php_prometheus.function_metrics` | `0` (`top` with `type = api`, `1` with `worker` and `cron`) | `1`: a series per function (`php_function_*`); `top`: series for the [top functions](#top-functions) only, the rest in their category's `name="other"`; `0`: calls are still observed and counted in their category (`php_category_*`), and only functions of `entrypoint_label_categories` keep series, labelled by entrypoint ([workloads](workloads.md)) |
+| `php_prometheus.function_categories` | `all` (`other` with any type) | the categories whose functions get `php_function_*` series, of their own, in `name="other"` and in the [top](#top-functions): `all`, or a comma-separated list of category names (`other` is your own code and everything uncategorized). Built-ins of the other categories are still observed and counted in `php_category_*`, callers, clients and connections. A function named by `include` or a `categories` rule keeps its series. No effect with `function_metrics = 0` |
 | `php_prometheus.function_series` | `10` | with `function_metrics = top`: how many functions by own time, and how many by retained memory, get series (1 to 1000), so at most twice this many; and how many [caller pairs](#callers) do |
 | `php_prometheus.caller_categories` | empty (`db,cache,http` with any type) | categories whose calls are also counted [by the function that made them](#callers), `php_caller_*` |
 | `php_prometheus.functions` | `app` | `app`: your own functions and the built-ins of `app_categories`; `all`: every function ([below](#what-is-tracked)) |
@@ -67,7 +79,7 @@ empty there is no listener and no line.
 | `php_prometheus.entrypoint_passthrough` | empty | comma-separated globs: frames skipped between a dispatcher and its entrypoint (Laravel's `callAction`) |
 | `php_prometheus.entrypoints` | empty | comma-separated globs on display names: [functions that are entrypoints](entrypoints.md#named-entrypoints) whoever calls them, like `App\Command\*::execute` |
 | `php_prometheus.entrypoint_histogram` | `0` | `php_entrypoint_duration_seconds_histogram` |
-| `php_prometheus.entrypoint_label_categories` | `db,cache,http` | categories whose functions get an `entrypoint` label, e.g. `db,cache,http`: which endpoint calls the database |
+| `php_prometheus.entrypoint_label_categories` | `db,cache,http` (empty with any type) | categories whose functions get an `entrypoint` label, e.g. `db,cache,http`: which endpoint calls the database |
 | `php_prometheus.entrypoint_connections` | `1` | [connects and curl transfers by entrypoint](connections.md#by-entrypoint); only with entrypoints on and `connections` on |
 | `php_prometheus.entrypoint_errors` | `1` | [errors by entrypoint](entrypoints.md#errors-per-entrypoint) and level, `php_entrypoint_errors_total`; only with entrypoints on |
 | `php_prometheus.entrypoint_exceptions` | `0` (`1` with any type) | [exceptions by class](entrypoints.md#exceptions-per-entrypoint) that escaped an entrypoint, `php_entrypoint_exceptions_total`; only with entrypoints on |
@@ -116,7 +128,11 @@ listener at each scrape:
   come and go between scrapes, which would break `rate()`. A function that
   becomes heavy later waits for a free place;
 - each pod ranks its own functions, so two pods may show different sets;
-- functions of `entrypoint_label_categories` keep their series, as with `0`.
+- functions of `entrypoint_label_categories` keep their series, as with `0`;
+- with a type, only your own functions compete: built-ins are outside
+  `function_categories`, so they never take a top place (and spend no named
+  slot, so `php_prometheus_functions_tracked` is lower and `max_functions`
+  goes further). `function_categories = all` ranks them again.
 
 It costs one pass over the function table per scrape and nothing per call.
 For the full picture, set `function_metrics = 1` on one pod (a canary).
@@ -227,6 +243,11 @@ php_prometheus.categories = orm:Doctrine\ORM\*
 | `self` (default) | every call; duration minus its observed children | which of your own functions to blame: its own code and the library code it calls, without the database, cache and HTTP calls it makes |
 | `leaf` | calls during which no other observed function was called | where time is actually spent: `PDOStatement::execute`, `curl_exec`, `json_decode` |
 | `inclusive` | every call, full duration | how long a whole operation takes; full error rates |
+
+The typical leaves are built-ins. With a type they have no `php_function_*`
+series (`function_categories = other`), so with `mode = leaf` add the
+categories you want to see to `function_categories` (`db,cache,http,other`),
+or set `all`; their time is in `php_category_*` either way.
 
 ## Many workers: flush_interval
 

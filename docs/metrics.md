@@ -74,6 +74,13 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   are in `name="other"`. With `function_metrics = 0` calls still count in
   `php_category_*`, and there is no `name="other"` series and no
   `php_prometheus_overflow_calls_total`.
+- Only the categories of `function_categories` have `php_function_*` series,
+  `name="other"` included: with a type that is `other`, your own code, so a
+  built-in (PDO, mysqli, Redis, curl, APCu, the file functions) has none. It
+  is still observed: `php_category_*` (totals included), `php_caller_*`,
+  `php_client_*`, the connections and `php_entrypoint_function_calls_total`
+  count it. A function named by `include` or a `categories` rule keeps its
+  series.
 - `php_entrypoint_function_calls_total` counts the observed function calls
   made during each entrypoint call, nested ones included. Divided by
   `php_entrypoint_calls_total` it is calls per request, which jumps when a
@@ -102,8 +109,9 @@ Each metric's `# HELP` line says exactly what it counts. In short:
   not happened yet is not written (`zero_series` writes it).
 - Per-function labels are the function's name and its category (`other`:
   your own code and anything uncategorized); a function has one category, so
-  the category adds no series. `name="other"` is one series per category.
-  Functions of `entrypoint_label_categories` also carry `entrypoint`.
+  the category adds no series. `name="other"` is one series per category of
+  `function_categories`. Functions of `entrypoint_label_categories` also
+  carry `entrypoint` (none with a type, which sets it empty).
   Argument values never become labels.
 - Entrypoint series are inclusive whatever `mode` is, and every call is
   timed, whatever `sample_rate` is.
@@ -134,8 +142,14 @@ defaults, watch `php_prometheus_functions_tracked` and
 `php_prometheus_overflow_calls_total`, then set `include` to the namespaces you
 own if `other` grows.
 
+With a type, built-ins are not counted at all: `function_categories = other`
+and an empty `entrypoint_label_categories` leave only your own functions in
+`php_function_*`. In 2.0 the largest family was one series set per built-in
+function per endpoint (`entrypoint_label_categories = db,cache,http`); it is
+gone unless you set that again.
+
 With `function_metrics = top` (the `api` default), the count no longer
-depends on the app: at most 2 × `function_series` functions (20 at the
+depends on the app, and only your own functions compete: at most 2 × `function_series` functions (20 at the
 default) have series, about 140 per pod, plus `function_series` caller pairs
 and one `caller="other"` series per database, cache or HTTP function. That
 is what keeps function series on in production: 2,000 functions × 7 series

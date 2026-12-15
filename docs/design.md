@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 2.0.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 2.1.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -256,7 +256,20 @@ assignments, and its time stays in the caller. Built-in constructors are not
 affected, so `PDO::__construct`, the database connect, stays observed. A
 name pattern can't tell the two apart, which is why this is not an entry in
 the default `exclude` list. A match in `include` or in a user `categories` rule overrides
-the second case, so one library can be brought back by name. Closures are
+the second case, so one library can be brought back by name.
+
+A third decision, on the same cache miss, is not about being observed but
+about having a named slot. A function of a category outside
+`function_categories` (a type sets it to `other`: your own code and
+everything uncategorized) is routed to its category's hidden slot, the path
+used when `include` doesn't match or `function_metrics` is off, unless
+`include` or a user `categories` rule names it or it is of an
+`entrypoint_label_categories` category (whose slots are per entrypoint). It is
+observed as before, so category totals, `mode = self` attribution, callers,
+clients, connections and entrypoint call counts are untouched; it only spends
+no named slot and is never a top candidate. The mask is resolved once per
+function, so the hot path has no new work; the listener reads it from the
+shared header (`fn_cats`). Closures are
 judged by the file they are defined in: an application closure passed to a
 library is observed, a library's own closure is not. Excluded user functions
 cost nothing from the next request's observer init on (none is installed);
@@ -601,7 +614,13 @@ own `seen[]` entry of the slot, so it is sticky by construction: it is only
 cleared by `fold()`, when the slot is recycled. A slot outside both sets is
 added into its category's `name="other"` at scrape time, so category totals
 and sums over `name` stay exact. Each process group ranks its own slots;
-pods may show different sets.
+pods may show different sets. Only functions with a named slot can be
+ranked, so with a type (`function_categories = other`) the sets hold your own
+functions: built-ins have no named slot (3.3). The `name="other"` series are
+written for the categories of `function_categories` only, since the hidden
+slot of any other category holds the built-ins the category totals already
+count; what an `include`d or rule-matched function of such a category leaves
+outside the sets is still written.
 
 **Callers** (`caller_categories`). The caller of a call is
 `f->parent`, the nearest observed non-transparent frame that `find_parent()`
@@ -727,7 +746,7 @@ default settings:
 
 | Region | Contents | Size |
 |---|---|---|
-| header | magic, layout version, slot size, region sizes, bucket bounds (ns), mode, collectors, category names, runtime counters (errors, gc, autoload, untimed calls, recycled slots), 1024 pid entries | 8 KiB |
+| header | magic, layout version, slot size, region sizes, bucket bounds (ns), mode, collectors, the function_categories mask, category names, runtime counters (errors, gc, autoload, untimed calls, recycled slots), 1024 pid entries | 8 KiB |
 | hidden slots | 125: per category `name="other"`, "retired" (4.3) and `name="other",caller="other"` (3.10); `entrypoint="other"` and the entrypoints' retired slot (3.8); `target="other"` per connection type and persistence, and for HTTP requests (3.9); the all-"other" client operation slot and its errors' (3.12) | 63 KiB |
 | function slots | `max_functions` × 512 B | 2 MiB |
 | entrypoint slots | `max_entrypoints` × 512 B, with `entrypoint_callers` set (the default) | 128 KiB |

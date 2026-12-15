@@ -60,7 +60,8 @@ topk(10, sum by (entrypoint) (rate(php_entrypoint_duration_seconds_total[5m]))
 ```
 
 Which endpoint spends the most time in the database (needs
-`entrypoint_label_categories` with `db`):
+`entrypoint_label_categories` with `db`, which is set explicitly with a
+`type`):
 
 ```promql
 topk(10, sum by (entrypoint) (rate(php_function_duration_seconds_total{category="db"}[5m])))
@@ -110,8 +111,8 @@ max_over_time(php_run_duration_seconds[1d])
 ```
 
 Prepared statements executed per request, by entrypoint (a jump after a
-deploy is usually an N+1; needs `entrypoint_label_categories` with `db`, the
-default):
+deploy is usually an N+1; needs `entrypoint_label_categories` with `db`,
+the default with `type` unset and set explicitly with a type):
 
 ```promql
 sum by (entrypoint) (rate(php_function_calls_total{name="PDOStatement::execute"}[5m]))

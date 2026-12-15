@@ -50,7 +50,9 @@ calls the event dispatcher, and none of those is an entrypoint.
 - `entrypoint_label_categories = "db,cache,http"` answers "which endpoint is
   hammering the database" without traces: functions of those categories get
   an `entrypoint` label (`""` outside any entrypoint). That is one series per
-  pair, in `max_functions`.
+  pair, in `max_functions`. It is the default without a `type`; every type
+  sets it empty, so set it explicitly (`db` is often enough) to have it
+  with `api`, `worker` or `cron`.
 - CPU time is the thread's CPU clock, read at the start and end of each
   entrypoint call, inside the wall clock window, so it never exceeds the
   duration and `duration - cpu` (waiting) is never negative. Under
