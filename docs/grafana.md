@@ -23,8 +23,11 @@ empty and every panel still works. Panels for settings that are off
 `collect_cpu`, and `collect_memory` or `collect_sizes` if you turn them off)
 say which setting they need. With `function_metrics = top` (the `api`
 default) the Functions and Resources tabs show the top functions of each pod
-and `other`; with `function_metrics = 0` (the default with `type` unset) only
-the database, cache and HTTP functions labelled by entrypoint. Categories and
+and `other`, your own functions only with a `type` (`function_categories`);
+with `function_metrics = 0` (the default with `type` unset) only the
+database, cache and HTTP functions labelled by entrypoint. The panels on
+those labelled series need `entrypoint_label_categories`, which every `type`
+sets empty. Categories and
 the category panels of Overview are complete either way.
 Per-call averages assume `sample_rate = 1`.
 

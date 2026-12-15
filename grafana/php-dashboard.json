@@ -13075,7 +13075,7 @@
         "spec": {
           "id": 83,
           "title": "Time per Request by Category, Top 10 Entrypoints",
-          "description": "Where a request of each entrypoint spends its time: database, cache, HTTP and the other categories named in php_prometheus.entrypoint_label_categories, per request.",
+          "description": "Where a request of each entrypoint spends its time: database, cache, HTTP and the other categories named in php_prometheus.entrypoint_label_categories, per request. Needs php_prometheus.entrypoint_label_categories, which every type sets empty: set it to db,cache,http (or db) to fill this panel.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
