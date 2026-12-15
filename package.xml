@@ -13,17 +13,17 @@
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-12</date>
+ <date>2026-12-15</date>
  <version>
-  <release>2.0.0</release>
-  <api>2.0.0</api>
+  <release>2.1.0</release>
+  <api>2.1.0</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Clients: SQL queries and transactions, Redis commands, RabbitMQ and Kafka operations in one family (php_client_*), by type, target, operation, resource and caller, with failures by kind, cache misses, messages and handling time; every client detected on its own, each one can be turned off. Breaking: the php_db_* query metrics are renamed. See CHANGELOG.md.</notes>
+ <notes>Function series for your own code: with a type, built-ins are no longer given php_function_* series and no longer compete for the top places (new setting function_categories). Breaking for users of a type: entrypoint_label_categories is empty, so the per-endpoint series of database, cache and HTTP functions are gone unless set again. Shared memory layout 13: restart php-fpm after upgrading. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -171,6 +171,22 @@
     <file name="085-clients-rdkafka.phpt" role="test"/>
     <file name="086-clients-mysql-pgsql.phpt" role="test"/>
     <file name="087-clients-top.phpt" role="test"/>
+    <file name="088-function-categories-api.phpt" role="test"/>
+    <file name="089-function-categories-worker.phpt" role="test"/>
+    <file name="090-function-categories-cron.phpt" role="test"/>
+    <file name="091-function-categories-top.phpt" role="test"/>
+    <file name="092-function-categories-list.phpt" role="test"/>
+    <file name="093-function-categories-all.phpt" role="test"/>
+    <file name="094-function-categories-include.phpt" role="test"/>
+    <file name="095-function-categories-rule.phpt" role="test"/>
+    <file name="096-function-categories-no-type.phpt" role="test"/>
+    <file name="097-entrypoint-labels-api.phpt" role="test"/>
+    <file name="098-entrypoint-labels-worker.phpt" role="test"/>
+    <file name="099-entrypoint-labels-cron.phpt" role="test"/>
+    <file name="100-entrypoint-labels-explicit.phpt" role="test"/>
+    <file name="101-function-categories-families-other.phpt" role="test"/>
+    <file name="102-function-categories-families-all.phpt" role="test"/>
+    <file name="103-function-categories-invalid.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
