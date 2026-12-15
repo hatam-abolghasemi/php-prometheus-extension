@@ -220,7 +220,7 @@ static void apply_type(void)
 			continue;
 		}
 		zend_string *old = e->value;
-		e->value = zend_string_init(tv, strlen(tv), 1);
+		e->value = zend_new_interned_string(zend_string_init(tv, strlen(tv), 1));
 		if (old) {
 			zend_string_release(old);
 		}
