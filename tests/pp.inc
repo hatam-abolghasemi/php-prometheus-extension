@@ -134,3 +134,21 @@ function pp_total(string $text, string $series): float
     }
     return $sum;
 }
+
+/* how many series of that metric carry at least those labels */
+function pp_series_count(string $text, string $series): int
+{
+    list($metric, $want) = pp_parse($series);
+    $n = 0;
+    foreach (explode("\n", $text) as $line) {
+        $sp = strrpos($line, ' ');
+        if ($sp === false || $line === '' || $line[0] === '#') {
+            continue;
+        }
+        list($lm, $have) = pp_parse(substr($line, 0, $sp));
+        if ($lm === $metric && array_intersect_assoc($want, $have) == $want) {
+            $n++;
+        }
+    }
+    return $n;
+}
