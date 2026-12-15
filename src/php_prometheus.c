@@ -68,6 +68,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.category_histogram", "0",          PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.function_metrics", "0",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.function_series", "10",            PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.function_categories", "all",       PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.caller_categories", "",            PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.run_metrics",     "0",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.linger",          "0",             PHP_INI_SYSTEM, NULL)
@@ -139,6 +140,8 @@ static const char *type_names[PP_NTYPES] = {"", "api", "worker", "cron"};
 static const struct { const char *name; const char *v[PP_NTYPES]; } type_defaults[] = {
 	/*                                    none  api   worker cron */
 	{"php_prometheus.function_metrics", {NULL, "top", "1",  "1"}},
+	{"php_prometheus.function_categories", {NULL, "other", "other", "other"}},
+	{"php_prometheus.entrypoint_label_categories", {NULL, "", "", ""}},
 	{"php_prometheus.caller_categories", {NULL, "db,cache,http", "db,cache,http", "db,cache,http"}},
 	{"php_prometheus.entrypoint_exceptions", {NULL, "1", "1", "1"}},
 	{"php_prometheus.entrypoint_liveness", {NULL, NULL, "1", NULL}},
@@ -242,6 +245,19 @@ static void parse_function_metrics(void)
 	} else {
 		bad("php_prometheus.function_metrics", v, "0, 1 or top", "0");
 		pp_cfg.function_metrics = false;
+	}
+}
+
+/* all, or a list of categories (other is one); an unknown name falls back to
+ * all, since pp_cat_list's fallback (none) would drop every function series */
+static void parse_function_categories(void)
+{
+	const char *v = ini("php_prometheus.function_categories");
+	if (!strcmp(v, "all")) {
+		pp_cfg.fn_cats = UINT32_MAX;
+	} else if (pp_cat_mask(v, &pp_cfg.fn_cats) == FAILURE) {
+		bad("php_prometheus.function_categories", v, "\"all\" or a comma-separated list of categories", "\"all\"");
+		pp_cfg.fn_cats = UINT32_MAX;
 	}
 }
 
@@ -610,6 +626,7 @@ static void parse_config(void)
 	pp_entry_config(ini("php_prometheus.entrypoint_callers"), ini("php_prometheus.entrypoint_passthrough"),
 		ini("php_prometheus.entrypoints"), ini("php_prometheus.entrypoint_label_categories"));
 	pp_cat_list(ini("php_prometheus.caller_categories"), "php_prometheus.caller_categories", &pp_cfg.caller_cats);
+	parse_function_categories(); /* after pp_names_config: the categories rules name more categories */
 	/* the run and the linger belong to one-shot CLI processes; elsewhere they do nothing */
 	pp_cfg.is_cli = !strcmp(sapi_module.name, "cli");
 	pp_cfg.run_metrics = ini_bool("php_prometheus.run_metrics", false) && pp_cfg.is_cli;
@@ -688,7 +705,8 @@ static void build_startup_line(void)
 		"php_prometheus " PHP_PROMETHEUS_VERSION ": PHP %s, type=%s, function_hook=%s (%s), listen=%s%s, "
 		"functions=%s%s, function_metrics=%s%s, mode=%s%s, exclude_paths=\"%s\"%s, max_functions=%s%s, max_stack=%s%s, "
 		"flush_interval=%s%s, gauge_expiry=%s%s, slot_idle_expiry=%s%s, "
-		"entrypoint_callers=\"%s\"%s, entrypoints=\"%s\"%s, caller_categories=\"%s\"%s, linger=%s%s, "
+		"entrypoint_callers=\"%s\"%s, entrypoints=\"%s\"%s, caller_categories=\"%s\"%s, "
+		"function_categories=\"%s\"%s, entrypoint_label_categories=\"%s\"%s, linger=%s%s, "
 		"queries=%s, clients=%s%s, clients_disabled=\"%s\"\n",
 		pp_cfg.php_version, *pp_cfg.type ? pp_cfg.type : "none",
 		pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer", hook_reason,
@@ -708,6 +726,9 @@ static void build_startup_line(void)
 		dflt("php_prometheus.entrypoints", ""),
 		pp_cfg.caller_cats ? ini("php_prometheus.caller_categories") : "",
 		dflt("php_prometheus.caller_categories", ""),
+		ini("php_prometheus.function_categories"), dflt("php_prometheus.function_categories", "all"),
+		ini("php_prometheus.entrypoint_label_categories"),
+		dflt("php_prometheus.entrypoint_label_categories", DEFAULT_ENTRYPOINT_LABEL_CATEGORIES),
 		lg, dflt("php_prometheus.linger", "0"),
 		pp_cfg.queries ? "1" : "0", ini("php_prometheus.clients"), dflt("php_prometheus.clients", "auto"),
 		ini("php_prometheus.clients_disabled"));

@@ -1611,11 +1611,17 @@ bool pp_scrape_step(conn_t *c, out_t *o)
 			 * with function_metrics = top the functions outside the top sets.
 			 * No last-value gauge: a hidden slot can't tell which call was last.
 			 * Without function_metrics every call lands there: the category
-			 * totals say the same, so none */
+			 * totals say the same, so none. A category outside
+			 * function_categories has no series of its own: its hidden slot
+			 * holds the built-ins, which the category totals already count;
+			 * only what its included functions left outside the top sets
+			 * (cat_other) is written */
 			while (c->fam != F_LAST && (pp_hdr->flags & PP_F_FN) && c->idx < ns + pp_hdr->ncats) {
 				uint32_t k = c->idx++ - ns;
 				snap_t v = c->cat_other[k];
-				snap_add(&v, &pp_slots[k], nb);
+				if (pp_hdr->fn_cats & (UINT32_C(1) << k)) {
+					snap_add(&v, &pp_slots[k], nb);
+				}
 				if (v.calls[0] + v.calls[1] + v.calls[2] || z) {
 					o_slot_family(o, c->fam, "other", 5, (uint8_t) k, &v, false);
 					return true;

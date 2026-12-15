@@ -34,7 +34,7 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   12
+#define PP_SHM_VERSION   13
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 /* client types (php_client_*{type}, php_prometheus.clients); 0 is not a type.
@@ -165,6 +165,7 @@ typedef struct {
 	uint32_t max_open;       /* connection_lifetime: entries of the open table, 0 when off */
 	uint32_t open_offset;    /* its byte offset from the header */
 	uint32_t fn_series;      /* function_metrics = top: N (function_series); 0: every function slot is written */
+	uint32_t fn_cats;        /* function_categories: bit per category whose functions get function series */
 	uint32_t max_running;    /* entrypoint_liveness: entries of the in-progress table, 0 when off */
 	uint32_t running_offset; /* its byte offset from the header */
 	uint32_t workers_offset; /* worker_lifecycle: byte offset of pp_worker[PP_MAX_PIDS], 0 when off */
@@ -344,6 +345,7 @@ typedef struct {
 	pp_globs entry_callers, entry_passthrough, entry_named;
 	bool     entry_histogram, entry_cpu;
 	uint32_t entry_label_cats; /* bit per category whose functions get an entrypoint label */
+	uint32_t fn_cats;        /* bit per category whose functions get php_function_* series; all bits: every category */
 	/* connections: connect calls and curl transfers, by target */
 	bool     connections;
 	bool     connection_histogram;
@@ -480,6 +482,7 @@ pp_slot   *pp_label_slot(const zend_function *f, const pp_centry *fe, uint32_t e
 pp_slot   *pp_caller_slot(const zend_function *f, const pp_centry *fe, const zend_function *caller);
 int        pp_entry_config(const char *callers, const char *passthrough, const char *named, const char *label_cats);
 int        pp_cat_list(const char *list, const char *setting, uint32_t *bits); /* "db,cache" -> a bit per category */
+int        pp_cat_mask(const char *list, uint32_t *bits); /* the same, without the warning: the caller words its own */
 uint64_t   pp_function_key(const zend_function *f);
 bool       pp_glob(const char *pat, const char *s, size_t len);
 

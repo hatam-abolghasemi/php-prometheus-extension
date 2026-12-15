@@ -121,6 +121,7 @@ int pp_shm_create(void)
 		| (pp_cfg.max_queries ? PP_F_QUERY : 0)
 		| (ntext ? PP_F_QFP : 0);
 	pp_hdr->fn_series = pp_cfg.function_metrics ? pp_cfg.function_series : 0;
+	pp_hdr->fn_cats = pp_cfg.fn_cats;
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
 	pp_hdr->ncats = pp_cfg.ncats;

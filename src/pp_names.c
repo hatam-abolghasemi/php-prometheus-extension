@@ -331,8 +331,9 @@ int pp_entry_config(const char *callers, const char *passthrough, const char *na
 }
 
 /* A comma-separated list of category names: a bit per category. An unknown
- * name warns and turns the whole list off. */
-int pp_cat_list(const char *list, const char *setting, uint32_t *bits)
+ * name turns the whole list off and fails; setting is the name to warn with,
+ * NULL when the caller words its own warning. */
+static int cat_list(const char *list, const char *setting, uint32_t *bits)
 {
 	*bits = 0;
 	const char *p = list;
@@ -343,7 +344,9 @@ int pp_cat_list(const char *list, const char *setting, uint32_t *bits)
 		if (len && copy_item(name, p, len)) {
 			int cat = find_cat(name);
 			if (cat < 0) {
-				php_error_docref(NULL, E_WARNING, "%s: \"%s\" is not a category; the setting is off", setting, name);
+				if (setting) {
+					php_error_docref(NULL, E_WARNING, "%s: \"%s\" is not a category; the setting is off", setting, name);
+				}
 				*bits = 0;
 				return FAILURE;
 			}
@@ -352,6 +355,16 @@ int pp_cat_list(const char *list, const char *setting, uint32_t *bits)
 		p = end ? end + 1 : NULL;
 	}
 	return SUCCESS;
+}
+
+int pp_cat_list(const char *list, const char *setting, uint32_t *bits)
+{
+	return cat_list(list, setting, bits);
+}
+
+int pp_cat_mask(const char *list, uint32_t *bits)
+{
+	return cat_list(list, NULL, bits);
 }
 
 /* ---- function identity and display names ---- */
@@ -657,6 +670,10 @@ pp_slot *pp_caller_slot(const zend_function *f, const pp_centry *fe, const zend_
  *  - outside include, or function_metrics off (except a function of
  *    entrypoint_label_categories, with entrypoints on): observed, counted in
  *    its category's hidden slot, so in the category totals only
+ *  - of a category outside function_categories, unless include or a
+ *    categories rule names it: the same, so a type's built-ins cost no named
+ *    slot and take no top place (a function of entrypoint_label_categories
+ *    keeps its entrypoint-labelled slots, as in the case above)
  *  - otherwise: its own named slot, or the hidden slot when the table is full
  */
 pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
@@ -670,13 +687,14 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	r.eslot = PP_SLOT_PENDING;
 	r.cat = category_of(name, len, &user_rule);
 	bool included = pp_cfg.include.n && glob_any(&pp_cfg.include, name, len);
+	bool labeled = pp_cfg.entrypoints && (pp_cfg.entry_label_cats & (UINT32_C(1) << r.cat));
 	if (glob_any(&pp_cfg.exclude, name, len)
 			|| (pp_cfg.app_only && !included && !user_rule && outside_app(f, r.cat))) {
 		r.flags = PP_CE_EXCLUDED;
 		r.slot = r.cat;
 	} else if ((pp_cfg.include.n && !included)
-			|| (!pp_cfg.function_metrics
-				&& !(pp_cfg.entrypoints && (pp_cfg.entry_label_cats & (UINT32_C(1) << r.cat))))) {
+			|| (!pp_cfg.function_metrics && !labeled)
+			|| (!(pp_cfg.fn_cats & (UINT32_C(1) << r.cat)) && !included && !user_rule && !labeled)) {
 		r.slot = r.cat;
 	} else {
 		r.slot = PP_SLOT_PENDING; /* leaf mode must not spend slots on non-leaves */
