@@ -48,7 +48,7 @@ slower, a profiler tells you why.
 | `query_fingerprint` (off) | 0 for SQL already seen (a lookup by the string's own hash); ~0.3 µs per query whose SQL text is new (values written into it) | measured (SQLite, PHP 8.3) | normalizes and hashes the statement; once per `prepare()` |
 | `entrypoint_liveness` | 0 per function call; two atomic operations per entrypoint call | by design | a compare-and-swap to take an in-progress entry at the start, one to free it at the end, and a clock read for the end time |
 | `worker_lifecycle` | 0 per function call; two atomic writes per outermost entrypoint call | by design | units and memory of the process's own entry |
-| `run_metrics`, `linger` | 0 per call | by design | a few writes at request start and end; the linger is a sleep after the run |
+| `run_metrics`, `linger` | 0 per call | by design | a few writes at request start and end; the linger is a sleep after the run, polled every 20 ms until the scrape when `linger_until_scraped` is on; the framework is looked for at request end, at most 16 times per thread |
 | `function_metrics = top` | 0 per call | by design | the same slots as `1`; the listener picks the top ones at each scrape, one pass over the function table |
 | Contention: many workers calling one hot function | ~50–200 ns per atomic add instead of ~5, so up to ~150–600 ns more per call | estimate | every worker adds to the same slot, so its cache line moves between CPU cores; not in `bench/` yet, which runs one process |
 

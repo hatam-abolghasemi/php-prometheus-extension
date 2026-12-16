@@ -15,8 +15,10 @@ before PHP ran the controller: queueing, bootstrap, too few workers.
 
 The default names Symfony's dispatcher, so Symfony apps get entrypoints with
 no setting. For other frameworks set yours, or set it empty to turn
-entrypoints off. Nothing in the extension's code knows a framework: these
-are settings, checked against the frameworks' own source.
+entrypoints off. Nothing in the extension's code chooses what to measure by framework: these
+are settings, checked against the frameworks' own source. (The code does
+name the framework it finds loaded, in the labels of `php_prometheus_info`,
+and nothing else.)
 
 ```ini
 ; Symfony 2.8 to 7.4 (the default)
@@ -94,7 +96,9 @@ makes every function an entrypoint, and the extension warns at startup.
 
 The unit of work of a queue consumer is the message handler, and of a
 console command the command. Presets, checked against each framework's
-source:
+source. `type = worker` sets the Messenger and Laravel queue ones below, and
+`type = cron` the command ones, as defaults: a value written in php.ini
+replaces them.
 
 ```ini
 ; Symfony Messenger 5.4 to 8.x: every handler, whatever its method is named

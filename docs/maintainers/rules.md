@@ -31,7 +31,10 @@ framework is documentation, not code ([design 1](../design.md#1-goal-and-the-one
 
 Two places choose a hook, never what is measured, by what is loaded: PHP
 8.1.0 to 8.1.2 (an engine bug) and Swoole without `enable_fiber_mock`
-(`function_hook = auto`, in `php_prometheus.c`). Nothing else may.
+(`function_hook = auto`, in `php_prometheus.c`). A third only reports:
+`pp_detect.c` names the SAPI's process manager and the framework whose main
+class is already loaded, for the labels of `php_prometheus_info`. It never
+autoloads, and its result changes nothing that is measured. Nothing else may.
 
 Client libraries are not frameworks: Predis and php-amqplib are named in
 their client's file (`pp_redis.c`, `pp_queue.c`), each a value of
@@ -41,8 +44,8 @@ the same pattern: its public methods by name, its properties read with
 `pp_prop`, none of its code run.
 
 **Check:** `grep -i` the sources for framework and server names: only those
-two checks, the client libraries' classes in their client's file, and
-comments explaining an engine behaviour may name one.
+two checks, the table of `pp_detect.c`, the client libraries' classes in
+their client's file, and comments explaining an engine behaviour may name one.
 
 ## 3. The hot path stays small
 
@@ -89,7 +92,8 @@ for the new family; a test that fills the table (`011-overflow`,
 
 The listener is a forked child that may come from a multi-threaded process:
 raw syscalls only, no `malloc`, no stdio, no Zend API. It reads the shared
-block and writes to it only to recycle idle slots.
+block and writes to it only to recycle idle slots and to note when a scrape
+ended (`last_scrape_ns`).
 
 **Check:** no new `#include` of a Zend header in `pp_http.c` or
 `pp_scrape.c`; ASAN and the ZTS (FrankenPHP) jobs in CI.

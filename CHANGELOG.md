@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.1.1
+
+A cron no longer waits out its whole linger to be scraped, `php_prometheus_info`
+names the framework and the process manager, and `type = worker` and
+`type = cron` name the usual handlers and commands as entrypoints, so a cron's
+ini is the extension, `enable` and `type`. **Behaviour change for users of
+`worker` and `cron`** (see Changed): they get entrypoints they had to name
+before, and a cron ends earlier.
+
+### Added
+
+- **`php_prometheus.linger_until_scraped`** (default `0`; `1` with
+  `type = cron`): with a `linger`, the process ends as soon as a scrape that
+  began after the run has been fully written, instead of after the whole
+  linger. `linger` stays the longest it waits (nobody scraping ends it there),
+  a run that is still going is never cut short (the wait starts when it ends),
+  and the exit code is the run's own. The startup line shows the setting.
+- **`php_prometheus_info` labels** `framework`, `framework_version` and
+  `process_manager`. The process manager comes from the SAPI (`php-fpm`,
+  `apache`, `cli`, `cli-server`, `frankenphp`, `litespeed`, `fastcgi`) and is
+  `roadrunner` for a CLI worker with `RR_MODE` set. The framework is the first
+  of Drupal, Laravel, CodeIgniter, CakePHP, Laminas, Mezzio, Slim, Yii and
+  Symfony whose main class is loaded when a request ends (the class table is
+  read, nothing is autoloaded), with its version where it has a version
+  constant; both are empty when unknown. It only reports: nothing that is
+  measured depends on it. Swoole and OpenSwoole report `cli`.
+
+### Changed
+
+- **Type presets for the unit of work**: `type = worker` sets
+  `entrypoint_callers` to the Symfony kernel and the Messenger middleware that
+  calls handlers, and `entrypoints` to `App\Jobs\*::handle` and
+  `App\Listeners\*::handle`; `type = cron` sets `entrypoints` to
+  `App\Command\*::execute`, `App\Command\*::__invoke` and
+  `App\Console\Commands\*::handle`. A value written in php.ini replaces them
+  (an empty one turns them off). Worker and cron processes whose handlers
+  match get entrypoint series without a setting; ones in other namespaces still
+  set `entrypoints`. With `type` unset nothing changes.
+- **Type `cron`** sets `linger_until_scraped = 1`: a run that is scraped at
+  once ends within a scrape, not after `linger = 45`. Set it to `0` to wait
+  the whole linger as before.
+- **Shared memory layout**: the header has a scrape marker and the framework
+  and process manager strings (`PP_SHM_VERSION` 14): restart php-fpm after
+  upgrading.
+- The one rule now has a third reader of what is loaded, `pp_detect.c`, which
+  reports and never chooses ([rules](docs/maintainers/rules.md)).
+
 ## 2.1.0
 
 Function series for your own code. With `type` set, built-ins of the database,

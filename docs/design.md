@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 2.1.0. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 2.1.1. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -29,6 +29,13 @@ One exception, about choosing a hook and never about what is measured:
 loaded without `swoole.enable_fiber_mock`, because the Observer API then
 loses calls and can crash (3.2). It sits next to the PHP 8.1.0 to 8.1.2 check
 (3.7), which names an engine bug the same way.
+
+A third place only reports. `pp_detect.c` reads the SAPI's name at startup and,
+at each request end until it finds one, whether the main class of a known
+framework is in the class table (never autoloaded). The result is two labels
+of `php_prometheus_info` and changes nothing that is measured. What a
+framework needs in settings (its entrypoints) stays a value of
+`php_prometheus.*`, given to a type as a default (`type_defaults`).
 
 Consequence for scope: the request-lifecycle metrics from the original catalogue
 (`php_requests_total`, `php_request_duration_seconds`,
@@ -646,7 +653,11 @@ publishes `run_state = 2`. MSHUTDOWN of the process that started PHP sleeps
 `linger` seconds before closing its end of the listener's pipe: the counts
 were flushed at RSHUTDOWN, so the listener serves final values while it
 waits. Other SAPIs never linger: a php-fpm master's shutdown and reloads go
-through MSHUTDOWN.
+through MSHUTDOWN. With `linger_until_scraped` the wait ends sooner: the
+listener stores, in `last_scrape_ns`, when each fully written `/metrics`
+response began, and MSHUTDOWN, polling every 20 ms, returns once that is later
+than its own start (a scrape that began before it may lack the run's last
+counts). `linger` stays the longest it waits. The exit status is not touched.
 
 **Liveness** (`entrypoint_liveness`). A table of 1024 entries
 (`pid`, thread token, entrypoint slot, start), made only when the setting is
@@ -1012,7 +1023,7 @@ end of the liveness pipe, and its own listening socket. It runs a
 single-threaded `poll()` loop (poll over epoll: at most 17 descriptors, and the
 same code builds on macOS). It never calls into the Zend engine, never calls
 malloc after startup, and never uses stdio. It reads the shared block, and
-writes to it only to recycle idle slots (4.3).
+writes to it only to recycle idle slots (4.3) and to note when a scrape ended.
 
 Why raw syscalls only: the fork may happen in a multi-threaded process
 (FrankenPHP's Go runtime, ZTS Apache). After such a fork, only async-signal-safe

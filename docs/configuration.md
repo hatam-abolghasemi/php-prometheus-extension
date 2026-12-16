@@ -18,8 +18,8 @@ defaults of a few settings to suit it:
 | Type | What runs | Changes from the defaults |
 |---|---|---|
 | `api` | php-fpm, Apache, FrankenPHP, and long-running HTTP servers (Swoole, RoadRunner, Octane) | `entrypoint_exceptions = 1`, `function_metrics = top`, `function_categories = other`, `entrypoint_label_categories` empty, `caller_categories = db,cache,http`, `queries = 1`, `worker_lifecycle = 1` |
-| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `function_categories = other`, `entrypoint_label_categories` empty, `caller_categories = db,cache,http`, `queries = 1`, `entrypoint_liveness = 1`, `worker_lifecycle = 1` |
-| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `function_categories = other`, `entrypoint_label_categories` empty, `caller_categories = db,cache,http`, `queries = 1`, `run_metrics = 1`, `linger = 45`, `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
+| `worker` | long-running CLI: queue consumers, daemons, pollers | `entrypoint_exceptions = 1`, `function_metrics = 1`, `function_categories = other`, `entrypoint_label_categories` empty, `caller_categories = db,cache,http`, `queries = 1`, `entrypoint_liveness = 1`, `worker_lifecycle = 1`, `entrypoint_callers` and `entrypoints` for [Messenger handlers, Laravel jobs and queued listeners](entrypoints.md#workers-and-commands) |
+| `cron` | one-shot CLI: scheduled commands, imports, migrations | `entrypoint_exceptions = 1`, `function_metrics = 1`, `function_categories = other`, `entrypoint_label_categories` empty, `caller_categories = db,cache,http`, `queries = 1`, `run_metrics = 1`, `linger = 45`, `linger_until_scraped = 1`, `entrypoints` for [Symfony Console and Artisan commands](entrypoints.md#workers-and-commands), `flush_interval = 0`, `gauge_expiry = 0`, `slot_idle_expiry = 0` |
 
 A setting written in php.ini (or with `-d`) always wins over its type's
 value, even when it is written with the built-in value. With `type` unset,
@@ -45,7 +45,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 2.1.0: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute", caller_categories="db,cache,http" (type), function_categories="other" (type), entrypoint_label_categories="" (type), linger=45 (type), queries=1, clients=auto (default), clients_disabled=""
+php_prometheus 2.1.1: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute,App\Command\*::__invoke,App\Console\Commands\*::handle" (type), caller_categories="db,cache,http" (type), function_categories="other" (type), entrypoint_label_categories="" (type), linger=45 (type), linger_until_scraped=1 (type), queries=1, clients=auto (default), clients_disabled=""
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -91,6 +91,7 @@ empty there is no listener and no line.
 | `php_prometheus.worker_lifecycle` | `0` (`1` with `api` and `worker`) | [each process's age, units of work and memory](#worker-lifecycle), `php_worker_*` and `php_memory_limit_bytes` |
 | `php_prometheus.run_metrics` | `0` (`1` with `type = cron`) | CLI only: the [run's](workloads.md#cron-stay-up-to-be-scraped) start, end, duration and exit code, `php_run_*` |
 | `php_prometheus.linger` | `0` (`45` with `type = cron`) | CLI only: seconds to keep the listener up after the run ends, so Prometheus scrapes it (0 to 3600); never in php-fpm or other servers |
+| `php_prometheus.linger_until_scraped` | `0` (`1` with `type = cron`) | with a `linger`: end it as soon as a scrape that began after the run has been fully written; `linger` is then the longest the process waits. The exit code is the run's either way |
 | `php_prometheus.connections` | `1` | [connect calls and curl transfers](connections.md#connections), by target |
 | `php_prometheus.connection_targets` | empty (all) | comma-separated globs on `target`; other targets count as `target="other"` |
 | `php_prometheus.connection_lifetime` | `1` | [open connections](connections.md#open-connections) and the oldest one's age, `php_connections_open` and `php_connection_age_seconds_max`, curl's included ([curl](connections.md#curl)) |

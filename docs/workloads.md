@@ -29,7 +29,7 @@ in the file still wins ([configuration](configuration.md#types)). With
 | Database, cache and HTTP calls by the function that made them (`caller_categories`) | on | on | on |
 | Function calls per entrypoint call | on | on | on |
 | Client operations: SQL, Redis, RabbitMQ, Kafka (`queries`) | on, top 10 | on | on |
-| Entrypoints | on | where the framework calls handlers through a callable, or [named](entrypoints.md#named-entrypoints) | [named](entrypoints.md#named-entrypoints): `App\Command\*::execute` |
+| Entrypoints | on | Symfony Messenger handlers, Laravel jobs and queued listeners (`App\Jobs\*`, `App\Listeners\*`), or [named](entrypoints.md#named-entrypoints) | commands, [named](entrypoints.md#named-entrypoints): `App\Command\*`, `App\Console\Commands\*` |
 | Connections | on | on | on |
 | Counts reach the shared counters (`flush_interval`) | each request end, at most 1 s apart | at most 1 s apart | at once (`0`) |
 | Idle gauges and slots expire | yes | yes | no (`gauge_expiry = 0`, `slot_idle_expiry = 0`) |
@@ -37,7 +37,7 @@ in the file still wins ([configuration](configuration.md#types)). With
 | Calls in progress, stuck handlers (`entrypoint_liveness`) | off | on | |
 | Process age, units and memory (`worker_lifecycle`) | on | on | |
 | The run: start, end, duration, exit code (`run_metrics`) | | | on |
-| Stays up after the work to be scraped (`linger`) | | | 45 s |
+| Stays up after the work to be scraped (`linger`) | | | at most 45 s, ends at the first scrape after the run (`linger_until_scraped`) |
 
 ## api: entrypoints, and the top functions
 
@@ -103,8 +103,12 @@ php_prometheus.enable = 1
 php_prometheus.type   = worker
 ```
 
-Each handler should be an entrypoint: [presets](entrypoints.md#workers-and-commands)
-for Symfony Messenger and Laravel queues. Then a worker gets:
+Each handler should be an entrypoint, and `type = worker` already names the
+usual ones, with nothing else set: Symfony Messenger handlers (through the
+middleware that calls them), and Laravel jobs and queued listeners in
+`App\Jobs\*` and `App\Listeners\*` ([presets](entrypoints.md#workers-and-commands)).
+A handler elsewhere is named with `entrypoints`; a value written in php.ini
+replaces the preset. Then a worker gets:
 
 - `php_entrypoint_memory_retained_bytes_total` per handler: which one leaks;
 - [liveness](entrypoints.md#liveness): handlers running now, how long the
@@ -122,15 +126,19 @@ to count each run's counters from 0, which the
 [query side](#counting-a-run-from-0) handles.
 
 Symfony Console calls `$this->execute()` by a fixed method name, so a command
-is not an entrypoint by its caller: name it.
+is not an entrypoint by its caller: it is named, and `type = cron` names the
+usual places (`App\Command\*::execute` and `::__invoke`, Laravel's
+`App\Console\Commands\*::handle`). That is all a cron's ini needs:
 
 ```ini
 ; cli/conf.d/99-prometheus.ini, mounted only into the cron's container
 extension                    = php_prometheus.so
 php_prometheus.enable        = 1
 php_prometheus.type          = cron
-php_prometheus.entrypoints   = "App\Command\*::execute"
 ```
+
+Commands in another namespace: set `php_prometheus.entrypoints` to theirs,
+which replaces the preset.
 
 - `extension`: only where the image loads the extension for php-fpm alone
   (`php -m` in the image doesn't list it). Images built with
@@ -140,7 +148,7 @@ php_prometheus.entrypoints   = "App\Command\*::execute"
   second of counts would wait for the request end, which comes after the
   linger) and `gauge_expiry = 0`, `slot_idle_expiry = 0` (nothing the run
   produced expires while it waits).
-- `entrypoints`: the command's run as one entrypoint, with its time, CPU,
+- `entrypoints` (the preset above): the command's run as one entrypoint, with its time, CPU,
   memory and outcome (`status="exception"` when it threw).
 - `type = cron` also sets `run_metrics = 1`:
 
@@ -162,7 +170,11 @@ php_run_exit_code 0
 `linger = <seconds>` keeps the listener up that long after the run ended:
 the counts are flushed when the script ends, the run's end is recorded, and
 the process waits at module shutdown before it exits. The exit code is
-unchanged. Only the CLI lingers, and only the process that started PHP (a
+unchanged. With `linger_until_scraped` (on with `type = cron`) it does not wait
+the whole time: once a scrape that began after the run has been fully written,
+it ends, so a cron scraped at its first scrape holds its pod for seconds, not
+for `linger`. A run still going is never cut short by a scrape (the wait starts
+when it ends), and one nobody scrapes ends at `linger`. Only the CLI lingers, and only the process that started PHP (a
 forked child doesn't): a php-fpm reload or a Swoole server stop is never
 delayed, whatever the setting says. A shell wrapper (`php …; sleep 45`) does
 not work: the listener exits with the last PHP process.

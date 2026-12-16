@@ -63,7 +63,7 @@ Every metric, its labels and what it counts, and how many series to expect.
 | `php_errors_total` | counter | `level` | on |
 | `php_gc_runs_total`, `php_gc_collected_total` | counter | | on |
 | `php_autoload_calls_total`, `php_autoload_seconds_total` | counter | | on |
-| `php_prometheus_*` | | | about the extension itself |
+| `php_prometheus_*` | | | about the extension itself; `php_prometheus_info` also names the `framework` (with its `framework_version`, where the framework has a version constant) whose main class is loaded and the `process_manager` (`php-fpm`, `apache`, `cli`, `cli-server`, `frankenphp`, `litespeed`, `fastcgi`, `roadrunner`): empty when unknown, and the framework is empty until a request has ended with its classes loaded |
 
 Each metric's `# HELP` line says exactly what it counts. In short:
 

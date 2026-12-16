@@ -56,7 +56,7 @@ What you get:
   open ([connections](docs/connections.md)).
 - **The runtime**: errors by level, garbage collection, autoloading.
 - **Your crons, without a Pushgateway**: a command that runs for a second is
-  kept up for a scrape (`linger`), with its start, duration and exit code,
+  kept up until it has been scraped once (`linger`), with its start, duration and exit code,
   and PromQL counts each run from 0 ([workloads](docs/workloads.md)).
 - **Your workers**: handlers stuck right now, consumers that stopped
   finishing work, and processes growing towards `memory_limit`.
