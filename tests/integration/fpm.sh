@@ -45,6 +45,7 @@ requests 200
 [ "$(value 'php_function_calls_total{name="work",category="other",status="ok"}')" = 200 ] || fail "work calls != 200"
 [ "$(value 'php_category_calls_total{category="json"}')" = 200 ] || fail "json category != 200"
 w=$(value php_prometheus_workers); [ "$w" -ge 2 ] && [ "$w" -le 4 ] || fail "workers = $w, want 2..4 (workers that served requests)"
+scrape | grep -q '^php_prometheus_info{.*process_manager="php-fpm"' || fail "process_manager is not php-fpm"
 pgrep -x php-prometheus >/dev/null || fail "no listener process"
 [ "$(ps -o user= -p "$(pgrep -x php-prometheus | head -1)")" = nobody ] || fail "listener is not running as nobody"
 echo ok

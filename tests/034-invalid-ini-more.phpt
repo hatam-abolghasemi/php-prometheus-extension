@@ -11,6 +11,7 @@ php_prometheus.exclude=strlen,,count
 php_prometheus.cpu_min_duration=1ms
 php_prometheus.flush_interval=5
 php_prometheus.function_categories=db,nosuch
+php_prometheus.linger_until_scraped=maybe
 display_startup_errors=1
 --FILE--
 <?php
@@ -30,6 +31,7 @@ var_dump((bool) preg_match('/function_hook="(observer|execute)"/', $m));
 %Aphp_prometheus.cpu_min_duration: invalid value "1ms", expected seconds (0 measures every timed call); using 0.001%A
 %Aphp_prometheus.flush_interval: invalid value "5", expected 0, or milliseconds from 10 to 60000; using 1000%A
 %Aphp_prometheus.function_categories: invalid value "db,nosuch", expected "all" or a comma-separated list of categories; using "all"%A
+%Aphp_prometheus.linger_until_scraped: invalid value "maybe", expected a boolean; using 0%A
 %Aphp_prometheus.function_hook: invalid value "sideways", expected auto, observer or execute; using auto%A
 string(4) "4096"
 int(0)

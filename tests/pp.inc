@@ -152,3 +152,45 @@ function pp_series_count(string $text, string $series): int
     }
     return $n;
 }
+
+/* A CLI child with this extension loaded, the way a cron runs: no php.ini, php_prometheus.enable=1 and the
+ * given settings. $p receives the process. $env: variables set for it ("RR_MODE=http" and the like). */
+function pp_child(string $code, array $ini, &$p, string $env = '')
+{
+    preg_match('~\S*php_prometheus\.so~', file_get_contents('/proc/self/maps'), $so);
+    $args = [PHP_BINARY, '-n', '-d', 'extension=' . $so[0], '-d', 'php_prometheus.enable=1'];
+    foreach ($ini as $k => $v) {
+        $args[] = '-d';
+        $args[] = "php_prometheus.$k=$v";
+    }
+    $args[] = '-r';
+    $args[] = $code;
+    /* a string command: proc_open takes an array only from PHP 7.4 */
+    $p = proc_open(($env === '' ? '' : $env . ' ') . 'exec ' . implode(' ', array_map('escapeshellarg', $args)), [], $pipes);
+}
+
+/* The child's exit code once it has ended, or null if it still runs after $seconds. */
+function pp_exit_code($p, float $seconds)
+{
+    $until = microtime(true) + $seconds;
+    while (microtime(true) < $until) {
+        $st = proc_get_status($p);
+        if (!$st['running']) {
+            return (int) $st['exitcode'];
+        }
+        usleep(20000);
+    }
+    return null;
+}
+
+/* Scrapes the child's port until its run has ended (php_run_exit_code is there), at most 10 s; the last scrape. */
+function pp_scrape_run_end(int $port): string
+{
+    $until = microtime(true) + 10;
+    do {
+        usleep(50000);
+        $m = pp_scrape($port);
+    } while (pp_value($m, 'php_run_exit_code') === null && microtime(true) < $until);
+    return $m;
+}
+
