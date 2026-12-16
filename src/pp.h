@@ -23,6 +23,8 @@
 #define PP_MAX_BUCKETS   16
 #define PP_MAX_CATS      32   /* categories, including "other" at index 0 */
 #define PP_CAT_LEN       16
+#define PP_RT_LEN        24 /* the framework and process manager names php_prometheus_info reports */
+#define PP_RT_VER_LEN    32
 #define PP_NAME_MAX      191  /* display name bytes, without the trailing NUL */
 #define PP_MAX_PIDS      1024
 #define PP_MAX_OPEN      4096  /* connection_lifetime: open connections tracked per process group */
@@ -34,7 +36,7 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   13
+#define PP_SHM_VERSION   14
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 /* client types (php_client_*{type}, php_prometheus.clients); 0 is not a type.
@@ -193,6 +195,15 @@ typedef struct {
 	uint64_t targets_overflow; /* connects and transfers counted under target="other": over max_targets */
 	uint64_t conns_untracked; /* connection_lifetime: open connections the full table could not hold */
 	uint64_t running_untracked; /* entrypoint_liveness: calls the full in-progress table could not hold */
+	/* written by the listener only: when the latest fully written scrape began (CLOCK_MONOTONIC),
+	 * which linger_until_scraped waits on */
+	uint64_t last_scrape_ns;
+	/* php_prometheus_info: what runs the code, known at startup, and the framework, found at the first
+	 * request end that has its classes loaded (fw_state: 0 not found, 1 being written, 2 written) */
+	uint32_t fw_state;
+	char     process_manager[PP_RT_LEN + 1];
+	char     framework[PP_RT_LEN + 1];
+	char     framework_version[PP_RT_VER_LEN + 1];
 
 	int32_t  pids[PP_MAX_PIDS] __attribute__((aligned(64)));
 } pp_header;
@@ -325,6 +336,8 @@ typedef struct {
 	bool     is_cli;         /* the CLI SAPI: the only one with a run and a linger */
 	bool     run_metrics;    /* php_run_*: the start, end and exit code of the CLI run */
 	uint32_t linger_s;       /* CLI: seconds to keep the listener up after the run */
+	bool     linger_until_scraped; /* ... or until a scrape that began after the run has been fully written */
+	char     process_manager[PP_RT_LEN + 1]; /* from the SAPI: php-fpm, apache, cli, ... */
 	bool     entry_liveness; /* entrypoint calls in progress and the last one's end */
 	bool     worker_lifecycle; /* each process's age, units of work and memory */
 	bool     queries;        /* php_client_*: client operations by type, target, operation, resource and caller */
@@ -457,6 +470,7 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	 * shapes, the slot cache and pending deliveries, each made at first use */
 	struct pp_op *ops;
 	uint32_t   nops;
+	uint32_t   fw_tries;    /* request ends on which this thread looked for the framework */
 	struct pp_cobj *cobjs;
 	struct pp_stmt *stmts;
 	struct pp_qcache *qcache;
@@ -539,6 +553,8 @@ void pp_hooks_register(void);
 void pp_note_fork(void);    /* the first hook in a process registers it; a fork's child drops its parent's state */
 void pp_hooks_unregister(void);
 void pp_abort_all(void);
+void pp_detect_process_manager(void); /* MINIT: from the SAPI, into pp_cfg */
+void pp_detect_framework(void);       /* request end: the framework whose classes are loaded, into the header */
 void pp_flush(void);       /* add this thread's held counts to the shared slots */
 void pp_flush_forget(void); /* drop them: a fork's child holds its parent's */  /* end every open call as abort: before a fatal error or exit() unwinds (7.4) */
 int  pp_thread_alloc(void);

@@ -41,12 +41,18 @@ static conn_t conns[MAX_CONNS];
 
 static void conn_close(conn_t *c)
 {
-	if (c->metrics && c->finished) {
-		pp_last_scrape_ns = pp_mono_ns() - c->t0;
+	const bool scraped = c->metrics && c->finished;
+	const uint64_t began = c->t0;
+	if (scraped) {
+		pp_last_scrape_ns = pp_mono_ns() - began;
 	}
 	close(c->fd);
 	c->state = C_FREE;
 	c->fd = -1;
+	/* after the close: the whole response is on its way before a lingering run may end */
+	if (scraped && began > __atomic_load_n(&pp_hdr->last_scrape_ns, __ATOMIC_RELAXED)) {
+		__atomic_store_n(&pp_hdr->last_scrape_ns, began, __ATOMIC_RELEASE);
+	}
 }
 
 static void respond(conn_t *c, const char *status, const char *extra, const char *body)

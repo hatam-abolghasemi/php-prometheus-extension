@@ -2084,13 +2084,21 @@ bool pp_scrape_step(conn_t *c, out_t *o)
 				"Time the previous scrape took to write, from its first byte to its last.", pp_last_scrape_ns, true);
 			o_simple(o, "php_prometheus_shm_bytes", "gauge",
 				"Size of the shared memory block.", pp_hdr->total_bytes, false);
-			o_family(o, "php_prometheus_info", "gauge", "Build and settings of the extension; always 1.");
+			o_family(o, "php_prometheus_info", "gauge", "Build and settings of the extension, the framework and process manager it found (empty when none); always 1.");
 			o_str(o, "php_prometheus_info{version=\"" PHP_PROMETHEUS_VERSION "\",php_version=\"");
 			o_str(o, pp_cfg.php_version);
 			o_str(o, "\",mode=\"");
 			o_str(o, mode_names[pp_hdr->mode < 3 ? pp_hdr->mode : 0]);
 			o_str(o, "\",function_hook=\"");
 			o_str(o, pp_cfg.hook == PP_HOOK_EXECUTE ? "execute" : "observer");
+			/* the framework is written once, when a request end first finds its classes loaded */
+			const bool fw = __atomic_load_n(&pp_hdr->fw_state, __ATOMIC_ACQUIRE) == 2;
+			o_str(o, "\",framework=\"");
+			o_str(o, fw ? pp_hdr->framework : "");
+			o_str(o, "\",framework_version=\"");
+			o_str(o, fw ? pp_hdr->framework_version : "");
+			o_str(o, "\",process_manager=\"");
+			o_str(o, pp_hdr->process_manager);
 			o_str(o, "\",type=\"");
 			o_str(o, pp_cfg.type);
 			o_str(o, "\"} 1\n");

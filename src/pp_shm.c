@@ -122,6 +122,7 @@ int pp_shm_create(void)
 		| (ntext ? PP_F_QFP : 0);
 	pp_hdr->fn_series = pp_cfg.function_metrics ? pp_cfg.function_series : 0;
 	pp_hdr->fn_cats = pp_cfg.fn_cats;
+	snprintf(pp_hdr->process_manager, sizeof(pp_hdr->process_manager), "%s", pp_cfg.process_manager);
 	pp_hdr->gauge_expiry_s = pp_cfg.gauge_expiry_s;
 	pp_hdr->slot_idle_expiry_s = pp_cfg.slot_idle_expiry_s;
 	pp_hdr->ncats = pp_cfg.ncats;
