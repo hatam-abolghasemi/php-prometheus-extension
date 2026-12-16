@@ -13,17 +13,17 @@
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-15</date>
+ <date>2026-12-16</date>
  <version>
-  <release>2.1.0</release>
-  <api>2.1.0</api>
+  <release>2.1.1</release>
+  <api>2.1.1</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Function series for your own code: with a type, built-ins are no longer given php_function_* series and no longer compete for the top places (new setting function_categories). Breaking for users of a type: entrypoint_label_categories is empty, so the per-endpoint series of database, cache and HTTP functions are gone unless set again. Shared memory layout 13: restart php-fpm after upgrading. See CHANGELOG.md.</notes>
+ <notes>A cron stays up only until it has been scraped once after its run (linger_until_scraped, on with type = cron); php_prometheus_info reports the framework, its version and the process manager; type = worker and type = cron name the usual handlers and commands as entrypoints. Shared memory layout 14: restart php-fpm after upgrading. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -77,6 +77,7 @@
     <file name="pp_hooks.c" role="src"/>
     <file name="pp_http.c" role="src"/>
     <file name="pp_listener.h" role="src"/>
+    <file name="pp_detect.c" role="src"/>
     <file name="pp_names.c" role="src"/>
     <file name="pp_runtime.c" role="src"/>
     <file name="pp_scrape.c" role="src"/>
@@ -187,6 +188,11 @@
     <file name="101-function-categories-families-other.phpt" role="test"/>
     <file name="102-function-categories-families-all.phpt" role="test"/>
     <file name="103-function-categories-invalid.phpt" role="test"/>
+    <file name="104-linger-until-scraped.phpt" role="test"/>
+    <file name="105-info-framework.phpt" role="test"/>
+    <file name="106-type-cron-entrypoints.phpt" role="test"/>
+    <file name="107-type-worker-entrypoints.phpt" role="test"/>
+    <file name="108-type-entrypoints-written.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
