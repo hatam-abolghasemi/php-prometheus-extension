@@ -1,5 +1,56 @@
 # Changelog
 
+## 2.1.2
+
+A crash fix for PHP 7, a line in the logs when a PHP process crashes, and a
+Grafana dashboard that stays fast with many pods. Calls through `__call` or
+`__callStatic`, and through closures over built-in functions, could kill the
+PHP process with a segmentation fault. **Upgrade if you run PHP 7**, or PHP 8
+with the `execute` hook (`function_hook = execute`, and the default on 8.1.0
+to 8.1.2).
+
+### Added
+
+- **`php_prometheus.log_errors`** (default `1`): one line on standard error
+  when a PHP process dies on SIGSEGV, SIGBUS, SIGFPE, SIGILL or SIGABRT,
+  whatever caused it, with the innermost observed call and the entrypoint. The
+  same crash again is a count, every 10 minutes at most
+  ([settings](docs/configuration.md#settings)). The exit status, the core dump
+  and php-fpm's own log line stay as they are, and a signal something else
+  already handles is left alone. Also logged, once each: a process without
+  memory for the extension's tables, and a listener that stops. Nothing else
+  is logged besides the startup line and the port warnings.
+
+### Changed
+
+- **Grafana: no panel draws a line per pod, target, entrypoint, queue or
+  caller without a limit.** The panels that did (per-pod panels on Overview and
+  Runtime, liveness, connects, open connections, queues, cache hits) show the
+  top 10 of the selected range, and Pod Status the 10 pods with the most
+  function time; their titles say so. The values of the lines shown are
+  unchanged, and the filters at the top reach the others. The dashboard
+  refreshes every 30 s instead of 10 s.
+- **Shared memory layout**: the header has the crash records
+  (`PP_SHM_VERSION` 15): restart php-fpm after upgrading.
+
+### Fixed
+
+- **A call through `__call` or `__callStatic` of a class outside
+  `exclude_paths` crashed the process** (SIGSEGV, a 502 from nginx) on PHP 7
+  and on PHP 8 with the `execute` hook. The engine makes a temporary function
+  for such a call and frees it during the call; the extension read its name
+  afterwards. The temporary function is no longer observed: the call is
+  counted once, as the magic method (`App\Proxy::__call`), as on PHP 8
+  with the Observer API and as the
+  [limits](docs/troubleshooting.md#limits-worth-knowing) say.
+- **A call of a closure over an observed built-in**
+  (`Closure::fromCallable('file_get_contents')`) crashed the process on
+  PHP 7.1 and later with the same hook: the engine clears the frame's
+  function during the call.
+- A closure whose last reference is its own call was read after it was freed.
+  No crash was seen from it. The `execute` hook now keeps what the end of a
+  call needs from a function the call can free.
+
 ## 2.1.1
 
 A cron no longer waits out its whole linger to be scraped, `php_prometheus_info`

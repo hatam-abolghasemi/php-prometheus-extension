@@ -13,17 +13,17 @@
   <email>hatamabolghasemi@gmail.com</email>
   <active>yes</active>
  </lead>
- <date>2026-12-16</date>
+ <date>2026-12-28</date>
  <version>
-  <release>2.1.1</release>
-  <api>2.1.1</api>
+  <release>2.1.2</release>
+  <api>2.1.2</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>A cron stays up only until it has been scraped once after its run (linger_until_scraped, on with type = cron); php_prometheus_info reports the framework, its version and the process manager; type = worker and type = cron name the usual handlers and commands as entrypoints. Shared memory layout 14: restart php-fpm after upgrading. See CHANGELOG.md.</notes>
+ <notes>Fixes a crash (SIGSEGV) on PHP 7, and on PHP 8 with function_hook = execute: calls through __call and __callStatic, and calls of closures over built-in functions. A crashed PHP process is logged in one line (log_errors). Shared memory layout 15: restart php-fpm after upgrading. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -78,6 +78,7 @@
     <file name="pp_http.c" role="src"/>
     <file name="pp_listener.h" role="src"/>
     <file name="pp_detect.c" role="src"/>
+    <file name="pp_log.c" role="src"/>
     <file name="pp_names.c" role="src"/>
     <file name="pp_runtime.c" role="src"/>
     <file name="pp_scrape.c" role="src"/>
@@ -193,6 +194,9 @@
     <file name="106-type-cron-entrypoints.phpt" role="test"/>
     <file name="107-type-worker-entrypoints.phpt" role="test"/>
     <file name="108-type-entrypoints-written.phpt" role="test"/>
+    <file name="109-freed-functions-execute.phpt" role="test"/>
+    <file name="110-builtin-closures-execute.phpt" role="test"/>
+    <file name="111-log-crash.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
