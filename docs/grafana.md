@@ -14,7 +14,7 @@ while Pod is All (a hidden `pod_suffix` constant holds the pod-name suffixes it
 strips). Each tab adds its own filters:
 category and function on Functions and Resources, category on Categories,
 entrypoint on Entrypoints, client type and target on Connections. Top panels
-show 10. Where your scrapes carry no cluster label, the Cluster filter stays
+show 10, chosen over the whole selected range. Where your scrapes carry no cluster label, the Cluster filter stays
 empty and every panel still works. Panels for settings that are off
 (`duration_histogram`, `category_histogram`, `entrypoint_histogram`,
 `connection_histogram`, `connection_lifetime`, `entrypoint_callers`, `entrypoint_connections`,
@@ -70,6 +70,13 @@ DaemonSet or Job, grey anything else. A plain Job's pod is named like a
 DaemonSet's, so it shows yellow. Per-pod panels, Pod Status included, are in
 the collapsed "Per pod" rows of Overview and Runtime: on a production
 namespace with many pods they are useful one pod at a time, not at a glance.
+
+A panel with a line per pod, function, entrypoint, target, queue or caller
+draws the top 10 of the selected range, and so does Pod Status with its rows:
+with hundreds of pods the browser gets 10 lines, not hundreds. Choose a
+component or a pod at the top to see the others. Prometheus still reads every
+selected pod's series to rank them, so on a very large namespace choose a
+component, and a longer refresh than the default 30 s.
 
 Every counter panel counts a series that first appears inside its window from
 0 ([workloads](workloads.md#counting-a-run-from-0)), so a cron run that lingers

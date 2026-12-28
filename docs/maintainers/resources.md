@@ -34,6 +34,7 @@ from `smaps_rollup`), `bench/run.sh` (ns per call) and the listener's own
 | Open connections | 4096 × 16 B, with `connection_lifetime` | **Kept**: the size bounds the table, pages follow use |
 | Entrypoint calls in progress, worker lifecycle | 1024 × 24 B each, only when on | **Kept.** The listener scans the in-progress table per entrypoint per scrape (1024 × entrypoints reads; estimate: about a millisecond at 256 entrypoints, not measured) |
 | Header: scrape marker, framework, process manager | 8 + 4 + 25 + 25 + 33 B, always | **Added in 2.1.1.** One word the listener writes when a scrape ends (the lingering run waits on it), and three short strings for `php_prometheus_info`; fixed size, no table. Not measured with `bench/memory.sh`: under 100 B on a block of hundreds of KiB |
+| Crash records | 16 × 408 B, always | **Added in 2.1.2.** Fixed size, so a crashing process allocates nothing; touched only by a crash. Each thread also maps 64 KiB for the crash handler's stack, untouched until a crash |
 | Statement texts | `max_queries` × 1 KiB, only with `query_fingerprint` | **Kept**: never freed while the group lives, by design; bounded by `max_queries`, then `query_id="other"` |
 
 ## The listener

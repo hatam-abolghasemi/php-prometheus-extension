@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 2.1.1. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 2.1.2. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -1081,6 +1081,19 @@ writes it, so it stays free of engine calls after the fork. Starting the
 listener lazily, at the first request, was considered and left out: a fresh
 pod would refuse scrapes until its first request, and choosing which process
 of a group owns the port would need to know the process manager.
+
+Errors go the same way (`log_errors`, `pp_log.c`). A process that dies on
+SIGSEGV, SIGBUS, SIGFPE, SIGILL or SIGABRT writes a record into the shared
+block (the innermost open frame's name and its entrypoint) and wakes the
+listener through the lifetime pipe; the listener writes the line. It can't be
+the worker: php-fpm sends a worker's standard error to `/dev/null` unless
+`catch_workers_output` is on, and only the listener sees every crash of the
+group, so it can write a repeat as a count. The CLI, and any process without a
+listener, writes the first line itself. The handler runs on a stack of its
+own, uses async-signal-safe calls only, catches a fault in the memory it reads
+and tries the next frame, and then lets the default action happen: the exit
+status, the core dump and the process manager's log are the same as without
+it. It is installed only for signals nothing else handles.
 
 ### 7.4 One port per process group
 

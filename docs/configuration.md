@@ -45,16 +45,31 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 2.1.1: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute,App\Command\*::__invoke,App\Console\Commands\*::handle" (type), caller_categories="db,cache,http" (type), function_categories="other" (type), entrypoint_label_categories="" (type), linger=45 (type), linger_until_scraped=1 (type), queries=1, clients=auto (default), clients_disabled=""
+php_prometheus 2.1.2: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute,App\Command\*::__invoke,App\Console\Commands\*::handle" (type), caller_categories="db,cache,http" (type), function_categories="other" (type), entrypoint_label_categories="" (type), linger=45 (type), linger_until_scraped=1 (type), queries=1, clients=auto (default), clients_disabled=""
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
 that and print nothing; so do scripts shorter than 10 seconds. With `listen`
 empty there is no listener and no line.
 
+After that the extension writes only errors, to the same place
+(`log_errors`). When a PHP process dies on a signal, whatever the cause, one
+line names the signal, the innermost observed call and the entrypoint:
+
+```
+php_prometheus 2.1.2: error: PHP process 4321 crashed: SIGSEGV in or after App\Service\Mailer::send, entrypoint App\Controller\OrderController::create (PHP 7.4.33, function_hook=execute); repeats are logged as a count, every 10 minutes at most
+```
+
+The same crash again (same signal, call and entrypoint) adds one line with a
+count, every 10 minutes at most. A process killed with `SIGKILL` (the kernel's
+out-of-memory killer) can't be seen, and neither can crashes of processes where
+something else handles these signals already (FrankenPHP, Apache). A
+php-fpm that daemonizes has no standard error: run it in the foreground.
+
 | Setting | Default | |
 |---|---|---|
 | `php_prometheus.enable` | `0` | `1`: the extension is on. `0`: off, no hook is registered at all, zero cost |
+| `php_prometheus.log_errors` | `1` | one line on standard error when a PHP process [crashes](#settings), and for the extension's own errors; `0`: no crash handler and no such lines |
 | `php_prometheus.type` | empty | `api`, `worker` or `cron`: [defaults for that kind of process](#types); empty: the built-in defaults |
 | `php_prometheus.listen` | `0.0.0.0:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |

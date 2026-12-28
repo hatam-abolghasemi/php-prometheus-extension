@@ -7,12 +7,16 @@ What to send when PHP crashes, and the limits worth knowing.
 A worker that dies on a signal (`exited on signal 11 (SIGSEGV)` in php-fpm's
 log, a 502 from nginx) is a bug to report. What helps most, in this order:
 
-1. The startup line ([Settings](configuration.md#settings)): the version, PHP
+1. The extension's own line, `php_prometheus X.Y.Z: error: PHP process N
+   crashed` ([Settings](configuration.md#settings)): the signal, the innermost
+   observed call and the entrypoint. It is written for every crash, so it
+   doesn't say the extension caused it: compare with `php_prometheus.enable = 0`.
+2. The startup line ([Settings](configuration.md#settings)): the version, PHP
    and the effective settings.
-2. Whether it follows the application's mode: the same image with the
+3. Whether it follows the application's mode: the same image with the
    framework's debug mode on and off (`APP_DEBUG`), with a cache warmed at
    build time and without, with a higher `memory_limit`.
-3. A backtrace. Release `.so` files keep their symbols, so a backtrace names
+4. A backtrace. Release `.so` files keep their symbols, so a backtrace names
    functions and lines. In a container, `core_pattern` is a host setting, and
    a pipe to a host handler (systemd-coredump, apport) keeps the core from the
    pod. Attaching gdb to a worker in a copy of the pod is often simpler
@@ -26,7 +30,7 @@ log, a 502 from nginx) is a bug to report. What helps most, in this order:
    bt
    ```
 
-4. `php_prometheus.function_hook = execute` as a test: if the crash goes away,
+5. `php_prometheus.function_hook = execute` as a test: if the crash goes away,
    it is in the Observer API path.
 
 Turning debug mode off is a workaround, never the fix: the extension must not
@@ -36,6 +40,9 @@ depend on how the application runs.
 
 - Calls through `__call` and `__callStatic` are seen only as the magic
   method; the engine doesn't report the trampoline.
+- On PHP 7, and with `function_hook = execute`, each PHP call also uses the
+  process's C stack: a recursion about 30,000 calls deep (with the usual 8 MB
+  `ulimit -s`) ends in a crash.
 - A file's top-level code and `eval()`'d code are not functions and are not
   observed; `php_autoload_seconds_total` covers class loading.
 - Durations are wall time; a call suspended in a fiber or coroutine keeps its

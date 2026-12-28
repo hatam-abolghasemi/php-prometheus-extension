@@ -14,6 +14,7 @@ page is the map.
 | `src/pp_names.c` | display names, globs, categories, the per-thread name cache (`pp_resolve_slow`, `pp_cache_grow`), pair slots (labelled, caller) | PHP processes, cache misses only |
 | `src/pp_shm.c` | the shared block: creation, lock-free slot claim (`pp_shm_claim`), the pid table, the fork flag | PHP processes |
 | `src/pp_detect.c` | the process manager (from the SAPI) and the framework (a loaded main class) for `php_prometheus_info`; reports, never chooses | startup, and each request end until a framework is found |
+| `src/pp_log.c` | errors worth a line: the crash handler that records a dying process's call and entrypoint, and the lines the listener writes for it, repeats as a count | PHP processes, when they crash; listener |
 | `src/pp_runtime.c` | errors, GC, autoload, runs (`run_metrics`, `linger`), worker lifecycle | PHP processes, on those events |
 | `src/pp_conn.c` | connects, curl transfers and open connections by target | PHP processes, connect calls and transfer ends |
 | `src/pp_client.h`, `src/pp_client.c` | client operations: which function is which client's operation (`pp_client_kind`), the stack of operations in progress (`pp_client_begin`/`pp_client_end`), their slots and error slots, client objects, property reads (`pp_prop`) | PHP processes, client operations |
