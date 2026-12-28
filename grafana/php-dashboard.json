@@ -654,8 +654,8 @@
         "kind": "Panel",
         "spec": {
           "id": 7,
-          "title": "Pod Status",
-          "description": "One row per pod running the extension, with its component: extension and PHP version, mode, function hook, live PHP processes, calls and function time per second over the time range, exceptions in range, and how full its function table is. Component colour is the workload kind, read from the pod name: blue Deployment, purple CronJob, green StatefulSet, yellow DaemonSet or Job, grey other.",
+          "title": "Pod Status, Top 10 by Time",
+          "description": "One row per pod running the extension, with its component: extension and PHP version, mode, function hook, live PHP processes, calls and function time per second over the time range, exceptions in range, and how full its function table is. Component colour is the workload kind, read from the pod name: blue Deployment, purple CronJob, green StatefulSet, yellow DaemonSet or Job, grey other. Shows the 10 pods with the most function time in the selected range; pick a pod or a component at the top to see others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -673,7 +673,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(max by (pod, namespace, version, php_version, mode, function_hook, type) (php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")",
+                        "expr": "label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace((max by (pod, namespace, version, php_version, mode, function_hook, type) (php_prometheus_info{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) and on (pod) topk(10, sum by (pod) (max_over_time(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]) - min_over_time(php_category_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range])))), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")",
                         "legendFormat": "__auto",
                         "range": false,
                         "instant": true,
@@ -2077,8 +2077,8 @@
         "kind": "Panel",
         "spec": {
           "id": 12,
-          "title": "Calls per Second per Pod",
-          "description": "Observed calls per second in each pod. Click a pod to focus on it.",
+          "title": "Calls per Second per Pod, Top 10",
+          "description": "Observed calls per second in each pod. Click a pod to focus on it. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -2096,7 +2096,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_function_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -2210,8 +2210,8 @@
         "kind": "Panel",
         "spec": {
           "id": 13,
-          "title": "Function Time per Second per Pod",
-          "description": "Seconds per second spent in observed calls in each pod, as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call.",
+          "title": "Function Time per Second per Pod, Top 10",
+          "description": "Seconds per second spent in observed calls in each pod, as the mode measures it: in leaf mode, calls that called no other observed function; in self mode, minus observed children; in inclusive mode, the full call. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -2229,7 +2229,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_function_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8413,8 +8413,8 @@
         "kind": "Panel",
         "spec": {
           "id": 59,
-          "title": "Errors per Pod",
-          "description": "PHP errors raised per second in each pod, all levels.",
+          "title": "Errors per Pod, Top 10",
+          "description": "PHP errors raised per second in each pod, all levels. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -8432,7 +8432,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8546,8 +8546,8 @@
         "kind": "Panel",
         "spec": {
           "id": 60,
-          "title": "PHP Processes per Pod",
-          "description": "PHP processes that ran code and are still alive, per pod. With pm = ondemand or dynamic it follows the load.",
+          "title": "PHP Processes per Pod, Top 10",
+          "description": "PHP processes that ran code and are still alive, per pod. With pm = ondemand or dynamic it follows the load. Shows the 10 pods with the highest value in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -8565,7 +8565,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (php_prometheus_workers{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "expr": "((sum by (pod) (php_prometheus_workers{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})) and on (pod) topk(10, sum by (pod) (max_over_time(php_prometheus_workers{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8680,8 +8680,8 @@
         "kind": "Panel",
         "spec": {
           "id": 61,
-          "title": "Garbage Collector Runs",
-          "description": "Cycle collector runs per second in each pod.",
+          "title": "Garbage Collector Runs, Top 10 Pods",
+          "description": "Cycle collector runs per second in each pod. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -8699,7 +8699,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_gc_runs_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8813,8 +8813,8 @@
         "kind": "Panel",
         "spec": {
           "id": 62,
-          "title": "Values Freed by the Garbage Collector",
-          "description": "Values the cycle collector freed per second in each pod.",
+          "title": "Values Freed by the Garbage Collector, Top 10 Pods",
+          "description": "Values the cycle collector freed per second in each pod. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -8832,7 +8832,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_gc_collected_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -8946,8 +8946,8 @@
         "kind": "Panel",
         "spec": {
           "id": 63,
-          "title": "Autoload Calls",
-          "description": "Class autoload attempts per second in each pod.",
+          "title": "Autoload Calls, Top 10 Pods",
+          "description": "Class autoload attempts per second in each pod. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -8965,7 +8965,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_autoload_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -9079,8 +9079,8 @@
         "kind": "Panel",
         "spec": {
           "id": 64,
-          "title": "Autoload Time",
-          "description": "Seconds per second spent loading classes in each pod.",
+          "title": "Autoload Time, Top 10 Pods",
+          "description": "Seconds per second spent loading classes in each pod. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -9098,7 +9098,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_autoload_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -9212,8 +9212,8 @@
         "kind": "Panel",
         "spec": {
           "id": 65,
-          "title": "Function Slots Used",
-          "description": "Share of php_prometheus.max_functions in use per pod. A full table sends new functions to name=\"other\"; raise the setting or narrow php_prometheus.include.",
+          "title": "Function Slots Used, Top 10 Pods",
+          "description": "Share of php_prometheus.max_functions in use per pod. A full table sends new functions to name=\"other\"; raise the setting or narrow php_prometheus.include. Shows the 10 pods with the highest value in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -9231,7 +9231,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (php_prometheus_functions_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) / sum by (pod) (php_prometheus_max_functions{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "expr": "((sum by (pod) (php_prometheus_functions_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) / sum by (pod) (php_prometheus_max_functions{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})) and on (pod) topk(10, sum by (pod) (max_over_time(php_prometheus_functions_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())) / sum by (pod) (max_over_time(php_prometheus_max_functions{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -9346,8 +9346,8 @@
         "kind": "Panel",
         "spec": {
           "id": 66,
-          "title": "Calls Counted Under other",
-          "description": "Calls per second counted under name=\"other\" in each pod: functions over max_functions or outside include.",
+          "title": "Calls Counted Under other, Top 10 Pods",
+          "description": "Calls per second counted under name=\"other\" in each pod: functions over max_functions or outside include. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -9365,7 +9365,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_overflow_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -9479,8 +9479,8 @@
         "kind": "Panel",
         "spec": {
           "id": 67,
-          "title": "Scrape Write Time",
-          "description": "Time the listener took to write the previous scrape, per pod. It runs outside PHP and never slows requests.",
+          "title": "Scrape Write Time, Top 10 Pods",
+          "description": "Time the listener took to write the previous scrape, per pod. It runs outside PHP and never slows requests. Shows the 10 pods with the highest value in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -9498,7 +9498,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (pod) (php_prometheus_scrape_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "expr": "((max by (pod) (php_prometheus_scrape_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})) and on (pod) topk(10, max by (pod) (max_over_time(php_prometheus_scrape_duration_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -9612,8 +9612,8 @@
         "kind": "Panel",
         "spec": {
           "id": 68,
-          "title": "Untimed Calls",
-          "description": "Calls per second counted without timing because a process had more open calls than php_prometheus.max_stack.",
+          "title": "Untimed Calls, Top 10 Pods",
+          "description": "Calls per second counted without timing because a process had more open calls than php_prometheus.max_stack. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -9631,7 +9631,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) ((((max_over_time(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))\nor 0 * group by (pod) (last_over_time(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) ((((max_over_time(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_untimed_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -11343,8 +11343,8 @@
         "kind": "Panel",
         "spec": {
           "id": 74,
-          "title": "Exceptions per Entrypoint",
-          "description": "Calls per second that ended in an exception, per entrypoint.",
+          "title": "Exceptions per Entrypoint, Top 10",
+          "description": "Calls per second that ended in an exception, per entrypoint. Shows the 10 entrypoints with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -11362,7 +11362,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (entrypoint) ((((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))))\nor 0 * group by (entrypoint) (last_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__range] @ end()))",
+                        "expr": "(((sum by (entrypoint) ((((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))))) and on (entrypoint) topk(10, sum by (entrypoint) ((((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (entrypoint) ((((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__range] @ end()) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"} @ end() offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\", status=\"exception\"}[$__range] @ end())))))",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -12282,8 +12282,8 @@
         "kind": "Panel",
         "spec": {
           "id": 77,
-          "title": "Failed Connects per Second",
-          "description": "Connects that failed (false returned, an exception, or a timeout) per second, by target; for curl, transfers that failed to resolve, connect or finish the TLS handshake.",
+          "title": "Failed Connects per Second, Top 10",
+          "description": "Connects that failed (false returned, an exception, or a timeout) per second, by target; for curl, transfers that failed to resolve, connect or finish the TLS handshake. Shows the 10 targets with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -12301,7 +12301,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (type, target) ((((max_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__rate_interval]) unless php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"} offset $__rate_interval) or increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))))\nor 0 * group by (type, target) (last_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range] @ end()))",
+                        "expr": "(((sum by (type, target) ((((max_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__rate_interval]) unless php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"} offset $__rate_interval) or increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))))) and on (type, target) topk(10, sum by (type, target) ((((max_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range] @ end()) unless php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"} @ end() offset $__range) or increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (type, target) ((((max_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range] @ end()) unless php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"} @ end() offset $__range) or increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", status=\"error\"}[$__range] @ end())))))",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -12415,8 +12415,8 @@
         "kind": "Panel",
         "spec": {
           "id": 78,
-          "title": "Average Connect Time",
-          "description": "Average time of a connect call per target, failed ones included (DNS, TCP, TLS and the client handshake); for curl, the time to the connection of transfers that made one.",
+          "title": "Average Connect Time, Top 10 Slowest",
+          "description": "Average time of a connect call per target, failed ones included (DNS, TCP, TLS and the client handshake); for curl, the time to the connection of transfers that made one. Shows the 10 targets with the highest average in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -12434,7 +12434,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (type, target) ((((max_over_time(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval]) unless php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset $__rate_interval) or increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) / (sum by (type, target) ((((max_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval]) unless php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset $__rate_interval) or increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) > 0))\nor 0 * group by (type, target) (last_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "(((sum by (type, target) ((((max_over_time(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval]) unless php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset $__rate_interval) or increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) / (sum by (type, target) ((((max_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval]) unless php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset $__rate_interval) or increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) > 0))) and on (type, target) topk(10, sum by (type, target) ((((max_over_time(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))) / (sum by (type, target) ((((max_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))) > 0)))\nor 0 * topk(10, sum by (type, target) ((((max_over_time(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))) / (sum by (type, target) ((((max_over_time(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_connections_opened_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))) > 0))",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -12548,8 +12548,8 @@
         "kind": "Panel",
         "spec": {
           "id": 79,
-          "title": "HTTP: Share of New Connections",
-          "description": "Share of curl transfers per target that opened a new connection instead of reusing one from libcurl's cache. Near 1 means keep-alive is not working: a new handle per request, or the server closes connections.",
+          "title": "HTTP: Share of New Connections, Top 10 by Requests",
+          "description": "Share of curl transfers per target that opened a new connection instead of reusing one from libcurl's cache. Near 1 means keep-alive is not working: a new handle per request, or the server closes connections. Shows the 10 targets with the most requests in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -12567,7 +12567,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (target) ((((max_over_time(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", connection=\"new\"}[$__rate_interval]) unless php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", connection=\"new\"} offset $__rate_interval) or increase(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", connection=\"new\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) / (sum by (target) ((((max_over_time(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval]) unless php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset $__rate_interval) or increase(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) > 0))\nor 0 * group by (target) (last_over_time(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "(((sum by (target) ((((max_over_time(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", connection=\"new\"}[$__rate_interval]) unless php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", connection=\"new\"} offset $__rate_interval) or increase(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\", connection=\"new\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) / (sum by (target) ((((max_over_time(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval]) unless php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset $__rate_interval) or increase(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) > 0))) and on (target) topk(10, sum by (target) ((((max_over_time(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (target) ((((max_over_time(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_http_client_requests_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))))",
                         "legendFormat": "{{target}}",
                         "range": true
                       }
@@ -13207,8 +13207,8 @@
         "kind": "Panel",
         "spec": {
           "id": 84,
-          "title": "p95 Connect Time per Target (last 5 minutes)",
-          "description": "95th percentile connect time over the last 5 minutes, per client type and target.",
+          "title": "p95 Connect Time per Target, Top 10 by Time (last 5 minutes)",
+          "description": "95th percentile connect time over the last 5 minutes, per client type and target. Shows the 10 targets with the most connect time in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -13226,7 +13226,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "((histogram_quantile(0.95, sum by (type, target, le) ((((max_over_time(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[5m]) unless php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset 5m) or increase(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[5m])) / 300))) >= 0))\nor 0 * group by (type, target) (last_over_time(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "((((histogram_quantile(0.95, sum by (type, target, le) ((((max_over_time(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[5m]) unless php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset 5m) or increase(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[5m])) / 300))) >= 0))) and on (type, target) topk(10, sum by (type, target) ((((max_over_time(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (type, target) ((((max_over_time(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))))",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -13340,8 +13340,8 @@
         "kind": "Panel",
         "spec": {
           "id": 85,
-          "title": "p99 Connect Time per Target (last 5 minutes)",
-          "description": "99th percentile connect time over the last 5 minutes, per client type and target.",
+          "title": "p99 Connect Time per Target, Top 10 by Time (last 5 minutes)",
+          "description": "99th percentile connect time over the last 5 minutes, per client type and target. Shows the 10 targets with the most connect time in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -13359,7 +13359,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "((histogram_quantile(0.99, sum by (type, target, le) ((((max_over_time(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[5m]) unless php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset 5m) or increase(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[5m])) / 300))) >= 0))\nor 0 * group by (type, target) (last_over_time(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "((((histogram_quantile(0.99, sum by (type, target, le) ((((max_over_time(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[5m]) unless php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} offset 5m) or increase(php_connection_connect_seconds_histogram_bucket{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[5m])) / 300))) >= 0))) and on (type, target) topk(10, sum by (type, target) ((((max_over_time(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (type, target) ((((max_over_time(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()) unless php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"} @ end() offset $__range) or increase(php_connection_connect_seconds_total{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))))",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -13473,8 +13473,8 @@
         "kind": "Panel",
         "spec": {
           "id": 86,
-          "title": "Open Connections",
-          "description": "Connections open now per type and target: successful connects whose object or resource still exists. A count that keeps growing is a leak. For type=\"http\" (curl): connections a live curl handle can still reuse.",
+          "title": "Open Connections, Top 10",
+          "description": "Connections open now per type and target: successful connects whose object or resource still exists. A count that keeps growing is a leak. For type=\"http\" (curl): connections a live curl handle can still reuse. Shows the 10 targets with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -13492,7 +13492,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (type, target) (php_connections_open{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}))\nor 0 * group by (type, target) (last_over_time(php_connections_open{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "(((sum by (type, target) (php_connections_open{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}))) and on (type, target) topk(10, sum by (type, target) (max_over_time(php_connections_open{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))))\nor 0 * topk(10, sum by (type, target) (max_over_time(php_connections_open{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -13606,8 +13606,8 @@
         "kind": "Panel",
         "spec": {
           "id": 87,
-          "title": "Oldest Open Connection",
-          "description": "Age of the oldest open connection per type and target. Far past the server's idle timeout means the next use will fail.",
+          "title": "Oldest Open Connection, Top 10",
+          "description": "Age of the oldest open connection per type and target. Far past the server's idle timeout means the next use will fail. Shows the 10 targets with the oldest connection in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -13625,7 +13625,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(max by (type, target) (php_connection_age_seconds_max{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}))\nor 0 * group by (type, target) (last_over_time(php_connection_age_seconds_max{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "(((max by (type, target) (php_connection_age_seconds_max{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}))) and on (type, target) topk(10, max by (type, target) (max_over_time(php_connection_age_seconds_max{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end()))))\nor 0 * topk(10, max by (type, target) (max_over_time(php_connection_age_seconds_max{type=~\"$type\", k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", target=~\"$target\"}[$__range] @ end())))",
                         "legendFormat": "{{type}} {{target}}",
                         "range": true
                       }
@@ -14925,8 +14925,8 @@
         "kind": "Panel",
         "spec": {
           "id": 97,
-          "title": "Entrypoint Calls in Progress",
-          "description": "Entrypoint calls running at each moment, over every worker. Needs php_prometheus.entrypoint_liveness (on with type = worker).",
+          "title": "Entrypoint Calls in Progress, Top 10",
+          "description": "Entrypoint calls running at each moment, over every worker. Needs php_prometheus.entrypoint_liveness (on with type = worker). Shows the 10 entrypoints with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -14944,7 +14944,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (entrypoint) (php_entrypoints_in_progress{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})\nor 0 * group by (entrypoint) (last_over_time(php_entrypoints_in_progress{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))",
+                        "expr": "((sum by (entrypoint) (php_entrypoints_in_progress{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})) and on (entrypoint) topk(10, sum by (entrypoint) (max_over_time(php_entrypoints_in_progress{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))))\nor 0 * topk(10, sum by (entrypoint) (max_over_time(php_entrypoints_in_progress{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end())))",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -15052,8 +15052,8 @@
         "kind": "Panel",
         "spec": {
           "id": 98,
-          "title": "Oldest Call in Progress",
-          "description": "How long the oldest call of each entrypoint still running has run: a stuck handler climbs here before it ends. Needs php_prometheus.entrypoint_liveness (on with type = worker).",
+          "title": "Oldest Call in Progress, Top 10",
+          "description": "How long the oldest call of each entrypoint still running has run: a stuck handler climbs here before it ends. Needs php_prometheus.entrypoint_liveness (on with type = worker). Shows the 10 entrypoints with the oldest call in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -15071,7 +15071,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (entrypoint) (php_entrypoint_oldest_in_progress_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})",
+                        "expr": "((max by (entrypoint) (php_entrypoint_oldest_in_progress_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})) and on (entrypoint) topk(10, max by (entrypoint) (max_over_time(php_entrypoint_oldest_in_progress_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))))",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -15179,8 +15179,8 @@
         "kind": "Panel",
         "spec": {
           "id": 99,
-          "title": "Time Since Last End",
-          "description": "Seconds since the last call of each entrypoint ended, in any worker: a consumer that stopped finishing work climbs here. Needs php_prometheus.entrypoint_liveness (on with type = worker).",
+          "title": "Time Since Last End, Top 10 Longest",
+          "description": "Seconds since the last call of each entrypoint ended, in any worker: a consumer that stopped finishing work climbs here. Needs php_prometheus.entrypoint_liveness (on with type = worker). Shows the 10 entrypoints that have ended no call for the longest.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -15198,7 +15198,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "time() - max by (entrypoint) (php_entrypoint_last_end_time_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})",
+                        "expr": "((time() - max by (entrypoint) (php_entrypoint_last_end_time_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"})) and on (entrypoint) bottomk(10, max by (entrypoint) (last_over_time(php_entrypoint_last_end_time_seconds{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$entrypoint\"}[$__range] @ end()))))",
                         "legendFormat": "{{entrypoint}}",
                         "range": true
                       }
@@ -17201,8 +17201,8 @@
         "kind": "Panel",
         "spec": {
           "id": 108,
-          "title": "Errors by Kind",
-          "description": "Failed client operations per second by client type and what went wrong: connection, timeout, deadlock, lock_timeout, constraint, syntax_or_access, readonly, not_found, queue_full, ... Every failure, also outside the top set. Needs php_prometheus.queries (on with any type).",
+          "title": "Errors by Kind, Top 10",
+          "description": "Failed client operations per second by client type and what went wrong: connection, timeout, deadlock, lock_timeout, constraint, syntax_or_access, readonly, not_found, queue_full, ... Every failure, also outside the top set. Needs php_prometheus.queries (on with any type). Shows the 10 kinds with the most in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -17220,7 +17220,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, error) (((max_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0\nor 0 * group by (type, error) (last_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "((sum by (type, error) (((max_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0) and on (type, error) topk(10, sum by (type, error) ((((max_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (type, error) ((((max_over_time(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_errors_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))))",
                         "legendFormat": "{{type}} {{error}}",
                         "range": true
                       }
@@ -17328,8 +17328,8 @@
         "kind": "Panel",
         "spec": {
           "id": 109,
-          "title": "Messages by Queue or Topic",
-          "description": "RabbitMQ and Kafka messages per second by queue, exchange or topic and the operation that moved them: publish and produce out; get, handle (delivered to a consumer) and consume in. Needs php_prometheus.queries (on with any type).",
+          "title": "Messages by Queue or Topic, Top 10",
+          "description": "RabbitMQ and Kafka messages per second by queue, exchange or topic and the operation that moved them: publish and produce out; get, handle (delivered to a consumer) and consume in. Needs php_prometheus.queries (on with any type). Shows the 10 queues or topics with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -17347,7 +17347,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, resource, operation) (((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0\nor 0 * group by (type, resource, operation) (last_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "((sum by (type, resource, operation) (((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0) and on (type, resource, operation) topk(10, sum by (type, resource, operation) ((((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (type, resource, operation) ((((max_over_time(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_messages_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))))",
                         "legendFormat": "{{type}} {{operation}} {{resource}}",
                         "range": true
                       }
@@ -17455,8 +17455,8 @@
         "kind": "Panel",
         "spec": {
           "id": 110,
-          "title": "Handling Time per Message",
-          "description": "Average time your code takes per message, by queue or topic: from a get to its ack, nack or reject; a php-amqplib consumer callback; from a Kafka consume to the next. Needs php_prometheus.queries (on with any type).",
+          "title": "Handling Time per Message, Top 10 by Time",
+          "description": "Average time your code takes per message, by queue or topic: from a get to its ack, nack or reject; a php-amqplib consumer callback; from a Kafka consume to the next. Needs php_prometheus.queries (on with any type). Shows the 10 queues or topics with the most handling time in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -17474,7 +17474,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, resource) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) / (sum by (type, resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0)\nor 0 * group by (type, resource) (last_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__range] @ end()))",
+                        "expr": "((sum by (type, resource) (((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) / (sum by (type, resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) > 0)) and on (type, resource) topk(10, sum by (type, resource) ((((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__range] @ end()) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} @ end() offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (type, resource) ((((max_over_time(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__range] @ end()) unless php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"} @ end() offset $__range) or increase(php_client_operation_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=\"handle\"}[$__range] @ end())))))",
                         "legendFormat": "{{type}} {{resource}}",
                         "range": true
                       }
@@ -17582,8 +17582,8 @@
         "kind": "Panel",
         "spec": {
           "id": 111,
-          "title": "Cache Hit Ratio by Caller",
-          "description": "Share of Redis reads (get, hget, getex, getdel, hgetall) that found their key, by the function of yours that read it: 1 - misses / reads. Needs php_prometheus.queries (on with any type).",
+          "title": "Cache Hit Ratio by Caller, Top 10 by Reads",
+          "description": "Share of Redis reads (get, hget, getex, getdel, hgetall) that found their key, by the function of yours that read it: 1 - misses / reads. Needs php_prometheus.queries (on with any type). Shows the 10 callers with the most reads in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -17601,7 +17601,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "1 - (sum by (caller) (((max_over_time(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) or 0 * sum by (caller) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) / sum by (caller) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))",
+                        "expr": "((1 - (sum by (caller) (((max_over_time(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_misses_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000)) or 0 * sum by (caller) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) / sum by (caller) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (caller) topk(10, sum by (caller) ((((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__range] @ end()) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"} @ end() offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\", operation=~\"get|hget|getex|getdel|hgetall\", status=\"ok\"}[$__range] @ end()))))))",
                         "legendFormat": "{{caller}}",
                         "range": true
                       }
@@ -17710,8 +17710,8 @@
         "kind": "Panel",
         "spec": {
           "id": 112,
-          "title": "Message Bytes by Queue or Topic",
-          "description": "RabbitMQ and Kafka message bytes per second by queue, exchange or topic and the operation that moved them: publish and produce out; get, handle and consume in. Needs php_prometheus.queries (on with any type).",
+          "title": "Message Bytes by Queue or Topic, Top 10",
+          "description": "RabbitMQ and Kafka message bytes per second by queue, exchange or topic and the operation that moved them: publish and produce out; get, handle and consume in. Needs php_prometheus.queries (on with any type). Shows the 10 queues or topics with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -17729,7 +17729,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, resource, operation) (((max_over_time(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (type, resource, operation) (last_over_time(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "((sum by (type, resource, operation) (((max_over_time(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (type, resource, operation) topk(10, sum by (type, resource, operation) ((((max_over_time(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (type, resource, operation) ((((max_over_time(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_message_bytes_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))))",
                         "legendFormat": "{{type}} {{operation}} {{resource}}",
                         "range": true
                       }
@@ -17837,8 +17837,8 @@
         "kind": "Panel",
         "spec": {
           "id": 113,
-          "title": "Redeliveries by Queue",
-          "description": "RabbitMQ messages per second delivered again after a nack, a reject or a lost consumer, by queue: a message that keeps coming back is failing in your handler. Needs php_prometheus.queries (on with any type).",
+          "title": "Redeliveries by Queue, Top 10",
+          "description": "RabbitMQ messages per second delivered again after a nack, a reject or a lost consumer, by queue: a message that keeps coming back is failing in your handler. Needs php_prometheus.queries (on with any type). Shows the 10 queues with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -17856,7 +17856,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (type, resource) (((max_over_time(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (type, resource) (last_over_time(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))",
+                        "expr": "((sum by (type, resource) (((max_over_time(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval]) unless php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} offset $__rate_interval) or increase(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (type, resource) topk(10, sum by (type, resource) ((((max_over_time(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (type, resource) ((((max_over_time(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end()) unless php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"} @ end() offset $__range) or increase(php_client_redeliveries_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", type=~\"$type\", target=~\"$target\"}[$__range] @ end())))))",
                         "legendFormat": "{{type}} {{resource}}",
                         "range": true
                       }
@@ -19014,8 +19014,8 @@
         "kind": "Panel",
         "spec": {
           "id": 119,
-          "title": "Entrypoint Slots Used",
-          "description": "Share of php_prometheus.max_entrypoints in use per pod. A full table sends new entrypoints to entrypoint=\"other\"; raise the setting.",
+          "title": "Entrypoint Slots Used, Top 10 Pods",
+          "description": "Share of php_prometheus.max_entrypoints in use per pod. A full table sends new entrypoints to entrypoint=\"other\"; raise the setting. Shows the 10 pods with the highest value in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -19033,7 +19033,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (php_prometheus_entrypoints_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) / sum by (pod) (php_prometheus_max_entrypoints{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "expr": "((sum by (pod) (php_prometheus_entrypoints_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) / sum by (pod) (php_prometheus_max_entrypoints{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})) and on (pod) topk(10, sum by (pod) (max_over_time(php_prometheus_entrypoints_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())) / sum by (pod) (max_over_time(php_prometheus_max_entrypoints{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -19148,8 +19148,8 @@
         "kind": "Panel",
         "spec": {
           "id": 120,
-          "title": "Target Slots Used",
-          "description": "Share of php_prometheus.max_targets in use per pod: one slot per client type, target and persistence, one more per curl target. A full table sends new targets to target=\"other\"; raise the setting.",
+          "title": "Target Slots Used, Top 10 Pods",
+          "description": "Share of php_prometheus.max_targets in use per pod: one slot per client type, target and persistence, one more per curl target. A full table sends new targets to target=\"other\"; raise the setting. Shows the 10 pods with the highest value in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -19167,7 +19167,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (php_prometheus_targets_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) / sum by (pod) (php_prometheus_max_targets{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "expr": "((sum by (pod) (php_prometheus_targets_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}) / sum by (pod) (php_prometheus_max_targets{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})) and on (pod) topk(10, sum by (pod) (max_over_time(php_prometheus_targets_tracked{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())) / sum by (pod) (max_over_time(php_prometheus_max_targets{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -19282,8 +19282,8 @@
         "kind": "Panel",
         "spec": {
           "id": 121,
-          "title": "Left Out of a Full Table",
-          "description": "Per second, per pod: connects and curl transfers counted under target=\"other\" (every target slot taken), connects left out of php_connections_open (the open table was full), and entrypoint calls left out of php_entrypoints_in_progress (the in-progress table was full).",
+          "title": "Left Out of a Full Table, Top 10 Pods",
+          "description": "Per second, per pod: connects and curl transfers counted under target=\"other\" (every target slot taken), connects left out of php_connections_open (the open table was full), and entrypoint calls left out of php_entrypoints_in_progress (the in-progress table was full). Shows the 10 pods with the most of each in the selected range.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -19301,7 +19301,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (((max_over_time(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (pod) (last_over_time(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) (((max_over_time(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_targets_overflow_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}} targets → other",
                         "range": true
                       }
@@ -19322,7 +19322,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (((max_over_time(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (pod) (last_over_time(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) (((max_over_time(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_connections_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}} connections not in open",
                         "range": true
                       }
@@ -19343,7 +19343,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (((max_over_time(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (pod) (last_over_time(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) (((max_over_time(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_entrypoints_untracked_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}} calls not in progress",
                         "range": true
                       }
@@ -19457,8 +19457,8 @@
         "kind": "Panel",
         "spec": {
           "id": 122,
-          "title": "Recycled Slots",
-          "description": "Named slots freed per second, per pod, after php_prometheus.slot_idle_expiry seconds without a call while the table was over 90% full. Their counts stay in the category totals; a steady rate means the table is too small for the functions in use.",
+          "title": "Recycled Slots, Top 10 Pods",
+          "description": "Named slots freed per second, per pod, after php_prometheus.slot_idle_expiry seconds without a call while the table was over 90% full. Their counts stay in the category totals; a steady rate means the table is too small for the functions in use. Shows the 10 pods with the most in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -19476,7 +19476,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (pod) (((max_over_time(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))\nor 0 * group by (pod) (last_over_time(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))",
+                        "expr": "((sum by (pod) (((max_over_time(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval]) unless php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__rate_interval) or increase(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__rate_interval])) / ($__rate_interval_ms / 1000))) and on (pod) topk(10, sum by (pod) ((((max_over_time(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))))\nor 0 * topk(10, sum by (pod) ((((max_over_time(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()) unless php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} @ end() offset $__range) or increase(php_prometheus_recycled_slots_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end())))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -19590,8 +19590,8 @@
         "kind": "Panel",
         "spec": {
           "id": 123,
-          "title": "Shared Memory",
-          "description": "Size of the extension's shared memory block per pod, sized from max_functions, max_entrypoints, max_targets and the features turned on.",
+          "title": "Shared Memory, Top 10 Pods",
+          "description": "Size of the extension's shared memory block per pod, sized from max_functions, max_entrypoints, max_targets and the features turned on. Shows the 10 pods with the highest value in the selected range; the filters at the top narrow it to others.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -19609,7 +19609,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "max by (pod) (php_prometheus_shm_bytes{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})",
+                        "expr": "((max by (pod) (php_prometheus_shm_bytes{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"})) and on (pod) topk(10, max by (pod) (max_over_time(php_prometheus_shm_bytes{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range] @ end()))))",
                         "legendFormat": "{{pod}}",
                         "range": true
                       }
@@ -22058,7 +22058,7 @@
       "timezone": "browser",
       "from": "now-30m",
       "to": "now",
-      "autoRefresh": "10s",
+      "autoRefresh": "30s",
       "autoRefreshIntervals": [
         "5s",
         "10s",
