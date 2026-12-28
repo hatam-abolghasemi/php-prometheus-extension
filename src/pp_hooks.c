@@ -914,11 +914,6 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 	pop(fr, (uint32_t) i);
 }
 
-static void pp_end(zend_execute_data *ex, zval *retval)
-{
-	pp_end_fn(ex, ex->func, retval, false);
-}
-
 void pp_abort_all(void)
 {
 	PPG(bailing) = true; /* so outcome() reports every call as abort */
@@ -942,6 +937,11 @@ void pp_abort_all(void)
 }
 
 #if PHP_VERSION_ID >= 80000
+static void pp_end(zend_execute_data *ex, zval *retval)
+{
+	pp_end_fn(ex, ex->func, retval, false);
+}
+
 /* handlers of an entrypoint that is not observed as a function */
 static void pp_begin_ep(zend_execute_data *ex)
 {
@@ -1020,31 +1020,40 @@ static zend_observer_fcall_handlers pp_observer_init(zend_execute_data *ex)
 }
 #endif
 
+/*
+ * What the end of a call reads of its function, kept for the functions the
+ * call itself can free: a closure released by its last call, and a closure
+ * over a built-in, whose handler also clears the frame's func. The strings
+ * are held; a bailout skips the release, and the request's memory goes then.
+ */
+static zend_always_inline void hold_function(zend_function *h, const zend_function *f)
+{
+	h->type = f->type;
+	h->common.fn_flags = f->common.fn_flags;
+	h->common.scope = f->common.scope;
+	h->common.function_name = zend_string_copy(f->common.function_name);
+	if (f->type == ZEND_USER_FUNCTION) {
+		h->op_array.filename = zend_string_copy(f->op_array.filename);
+		h->op_array.line_start = f->op_array.line_start;
+	}
+}
+
+static zend_always_inline void release_function(zend_function *h)
+{
+	zend_string_release(h->common.function_name);
+	if (h->type == ZEND_USER_FUNCTION) {
+		zend_string_release(h->op_array.filename);
+	}
+}
+
 static void (*prev_execute_ex)(zend_execute_data *ex);
 #if PHP_VERSION_ID < 80000
 static user_opcode_handler_t prev_exit_handler;
 #endif
 
-/*
- * Every user function call (and each generator resume) when zend_execute_ex is
- * replaced: the compiler then emits ZEND_DO_FCALL, which calls through it,
- * instead of ZEND_DO_UCALL, which would enter the function in the same VM
- * loop. A file's top-level code comes here too, without a function name.
- */
-static void pp_execute_ex(zend_execute_data *ex)
+/* f is the function called, ef what its end reads: f itself, or its held copy */
+static zend_always_inline void execute_user(zend_execute_data *ex, const zend_function *f, const zend_function *ef)
 {
-	const zend_function *f = ex->func;
-	/* a generator function's own call only creates the Generator: its body
-	 * runs in the resumes, whose frames carry ZEND_CALL_GENERATOR (as on 8.x,
-	 * each resume is one observation) */
-	if (!f->common.function_name || !PPG(cache)
-#ifdef ZEND_CALL_GENERATOR /* 7.1+; 7.0 creates the Generator without entering the function */
-			|| ((f->common.fn_flags & ZEND_ACC_GENERATOR) && !(ZEND_CALL_INFO(ex) & ZEND_CALL_GENERATOR))
-#endif
-			) {
-		prev_execute_ex(ex);
-		return;
-	}
 	const pp_centry *ce = pp_resolve(f);
 	uint8_t query = ce->query;
 	if (UNEXPECTED(query)) {
@@ -1066,7 +1075,7 @@ static void pp_execute_ex(zend_execute_data *ex)
 		}
 		prev_execute_ex(ex);
 		if (observed) {
-			pp_end_fn(ex, f, crv == &tmp ? NULL : crv, false);
+			pp_end_fn(ex, ef, crv == &tmp ? NULL : crv, false);
 		}
 		pp_client_end(ex, crv);
 		zval_ptr_dtor(&tmp);
@@ -1076,7 +1085,7 @@ static void pp_execute_ex(zend_execute_data *ex)
 		if (UNEXPECTED(pp_cfg.entrypoints) && entry_call(ex)) {
 			pp_begin_impl(ex, true); /* an entrypoint not observed as a function */
 			prev_execute_ex(ex);
-			pp_end_fn(ex, f, NULL, true);
+			pp_end_fn(ex, ef, NULL, true);
 			return;
 		}
 		prev_execute_ex(ex);
@@ -1089,7 +1098,46 @@ static void pp_execute_ex(zend_execute_data *ex)
 	zval *rv = (f->common.fn_flags & ZEND_ACC_GENERATOR) ? NULL : ex->return_value;
 	pp_begin(ex);
 	prev_execute_ex(ex);         /* frees ex on return */
-	pp_end_fn(ex, f, rv, false);
+	pp_end_fn(ex, ef, rv, false);
+}
+
+/* apart, so that only closures pay the copy's room on the C stack */
+static zend_never_inline void execute_closure(zend_execute_data *ex, const zend_function *f)
+{
+	zend_function held;
+	hold_function(&held, f);
+	execute_user(ex, f, &held);
+	release_function(&held);
+}
+
+/*
+ * Every user function call (and each generator resume) when zend_execute_ex is
+ * replaced: the compiler then emits ZEND_DO_FCALL, which calls through it,
+ * instead of ZEND_DO_UCALL, which would enter the function in the same VM
+ * loop. A file's top-level code comes here too, without a function name.
+ */
+static void pp_execute_ex(zend_execute_data *ex)
+{
+	const zend_function *f = ex->func;
+	/* a generator function's own call only creates the Generator: its body
+	 * runs in the resumes, whose frames carry ZEND_CALL_GENERATOR (as on 8.x,
+	 * each resume is one observation). A __call or __callStatic trampoline is
+	 * freed by its own call, which runs the magic method through here again:
+	 * that call is the one observed, as with the Observer API. */
+	if (!f->common.function_name || !PPG(cache)
+			|| (f->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)
+#ifdef ZEND_CALL_GENERATOR /* 7.1+; 7.0 creates the Generator without entering the function */
+			|| ((f->common.fn_flags & ZEND_ACC_GENERATOR) && !(ZEND_CALL_INFO(ex) & ZEND_CALL_GENERATOR))
+#endif
+			) {
+		prev_execute_ex(ex);
+		return;
+	}
+	if (UNEXPECTED(f->common.fn_flags & ZEND_ACC_CLOSURE)) {
+		execute_closure(ex, f);
+	} else {
+		execute_user(ex, f, f);
+	}
 }
 
 #if PHP_VERSION_ID < 80000
@@ -1114,7 +1162,9 @@ static void pp_execute_internal(zend_execute_data *ex, zval *rv)
 	}
 	const pp_centry *e = pp_resolve(ex->func);
 	uint8_t conn = e->conn, query = e->query;
+	zend_function held;
 	if (UNEXPECTED(conn || query)) {
+		hold_function(&held, ex->func);
 		bool observed = !(e->flags & PP_CE_EXCLUDED);
 		if (query) {
 			pp_client_begin(ex, query);
@@ -1131,19 +1181,21 @@ static void pp_execute_internal(zend_execute_data *ex, zval *rv)
 			execute_internal(ex, rv);
 		}
 		if (observed) {
-			pp_end(ex, rv);
+			pp_end_fn(ex, &held, rv, false);
 		}
 		if (conn) {
-			pp_conn_end(ex, ex->func, rv, conn);
+			pp_conn_end(ex, &held, rv, conn);
 		}
 		if (query) {
 			pp_client_end(ex, rv);
 		}
+		release_function(&held);
 		return;
 	}
 	if (e->flags & PP_CE_EXCLUDED) {
 		goto passthrough;
 	}
+	hold_function(&held, ex->func);
 	pp_begin(ex);
 	if (prev_execute_internal) {
 		prev_execute_internal(ex, rv);
@@ -1151,7 +1203,8 @@ static void pp_execute_internal(zend_execute_data *ex, zval *rv)
 		execute_internal(ex, rv);
 	}
 	/* a bailout inside skips this; the stack is reset at request end */
-	pp_end(ex, rv);
+	pp_end_fn(ex, &held, rv, false);
+	release_function(&held);
 	return;
 
 passthrough:
@@ -1241,6 +1294,7 @@ int pp_thread_alloc(void)
 		pp_thread_free();
 		return FAILURE;
 	}
+	pp_crash_thread();
 	PPG(cache_mask) = PP_CACHE_FIRST - 1;
 	PPG(cache_used) = 0;
 	PPG(cap) = pp_cfg.max_stack;
@@ -1264,6 +1318,7 @@ int pp_thread_alloc(void)
 
 void pp_thread_free(void)
 {
+	pp_crash_thread_free();
 	pp_conn_free();
 	if (PPG(deltas)) {
 		pp_flush(); /* a ZTS thread ending (FrankenPHP); no-op once the block is unmapped */

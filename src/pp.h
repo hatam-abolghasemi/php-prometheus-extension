@@ -27,6 +27,7 @@
 #define PP_RT_VER_LEN    32
 #define PP_NAME_MAX      191  /* display name bytes, without the trailing NUL */
 #define PP_MAX_PIDS      1024
+#define PP_MAX_CRASHES   16    /* different crashes logged per process group; the last also counts the rest */
 #define PP_MAX_OPEN      4096  /* connection_lifetime: open connections tracked per process group */
 #define PP_LOCAL_OPEN    256   /* ... and per thread */
 #define PP_MAX_RUNNING   1024  /* entrypoint_liveness: entrypoint calls in progress per process group */
@@ -36,7 +37,7 @@
 #define PP_TOKEN_MAX     256
 
 #define PP_SHM_MAGIC     UINT64_C(0x50485050524f4d31) /* "PHPPROM1" */
-#define PP_SHM_VERSION   14
+#define PP_SHM_VERSION   15
 
 /* connection types (php_connections_opened_total{type}); 0 is not a type */
 /* client types (php_client_*{type}, php_prometheus.clients); 0 is not a type.
@@ -149,6 +150,18 @@ typedef struct {
 	pp_counts n;
 } pp_delta;
 
+/* One crash (log_errors), told from others by its signal, function and
+ * entrypoint: written by the first process that dies of it, counted by all. */
+typedef struct {
+	uint64_t key;    /* 0: free */
+	uint32_t count;  /* 0 while the first process is still writing it */
+	uint32_t logged; /* how many of them the log has told */
+	int32_t  sig;
+	int32_t  pid;
+	char     function[PP_NAME_MAX + 1];
+	char     entrypoint[PP_NAME_MAX + 1];
+} pp_crash;
+
 typedef struct {
 	uint64_t magic;
 	uint32_t version;
@@ -206,6 +219,8 @@ typedef struct {
 	char     framework_version[PP_RT_VER_LEN + 1];
 
 	int32_t  pids[PP_MAX_PIDS] __attribute__((aligned(64)));
+	uint32_t unmeasured;     /* requests of processes without memory for their own tables */
+	pp_crash crashes[PP_MAX_CRASHES];
 } pp_header;
 
 #define PP_F_CPU    1u
@@ -315,6 +330,7 @@ typedef struct {
 	char     type[8];        /* php_prometheus.type: "", api, worker or cron */
 	char     php_version[24];/* of the running engine, not of the headers the .so was built with */
 	char     startup_line[1536]; /* written to stderr once by the listener (pp_http.c) */
+	bool     log_errors;     /* one line on stderr for a crashed process and for errors of the extension's own */
 	bool     app_only;       /* functions=app: user code outside exclude_paths + categorized built-ins */
 	bool     app_constructors; /* functions=app: observe constructors defined in the app's code too */
 	uint32_t app_cats;       /* functions=app: bit per category whose built-ins are observed */
@@ -477,6 +493,7 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	struct pp_pending *pending;
 	char      *fpbuf;       /* query_fingerprint: the statement being normalized */
 	uint64_t  *fpseen;      /* ... SQL string hash -> query_id, for SQL this thread has seen */
+	void      *altstack;    /* log_errors: the crash handler's stack */
 ZEND_END_MODULE_GLOBALS(php_prometheus)
 
 ZEND_EXTERN_MODULE_GLOBALS(php_prometheus)
@@ -574,7 +591,17 @@ void pp_runtime_unregister(void);
 /* ---- listener (pp_http.c) ---- */
 
 int  pp_listener_start(void);
+int  pp_listener_fd(void); /* a byte written to it wakes the listener; -1 without one */
 void pp_listener_stop(void);
+
+/* ---- errors worth a line (pp_log.c) ---- */
+
+void pp_crash_register(int fd);
+void pp_crash_unregister(void);
+void pp_crash_thread(void);
+void pp_crash_thread_free(void);
+void pp_log_unmeasured(void);
+int  pp_log_report(uint64_t now, bool final); /* in the listener */
 
 /* ---- small shared helpers ---- */
 

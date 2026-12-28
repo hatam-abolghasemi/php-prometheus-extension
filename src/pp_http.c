@@ -482,8 +482,16 @@ static void listener_main(int live_rd)
 			}
 		}
 
+		int report = pp_log_report(now, false);
+		if (report >= 0 && (timeout < 0 || report < timeout)) {
+			timeout = report;
+		}
+
 		int rc = poll(pfd, (nfds_t) n, timeout);
 		if (rc < 0 && errno != EINTR) {
+			say("php_prometheus " PHP_PROMETHEUS_VERSION ": error: the listener stopped (poll failed, errno ");
+			say_u64((uint64_t) errno);
+			say("); no metrics until PHP is restarted\n");
 			_exit(1);
 		}
 		now = mono_ms();
@@ -492,6 +500,7 @@ static void listener_main(int live_rd)
 			char b;
 			ssize_t r = read(live_rd, &b, 1);
 			if (r == 0 || (r < 0 && errno != EINTR && errno != EAGAIN)) {
+				pp_log_report(now, true);
 				_exit(0); /* the last PHP process of the group is gone */
 			}
 		}
@@ -557,6 +566,7 @@ int pp_listener_start(void)
 	}
 	/* write end: kept by PHP processes, dropped on exec */
 	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	fcntl(fds[1], F_SETFL, O_NONBLOCK); /* a crashing process wakes the listener through it, and never waits */
 
 	pid_t p = fork();
 	if (p < 0) {
@@ -580,6 +590,11 @@ int pp_listener_start(void)
 	/* the token now lives in the listener only */
 	memset(pp_cfg.token, 0, sizeof(pp_cfg.token));
 	return SUCCESS;
+}
+
+int pp_listener_fd(void)
+{
+	return live_fd;
 }
 
 void pp_listener_stop(void)

@@ -52,6 +52,7 @@ static pid_t main_pid; /* the process that started PHP: the only one that linger
 
 PHP_INI_BEGIN()
 	PHP_INI_ENTRY("php_prometheus.enable",          "0",             PHP_INI_SYSTEM, NULL)
+	PHP_INI_ENTRY("php_prometheus.log_errors",      "1",             PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.type",            "",              PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.listen",          DEFAULT_LISTEN,  PHP_INI_SYSTEM, NULL)
 	PHP_INI_ENTRY("php_prometheus.mode",            "self",          PHP_INI_SYSTEM, NULL)
@@ -647,6 +648,7 @@ static void parse_config(void)
 	}
 	pp_cfg.linger_until_scraped = ini_bool("php_prometheus.linger_until_scraped", false) && pp_cfg.linger_s;
 	pp_detect_process_manager();
+	pp_cfg.log_errors = ini_bool("php_prometheus.log_errors", true);
 	pp_cfg.worker_lifecycle = ini_bool("php_prometheus.worker_lifecycle", false);
 	pp_cfg.queries = ini_bool("php_prometheus.queries", false);
 	pp_cfg.max_queries = pp_cfg.queries ? ini_uint("php_prometheus.max_queries", 16, 4096, 512) : 0; /* no region when off */
@@ -782,6 +784,7 @@ static PHP_MINIT_FUNCTION(php_prometheus)
 	pp_fork_flag_init();
 	pp_hooks_register();
 	pp_runtime_register();
+	pp_crash_register(pp_listener_fd()); /* after the listener's fork: it handles no crash */
 	/* the pid table lists processes that run code (registered at their first
 	 * call, see pp_fork_flag), not the process that only started up */
 	started = true;
@@ -823,6 +826,7 @@ static PHP_MSHUTDOWN_FUNCTION(php_prometheus)
 			while (nanosleep(&left, &left) == -1 && errno == EINTR) {
 			}
 		}
+		pp_crash_unregister();
 		pp_hooks_unregister();
 		pp_runtime_unregister();
 		pp_listener_stop();
@@ -844,7 +848,9 @@ static PHP_RINIT_FUNCTION(php_prometheus)
 	if (!started) {
 		return SUCCESS;
 	}
-	pp_thread_alloc();
+	if (pp_thread_alloc() == FAILURE) {
+		pp_log_unmeasured();
+	}
 	if (!pp_fork_flag_wipes) {
 		pp_shm_note_process();
 	}
