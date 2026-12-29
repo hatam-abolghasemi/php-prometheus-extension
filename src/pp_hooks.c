@@ -28,9 +28,6 @@
 #if defined(__linux__) && PHP_VERSION_ID < 80300
 #include <sys/auxv.h>
 #endif
-#if defined(ZTS) && PHP_VERSION_ID < 80300
-#include <pthread.h>
-#endif
 
 #if PHP_VERSION_ID >= 80000
 #include "zend_observer.h"
@@ -1122,8 +1119,9 @@ static zend_never_inline void execute_closure(zend_execute_data *ex, const zend_
 /*
  * Where this thread's C stack ends, for the check in pp_execute_ex. The last
  * sixteenth is kept for what the deepest call still does: built-in functions,
- * the error handler, destructors. Unknown (an unlimited stack, an unknown
- * thread, not Linux): no check, reserve 0.
+ * the error handler, destructors. Not on that stack (a thread's own), an
+ * unlimited one, or not Linux: no check, reserve 0. A thread's would need
+ * pthread_attr_getstack, which binds the .so to glibc 2.34 where that is new.
  */
 static void stack_bounds(void)
 {
@@ -1141,19 +1139,6 @@ static void stack_bounds(void)
 	}
 	if (!size || here < lo || here >= top) {
 		size = 0;
-#ifdef ZTS /* a thread's stack: libpthread is linked only into thread-safe builds */
-		pthread_attr_t attr;
-		void *addr;
-		if (pthread_getattr_np(pthread_self(), &attr) == 0) {
-			if (pthread_attr_getstack(&attr, &addr, &size) == 0) {
-				lo = (uintptr_t) addr;
-			}
-			pthread_attr_destroy(&attr);
-		}
-		if (here < lo || here - lo >= size) {
-			size = 0;
-		}
-#endif
 	}
 	PPG(stack_lo) = lo;
 	PPG(stack_reserve) = size / 16;
