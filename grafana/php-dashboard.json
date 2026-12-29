@@ -19718,6 +19718,1373 @@
           },
           "transparent": true
         }
+      },
+      "panel-124": {
+        "kind": "Panel",
+        "spec": {
+          "id": 124,
+          "title": "Events in Range",
+          "description": "Insert statements that succeeded on the tables chosen as Event tables, in the time range: orders, payments, sign-ups. A trend, not accounting: a statement later rolled back counts, and one that inserts several rows counts once. Needs php_prometheus.queries (on with any type).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range])))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "value",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "decimals": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "#9b759b"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "0"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-125": {
+        "kind": "Panel",
+        "spec": {
+          "id": 125,
+          "title": "Events against Last Week",
+          "description": "Events in the time range as a share of the same time a week before: 100% is the same, 50% is half. Counts every pod of the chosen components, whatever Pod says, since last week's pods are gone. Needs a week of history.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range]))) or vector(0)) / (last_over_time((sum(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range]))))[1m:1m] offset 1w) > 0)",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "value",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "percentunit",
+                  "decimals": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "#e0566b"
+                      },
+                      {
+                        "value": 0.5,
+                        "color": "#e0a960"
+                      },
+                      {
+                        "value": 0.8,
+                        "color": "#7fb87a"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "No history"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-126": {
+        "kind": "Panel",
+        "spec": {
+          "id": 126,
+          "title": "Time Waited",
+          "description": "Total time spent in the selected entrypoints over the time range: for an API, how long its callers waited, added up. An entrypoint called inside another counts in both. Choose an API component to leave workers and crons out.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum(((max_over_time(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range]) unless php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"} offset $__range) or increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range])))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "value",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "decimals": 1,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "#9b759b"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "0"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-127": {
+        "kind": "Panel",
+        "spec": {
+          "id": 127,
+          "title": "CPU Time per Event",
+          "description": "CPU time of the selected entrypoints divided by the events in the time range: what one order costs to serve. It should fall as the code gets cheaper. Needs php_prometheus.entrypoint_cpu (on by default).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum(((max_over_time(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range]) unless php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"} offset $__range) or increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range]))) / (sum(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range]))) > 0)",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "value",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "s",
+                  "decimals": 2,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "#9b759b"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "No events"
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-128": {
+        "kind": "Panel",
+        "spec": {
+          "id": 128,
+          "title": "Events per Minute by Table, Top 10",
+          "description": "Successful insert statements per minute on each Event table, the 10 with the most in the selected range. Needs php_prometheus.queries (on with any type).",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum by (resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__rate_interval]))) / ($__rate_interval_ms / 60000) and on (resource) topk(10, sum by (resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range] @ end()) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} @ end() offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range] @ end()))) > 0))\nor 0 * topk(10, sum by (resource) (((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range] @ end()) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} @ end() offset $__range) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__range] @ end()))) > 0)",
+                        "legendFormat": "{{resource}}",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-129": {
+        "kind": "Panel",
+        "spec": {
+          "id": 129,
+          "title": "Events per Minute, Now and a Week Before",
+          "description": "All Event tables together, with the same time a week before. A gap while everything else is green is a business problem no error shows. Counts every pod of the chosen components, whatever Pod says, since last week's pods are gone.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__rate_interval]))) / ($__rate_interval_ms / 60000) or vector(0)",
+                        "legendFormat": "now",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "last_over_time((sum(((max_over_time(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__rate_interval]) unless php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"} offset $__rate_interval) or increase(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", operation=\"insert\", resource=~\"$event_table\", resource!=\"\", status=\"ok\"}[$__rate_interval]))) / ($__rate_interval_ms / 60000))[1m:1m] offset 1w)",
+                        "legendFormat": "a week before",
+                        "range": true
+                      }
+                    },
+                    "refId": "B",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "a week before"
+                    },
+                    "properties": [
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "fixed",
+                          "fixedColor": "#8e8e8e"
+                        }
+                      },
+                      {
+                        "id": "custom.lineStyle",
+                        "value": {
+                          "fill": "dash",
+                          "dash": [
+                            6,
+                            6
+                          ]
+                        }
+                      },
+                      {
+                        "id": "custom.fillOpacity",
+                        "value": 0
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-130": {
+        "kind": "Panel",
+        "spec": {
+          "id": 130,
+          "title": "Funnel: Calls of the Second Step per Call of the First",
+          "description": "Successful calls of the second step divided by those of the first, such as check out per open basket. It counts requests, not people: read the trend, and a jump after a deploy. Can pass 100%.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum(((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=\"$step_to\", status=\"ok\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=\"$step_to\", status=\"ok\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=\"$step_to\", status=\"ok\"}[$__rate_interval]))) / (sum(((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=\"$step_from\", status=\"ok\"}[$__rate_interval]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=\"$step_from\", status=\"ok\"} offset $__rate_interval) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=\"$step_from\", status=\"ok\"}[$__rate_interval]))) > 0)",
+                        "legendFormat": "second step / first step",
+                        "range": true
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "annotations": {
+                  "clustering": -1,
+                  "multiLane": false
+                },
+                "legend": {
+                  "calcs": [
+                    "lastNotNull",
+                    "mean",
+                    "max"
+                  ],
+                  "displayMode": "table",
+                  "enableFacetedFilter": false,
+                  "overflow": "ellipsis",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "sortBy": "Max",
+                  "sortDesc": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "maxHeight": 400,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "percentunit",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic-by-name"
+                  },
+                  "noValue": "Choose two steps at the top",
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 5,
+                    "gradientMode": "opacity",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 3,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0
+                },
+                "overrides": []
+              }
+            }
+          },
+          "transparent": true
+        }
+      },
+      "panel-131": {
+        "kind": "Panel",
+        "spec": {
+          "id": 131,
+          "title": "What to Fix First",
+          "description": "Entrypoints by the time their callers waited in total: a fast endpoint called often can cost more than a slow one nobody calls. Failed is the share of calls that ended in an exception or abort. Share of waiting and share of CPU are of everything selected at the top; the share of CPU is roughly the share of the compute bill, without the framework's bootstrap. One row per component. Click an entrypoint to focus on it.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (entrypoint, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"} offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "calls",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum by (entrypoint, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\", status!=\"ok\"}[$__range]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\", status!=\"ok\"} offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\", status!=\"ok\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))) / (sum by (entrypoint, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range]) unless php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"} offset $__range) or increase(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\")) > 0)",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "failed",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (entrypoint, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range]) unless php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"} offset $__range) or increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "waited",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum by (entrypoint, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range]) unless php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"} offset $__range) or increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))) / scalar(sum(((max_over_time(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]) unless php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__range) or increase(php_entrypoint_duration_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]))))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "wshare",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum by (entrypoint, component, style) (label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(((max_over_time(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range]) unless php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"} offset $__range) or increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", entrypoint=~\"$endpoint\"}[$__range])), \"kind\", \"other\", \"pod\", \".+\"), \"kind\", \"daemonset\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"deployment\", \"pod\", \".+-[bcdfghjklmnpqrstvwxz2456789]{1,10}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"kind\", \"statefulset\", \"pod\", \".+-[0-9]+\"), \"kind\", \"cronjob\", \"pod\", \".+-[0-9]{6,}-[bcdfghjklmnpqrstvwxz2456789]{5}\"), \"style\", \"{\\\"color\\\":\\\"#5794F2\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #5794F2\\\"}\", \"kind\", \"deployment\"), \"style\", \"{\\\"color\\\":\\\"#B877D9\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #B877D9\\\"}\", \"kind\", \"cronjob\"), \"style\", \"{\\\"color\\\":\\\"#73BF69\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #73BF69\\\"}\", \"kind\", \"statefulset\"), \"style\", \"{\\\"color\\\":\\\"#D1B251\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #D1B251\\\"}\", \"kind\", \"daemonset\"), \"style\", \"{\\\"color\\\":\\\"#8E8E8E\\\",\\\"boxShadow\\\":\\\"inset 3px 0 0 #8E8E8E\\\"}\", \"kind\", \"other\"), \"component\", \"$1\", \"pod\", \"(.+?)${pod_suffix}\"))) / scalar(sum(((max_over_time(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]) unless php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"} offset $__range) or increase(php_entrypoint_cpu_seconds_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}[$__range]))))",
+                        "legendFormat": "__auto",
+                        "range": false,
+                        "instant": true,
+                        "exemplar": false,
+                        "format": "table"
+                      }
+                    },
+                    "refId": "cshare",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "merge",
+                  "spec": {
+                    "options": {}
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "filterByValue",
+                  "spec": {
+                    "options": {
+                      "filters": [
+                        {
+                          "config": {
+                            "id": "isNull",
+                            "options": {}
+                          },
+                          "fieldName": "Value #calls"
+                        }
+                      ],
+                      "match": "any",
+                      "type": "exclude"
+                    }
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
+                  "spec": {
+                    "options": {
+                      "include": {
+                        "names": [
+                          "component",
+                          "entrypoint",
+                          "Value #calls",
+                          "Value #failed",
+                          "Value #waited",
+                          "Value #wshare",
+                          "Value #cshare",
+                          "style"
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "organize",
+                  "spec": {
+                    "options": {
+                      "excludeByName": {},
+                      "includeByName": {},
+                      "indexByName": {
+                        "component": 0,
+                        "entrypoint": 1,
+                        "Value #calls": 2,
+                        "Value #failed": 3,
+                        "Value #waited": 4,
+                        "Value #wshare": 5,
+                        "Value #cshare": 6
+                      },
+                      "renameByName": {
+                        "Value #calls": "calls",
+                        "Value #failed": "failed",
+                        "Value #waited": "waited",
+                        "Value #wshare": "share of waiting",
+                        "Value #cshare": "share of CPU"
+                      }
+                    }
+                  }
+                }
+              ],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "table",
+            "version": "13.2.2",
+            "spec": {
+              "options": {
+                "cellHeight": "sm",
+                "enablePagination": true,
+                "showHeader": true,
+                "sortBy": [
+                  {
+                    "desc": true,
+                    "displayName": "waited"
+                  }
+                ]
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "0",
+                  "custom": {
+                    "align": "auto",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "filterable": false,
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "component"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "fixed",
+                          "fixedColor": "text"
+                        }
+                      },
+                      {
+                        "id": "custom.styleField",
+                        "value": "style"
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter component to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-component}&var-component=${__value.raw}"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "entrypoint"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": true
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#c9c4b6",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Filter entrypoint to ${__value.raw}",
+                            "url": "${__url.path}${__url.params:exclude:var-endpoint}&var-endpoint=${__value.raw}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "–"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "calls"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 90
+                      },
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#9b759b",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "unit",
+                        "value": "short"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "failed"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "thresholds"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 80
+                      },
+                      {
+                        "id": "unit",
+                        "value": "percentunit"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 1
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "value": 0,
+                              "color": "#7fb87a"
+                            },
+                            {
+                              "value": 0.001,
+                              "color": "#e0a960"
+                            },
+                            {
+                              "value": 0.01,
+                              "color": "#e0566b"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "waited"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#74afe3",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "unit",
+                        "value": "s"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 2
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 95
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "share of waiting"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#9b759b",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 135
+                      },
+                      {
+                        "id": "unit",
+                        "value": "percentunit"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 1
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "share of CPU"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.filterable",
+                        "value": false
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#9b759b",
+                          "mode": "fixed"
+                        }
+                      },
+                      {
+                        "id": "noValue",
+                        "value": "0"
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 115
+                      },
+                      {
+                        "id": "unit",
+                        "value": "percentunit"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 1
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "style"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.hideFrom.viz",
+                        "value": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "transparent": true
+        }
       }
     },
     "layout": {
@@ -19932,6 +21299,289 @@
                   ]
                 }
               }
+            }
+          },
+          {
+            "kind": "TabsLayoutTab",
+            "spec": {
+              "title": "Business",
+              "layout": {
+                "kind": "RowsLayout",
+                "spec": {
+                  "rows": [
+                    {
+                      "kind": "RowsLayoutRow",
+                      "spec": {
+                        "title": "Business",
+                        "collapse": false,
+                        "layout": {
+                          "kind": "GridLayout",
+                          "spec": {
+                            "items": [
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 0,
+                                  "width": 6,
+                                  "height": 4,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-124"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 6,
+                                  "y": 0,
+                                  "width": 6,
+                                  "height": 4,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-125"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 0,
+                                  "width": 6,
+                                  "height": 4,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-126"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 18,
+                                  "y": 0,
+                                  "width": 6,
+                                  "height": 4,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-127"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 4,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-128"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 12,
+                                  "y": 4,
+                                  "width": 12,
+                                  "height": 10,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-129"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 14,
+                                  "width": 24,
+                                  "height": 8,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-130"
+                                  }
+                                }
+                              },
+                              {
+                                "kind": "GridLayoutItem",
+                                "spec": {
+                                  "x": 0,
+                                  "y": 22,
+                                  "width": 24,
+                                  "height": 12,
+                                  "element": {
+                                    "kind": "ElementReference",
+                                    "name": "panel-131"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "variables": [
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "event_table",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Event tables",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Tables where an insert is a business event, such as orders or payments (needs php_prometheus.queries, on with any type).",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource!=\"\"}, resource)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_client_operations_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\", operation=\"insert\", resource!=\"\"}, resource)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                },
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "step_from",
+                    "current": {
+                      "text": "",
+                      "value": ""
+                    },
+                    "label": "First step",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Entrypoint the funnel starts from, such as open basket.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, entrypoint)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, entrypoint)",
+                    "options": [],
+                    "multi": false,
+                    "includeAll": false,
+                    "allowCustomValue": true
+                  }
+                },
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "step_to",
+                    "current": {
+                      "text": "",
+                      "value": ""
+                    },
+                    "label": "Second step",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Entrypoint the funnel leads to, such as check out.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, entrypoint)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, entrypoint)",
+                    "options": [],
+                    "multi": false,
+                    "includeAll": false,
+                    "allowCustomValue": true
+                  }
+                },
+                {
+                  "kind": "QueryVariable",
+                  "spec": {
+                    "name": "endpoint",
+                    "current": {
+                      "text": "All",
+                      "value": [
+                        "$__all"
+                      ]
+                    },
+                    "label": "Entrypoint",
+                    "hide": "dontHide",
+                    "refresh": "onTimeRangeChanged",
+                    "skipUrlSync": false,
+                    "description": "Entrypoints on the Business tab, in the table, Time Waited and CPU Time per Event (needs php_prometheus.entrypoint_callers). Click an entrypoint to pick it.",
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "qryType": 1,
+                        "query": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, entrypoint)",
+                        "refId": "PrometheusVariableQueryEditor-VariableQuery"
+                      }
+                    },
+                    "regex": "",
+                    "regexApplyTo": "value",
+                    "sort": "alphabeticalAsc",
+                    "definition": "label_values(php_entrypoint_calls_total{k8s_source_cluster=~\"$cluster\", namespace=~\"$namespace\", pod=~\"$component${pod_suffix}\", pod=~\"$pod\"}, entrypoint)",
+                    "options": [],
+                    "multi": true,
+                    "includeAll": true,
+                    "allValue": ".*",
+                    "allowCustomValue": true
+                  }
+                }
+              ]
             }
           },
           {
