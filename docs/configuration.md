@@ -45,7 +45,7 @@ php-fpm's log when it runs in the foreground), marking the ones left at their
 default and the ones set by the [type](#types):
 
 ```
-php_prometheus 2.1.2: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute,App\Command\*::__invoke,App\Console\Commands\*::handle" (type), caller_categories="db,cache,http" (type), function_categories="other" (type), entrypoint_label_categories="" (type), linger=45 (type), linger_until_scraped=1 (type), queries=1, clients=auto (default), clients_disabled=""
+php_prometheus 2.1.3: PHP 8.3.6, type=cron, function_hook=observer (auto), listen=0.0.0.0:9970 (default), functions=app (default), function_metrics=1 (type), mode=self (default), exclude_paths="*/vendor/*,*/var/cache/*" (default), max_functions=4096 (default), max_stack=512 (default), flush_interval=0 (type), gauge_expiry=0 (type), slot_idle_expiry=0 (type), entrypoint_callers="Symfony\Component\HttpKernel\HttpKernel::handleRaw" (default), entrypoints="App\Command\*::execute,App\Command\*::__invoke,App\Console\Commands\*::handle" (type), caller_categories="db,cache,http" (type), function_categories="other" (type), entrypoint_label_categories="" (type), linger=45 (type), linger_until_scraped=1 (type), queries=1, clients=auto (default), clients_disabled=""
 ```
 
 Commands that only inspect PHP (`php-fpm -m`, `-i`, `-t`, `--ri`) end before
@@ -57,19 +57,20 @@ After that the extension writes only errors, to the same place
 line names the signal, the innermost observed call and the entrypoint:
 
 ```
-php_prometheus 2.1.2: error: PHP process 4321 crashed: SIGSEGV in or after App\Service\Mailer::send, entrypoint App\Controller\OrderController::create (PHP 7.4.33, function_hook=execute); repeats are logged as a count, every 10 minutes at most
+php_prometheus 2.1.3: error: PHP process 4321 crashed: SIGSEGV in or after App\Service\Mailer::send, entrypoint App\Controller\OrderController::create (PHP 7.4.33, function_hook=execute); repeats are logged as a count, every 10 minutes at most
 ```
 
 The same crash again (same signal, call and entrypoint) adds one line with a
 count, every 10 minutes at most. A process killed with `SIGKILL` (the kernel's
 out-of-memory killer) can't be seen, and neither can crashes of processes where
-something else handles these signals already (FrankenPHP, Apache). A
+something else handles these signals already (FrankenPHP, Apache).
+`php_process_crashes_total` counts the same crashes, for an alert. A
 php-fpm that daemonizes has no standard error: run it in the foreground.
 
 | Setting | Default | |
 |---|---|---|
 | `php_prometheus.enable` | `0` | `1`: the extension is on. `0`: off, no hook is registered at all, zero cost |
-| `php_prometheus.log_errors` | `1` | one line on standard error when a PHP process [crashes](#settings), and for the extension's own errors; `0`: no crash handler and no such lines |
+| `php_prometheus.log_errors` | `1` | one line on standard error when a PHP process [crashes](#settings), and for the extension's own errors, and `php_process_crashes_total`; `0`: no crash handler, no such lines and no such metric |
 | `php_prometheus.type` | empty | `api`, `worker` or `cron`: [defaults for that kind of process](#types); empty: the built-in defaults |
 | `php_prometheus.listen` | `0.0.0.0:9970` | IP literal and port, or a port range (`0.0.0.0:9970-9999`, first free port); empty: no listener |
 | `php_prometheus.mode` | `self` | `self`, `leaf` or `inclusive` (below) |
@@ -319,7 +320,7 @@ other setting.
 | `php_prometheus.cpu_min_duration` | `0.001` | with `collect_cpu`, the CPU clock is read only for functions whose average timed duration is at least this many seconds; `0`: every timed call |
 | `php_prometheus.flush_interval` | `1000` | milliseconds (10 to 60000), or `0`: each worker adds up its counts privately and adds them to the shared counters at each request end and at most this long apart, instead of an atomic add per counter per call; `0`: an atomic add per call, every count visible at once ([below](#many-workers-flush_interval)) |
 | `php_prometheus.last_duration` | `1` | the last-value gauge `php_function_duration_seconds` |
-| `php_prometheus.slot_idle_expiry` | `300` | seconds without a call after which a function's slot is recycled, while over 90% of `max_functions` are taken; its counts stay in the category totals; `0`: never |
+| `php_prometheus.slot_idle_expiry` | `300` | seconds without a call after which a function's slot is recycled, while over 90% of `max_functions` are taken; its counts stay in the category totals. The same for entrypoints, targets and client operations, each in its own table; `0`: never |
 | `php_prometheus.zero_series` | `0` | `1`: also write series whose value is 0 (every status, category and error level) |
 | `php_prometheus.app_categories` | `db,cache,http,net,fs,proc,sleep` | with `functions = app`, the categories whose built-ins are observed: where code waits, not where it computes |
 | `php_prometheus.app_constructors` | `0` | with `functions = app`, `1` also observes constructors defined in your code |

@@ -13,6 +13,8 @@ Whatever happens to the extension, the application keeps working.
 - No exception, warning or notice reaches the application from the hot path.
   Errors in the extension's own work (a full table, a failed allocation, a
   missing listener) are counted or dropped, never raised.
+  One exception: with the execute hook on PHP before 8.3, a recursion about to
+  use up the C stack gets PHP's fatal error, since the alternative is a crash.
 - The application's own values are never changed: not
   `memory_get_peak_usage()`, not error handlers, not output.
 - The extension never depends on the application's settings, such as a

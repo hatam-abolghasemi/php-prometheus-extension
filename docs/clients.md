@@ -132,7 +132,10 @@ php_client_query_info{query_id="27ffff8de39f",statement="SELECT id, name FROM us
   `IN (4)` are one statement; rows of `VALUES` collapse to one; comments go
   and whitespace is one space. A double-quoted text is taken for a value
   (MySQL's strings), never kept, so no value reaches `/metrics`; PostgreSQL
-  and SQLite identifiers quoted that way show as `?`.
+  and SQLite identifiers quoted that way show as `?`. So do PostgreSQL's
+  dollar-quoted strings and array elements. A backslash before a quote ends a
+  string on some databases and not on others: the reading that closes every
+  string is taken, and when both do, the text stops at that string.
 - `query_id` is 12 hex digits of a hash of the normalized statement: the
   same statement has the same id in every pod and every release. Operations
   that aren't SQL have `query_id=""`.

@@ -40,7 +40,10 @@ default socket. Never user, password, database, path or query.
 - `max_targets` bounds the series: curl to user-controlled hosts (webhooks)
   can't grow them without limit. Over it, or outside `connection_targets`,
   counts go to `target="other"`; `php_prometheus_targets_overflow_total`
-  counts the first case.
+  counts the first case. Once the table is over 90% full, a target idle for
+  `slot_idle_expiry` seconds gives its slot, and its series, to a new one: a
+  burst of one-off hosts doesn't keep later targets in `other`. A target with
+  an open connection (`connection_lifetime`) keeps its slot.
 - Not seen: `file_get_contents('http://…')` and other stream wrappers, gRPC
   (its C core keeps its own connections), and libraries that connect inside
   their own C code without a PHP call: librdkafka (Kafka) connects to its

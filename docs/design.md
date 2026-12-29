@@ -1,6 +1,6 @@
 # php-prometheus-extension: design
 
-Status: describes 2.1.2. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
+Status: describes 2.1.3. Target: PHP 7.0 to 7.4 and 8.1 to 8.6 (not 8.0), NTS and ZTS,
 Linux x86_64 and aarch64.
 
 This document describes how the extension works, why it is built that way, and
@@ -559,8 +559,10 @@ error and the duration fields for the connect time; an HTTP slot uses
 phase sums. Hidden `target="other"` slots, one per type and persistence and
 one for HTTP, take overflow and targets outside `connection_targets`. The
 slot is found with the same lock-free claim (4.1) at every event: no cache,
-since events are rare. Target slots are not recycled: `max_targets` and the
-allowlist bound them.
+since events are rare. Idle target slots are recycled like functions' (4.3),
+their counts dropped: `other` would otherwise jump by the calls of targets
+long gone. A connection slot stays while the open table (3.9) refers to it,
+since a client's operations read their target's name from it.
 
 **Not covered.** Stream wrappers (`file_get_contents('http://…')`) connect
 inside C without a PHP call, and so does gRPC's core. Open connections and
@@ -817,7 +819,9 @@ else in shared memory, so claiming is lock-free:
    very name, so the search starts again. `RETIRING` is never a match either:
    a function whose slot is being recycled gets a new one.
 4. `CLAIMING` by someone else: spin up to 10 ms, then re-check. If the claimer
-   died mid-claim the slot stays `CLAIMING` and is skipped.
+   died mid-claim (its pid is the first thing it writes) the slot is skipped
+   at once. The listener makes it a `TOMBSTONE` 5 s after it first saw it, or
+   60 s when the claimer died before it wrote its pid.
 5. All slots taken: the function goes to its category's hidden slot, exported
    as `name="other"` and counted by `php_prometheus_overflow_calls_total`.
 
@@ -940,7 +944,7 @@ allocated at its first request, never per call. The large tables are mapped
 | What | Size | Written |
 |---|---|---|
 | shadow stack (3.2) | `max_stack` × 120 B, mapped | as deep as calls go |
-| name cache (3.3) | 1024 × 24 B, doubling at a safe point when half full, up to max(4096, 4 × `max_functions`) entries | every entry |
+| name cache (3.3) | 1024 × 24 B, doubling at a safe point when half full, up to 65,536 entries | every entry |
 | flush deltas and index | slots × 112 B (248 with a histogram) + slots × 4 B, mapped, with `flush_interval` | slots counted between flushes |
 | open connections (3.9) | 256 × 72 B, mapped at the first connect | per open connection |
 | operations in progress (3.12) | 16 × 272 B, at the first operation | every entry |
@@ -1131,7 +1135,9 @@ CLI ini, or `-d php_prometheus.enable=0`, where the CLI is not a long-running wo
 | listener crashes | scrapes fail; PHP is unaffected | separate process, PHP never waits on it |
 | listener is slow or stuck | scrapes time out; PHP is unaffected | PHP only writes memory, never talks to the listener |
 | worker killed mid-call | that call is lost; counters stay | atomics have no half-written state that matters |
-| worker killed mid-claim | one slot stays `CLAIMING`, skipped | 4.1 |
+| worker killed mid-claim | one slot stays `CLAIMING`, skipped until the listener frees it | 4.1 |
+| fatal error inside a call of the extension's own (`curl_getinfo()` at `memory_limit`) | the open calls end as `abort`, then PHP's error | 3.4 |
+| runaway recursion with the execute hook | PHP's fatal error `Maximum call stack size reached`: each call checks how close the C stack is to its end | one comparison per call; the last sixteenth of the stack is kept for the error |
 | fatal error, exit, timeout | open frames recorded as `abort` | 3.4 |
 | shared block full | new functions go to `other`, counted | bounded by design |
 | shadow stack full | calls counted, not timed, counted as untimed | 3.2 |
@@ -1141,7 +1147,7 @@ CLI ini, or `-d php_prometheus.enable=0`, where the CLI is not a long-running wo
 | metrics endpoint exposed | off until `enable = 1`; binds 0.0.0.0 by default (for scraping in containers); `listen = 127.0.0.1:…` or a token where the host is reachable from outside | 7.5 |
 | token leaks via `phpinfo()` or `ini_get()` | token is read from a file (`auth_token_file`) by the listener, not from an ini value | an ini value is shown to anyone who can see `phpinfo()` |
 | argument values in labels | never: labels are names (functions, entrypoints, connection targets, query tables and operations). With `query_fingerprint`, statements are normalized before they are stored: literals, numbers and placeholders become `?`, double-quoted text included; they do show the schema, which is why it is off by default | cardinality and privacy |
-| slowloris / huge requests | read timeout, 4 KiB head limit, connection cap | 7.5 |
+| slowloris / huge requests | read timeout, 4 KiB head limit, connection cap; with all 16 taken, a new connection replaces the oldest idle one | 7.5 |
 | reading arguments for sizes | type and length only, no `__toString`, no object reads | 5 |
 
 ## 9. Cardinality

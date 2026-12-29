@@ -41,8 +41,10 @@ depend on how the application runs.
 - Calls through `__call` and `__callStatic` are seen only as the magic
   method; the engine doesn't report the trampoline.
 - On PHP 7, and with `function_hook = execute`, each PHP call also uses the
-  process's C stack: a recursion about 30,000 calls deep (with the usual 8 MB
-  `ulimit -s`) ends in a crash.
+  process's C stack: a recursion over about 30,000 calls deep (with the usual
+  8 MB `ulimit -s`) ends with the fatal error `Maximum call stack size
+  reached`, where PHP alone would go on to its `memory_limit`. PHP 8.3 and
+  later check this themselves (`zend.max_allowed_stack_size`).
 - A file's top-level code and `eval()`'d code are not functions and are not
   observed; `php_autoload_seconds_total` covers class loading.
 - Durations are wall time; a call suspended in a fiber or coroutine keeps its

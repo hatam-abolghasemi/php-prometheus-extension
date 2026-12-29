@@ -14,7 +14,7 @@ as on PHP 8, with these differences:
 - Argument and return sizes count a return value only when the caller uses
   it.
 - Calls run one C function deeper each, so very deep recursion reaches the C
-  stack limit sooner, as with Xdebug. With another extension that wraps
+  stack limit sooner, as with Xdebug; it ends as a PHP fatal error. With another extension that wraps
   `zend_execute_ex`, both work; which one sees a call first depends on load
   order.
 - A call that isn't observed still passes through the wrapper: about 4 to

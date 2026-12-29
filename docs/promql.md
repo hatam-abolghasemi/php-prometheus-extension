@@ -218,6 +218,15 @@ sum by (resource) (rate(php_client_redeliveries_total[5m])) > 0
 sum by (pod) (increase(php_client_errors_total{type="rdkafka",operation="flush"}[15m])) > 0
 ```
 
+## Crashes
+
+PHP processes that died on a signal (a crash in PHP or an extension; nginx
+answers 502). The [log line](configuration.md#settings) names the call:
+
+```promql
+sum by (namespace) (increase(php_process_crashes_total[5m])) > 0
+```
+
 ## Short-lived processes
 
 A cron run, or any process that ends within a scrape or two, is first scraped
