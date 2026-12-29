@@ -10,7 +10,7 @@ DIR=$(mktemp -d); trap 'kill -QUIT $(cat $DIR/fpm.pid 2>/dev/null) 2>/dev/null |
 cp "$HERE/app.php" "$HERE/bailout.php" "$HERE/bailout-attribute.php" "$HERE/crash.php" "$DIR/"; chmod 755 "$DIR"; chmod 644 "$DIR"/*.php
 fail() { echo "FAIL: $*"; exit 1; }
 scrape() { curl -sf --max-time 5 "http://127.0.0.1:$PORT/metrics"; }
-value() { scrape | awk -v k="$1" 'index($0, k" ") == 1 { print $2; exit }'; }
+value() { scrape | awk -v k="$1" 'index($0, k" ") == 1 && !n++ { print $2 }'; } # reads to the end: curl fails on a closed pipe
 wait_port() { for _ in $(seq 100); do scrape >/dev/null 2>&1 && return 0; sleep 0.1; done; return 1; }
 # listener processes, not counting exited ones not yet reaped by init
 listeners() { ps -C php-prometheus -o stat= 2>/dev/null | grep -vc '^Z' || true; }

@@ -25,6 +25,7 @@ $mh = curl_multi_init();
 foreach ([1, 2] as $i) {
     $x = curl_init("http://127.0.0.1:19846/m$i");
     curl_setopt($x, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($x, CURLOPT_FRESH_CONNECT, true); /* on a busy machine the first can end before the second connects */
     curl_multi_add_handle($mh, $x);
 }
 do {

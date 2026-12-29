@@ -7,6 +7,8 @@ php_prometheus.enable=1
 php_prometheus.listen=
 php_prometheus.function_hook=execute
 memory_limit=2G
+; the JIT refuses a replaced zend_execute_ex with a startup warning
+opcache.jit_buffer_size=0
 --FILE--
 <?php
 class A { function f($n) { return $n ? $this->f($n - 1) + 1 : 0; } }
