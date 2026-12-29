@@ -26,7 +26,8 @@ and the number of series stays what it was, plus one per process group.
   stack size reached`) instead of a segmentation fault, so it reaches the
   error log and shutdown functions run. The same on PHP 8.1 and 8.2 with
   `function_hook = execute`; later versions check it themselves. The limit is
-  15/16 of `ulimit -s`, over 30,000 calls deep at the usual 8 MB.
+  15/16 of `ulimit -s`, over 30,000 calls deep at the usual 8 MB. In a
+  thread-safe build only the main thread has the check.
 - **Idle connection targets are recycled** once `max_targets` is over 90%
   full, after `slot_idle_expiry`, as functions already were. Before, a burst of
   one-off hosts filled the table until a restart, and every later target
