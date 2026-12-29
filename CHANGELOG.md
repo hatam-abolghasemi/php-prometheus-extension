@@ -1,5 +1,62 @@
 # Changelog
 
+## 2.1.3
+
+Fixes from a security and performance review: two ways a PHP 7 worker could
+still hang or crash, slow paths that appeared once a table was full, and a
+metric to alert on crashes. **Upgrade if you run PHP 7.** No setting changes,
+and the number of series stays what it was, plus one per process group.
+
+### Added
+
+- **`php_process_crashes_total`**: PHP processes that died on a signal, the
+  crashes `log_errors` writes a line for. One series without labels, `0` from
+  the start; not written with `log_errors = 0`
+  ([metrics](docs/metrics.md)).
+- **Grafana: a Business tab.** Inserts into the tables you choose (orders,
+  payments) as events: in the range, per minute, and against the same time a
+  week before; a funnel between two entrypoints; time waited, CPU time per
+  event, and a What to Fix First table that ranks entrypoints by the total time
+  their callers waited, with their failed share and share of the CPU. It needs
+  no new metric or setting ([Grafana dashboard](docs/grafana.md)).
+
+### Changed
+
+- **A runaway recursion on PHP 7 ends as a PHP fatal error** (`Maximum call
+  stack size reached`) instead of a segmentation fault, so it reaches the
+  error log and shutdown functions run. The same on PHP 8.1 and 8.2 with
+  `function_hook = execute`; later versions check it themselves. The limit is
+  15/16 of `ulimit -s`, over 30,000 calls deep at the usual 8 MB.
+- **Idle connection targets are recycled** once `max_targets` is over 90%
+  full, after `slot_idle_expiry`, as functions already were. Before, a burst of
+  one-off hosts filled the table until a restart, and every later target
+  counted as `target="other"`. There are never more than `max_targets`; a
+  target with an open connection keeps its series.
+- With every connection of the listener taken, a new one replaces the oldest
+  that has not sent its request: idle clients can't keep Prometheus out.
+
+### Fixed
+
+- **A worker could hang at 100% CPU** until `max_execution_time`, or for good
+  when that is 0: `memory_limit` reached inside a function the extension calls
+  itself (`curl_getinfo()` after a transfer, an error lookup after a failed
+  query). PHP 7, and PHP 8 with the `execute` hook.
+- **The listener could take minutes to start where the open files limit is
+  very high** (`ulimit -n` of a billion in some container runtimes), using a
+  whole CPU at every PHP start, commands included. The release builds for
+  older PHP versions tried every number; now only open files are closed.
+- With the function table full, every notice, warning and exception searched
+  all of it: 20 µs each, now 0.2 µs.
+- A worker that had seen over about 13,000 functions, library functions
+  included, built their names again at each call: up to 5.7 µs, now 0.3 µs. The
+  name cache grows to 65,536 entries, only where they are used.
+- A process killed at the exact moment it took a table slot left it locked, and
+  each search that met it waited 10 ms, until php-fpm was restarted. It is now
+  skipped at once and freed.
+- `query_fingerprint` (off by default) could show values: elements of
+  PostgreSQL arrays, dollar-quoted strings, and what follows a string that ends
+  in a backslash.
+
 ## 2.1.2
 
 A crash fix for PHP 7, a line in the logs when a PHP process crashes, and a

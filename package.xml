@@ -15,15 +15,15 @@
  </lead>
  <date>2026-12-28</date>
  <version>
-  <release>2.1.2</release>
-  <api>2.1.2</api>
+  <release>2.1.3</release>
+  <api>2.1.3</api>
  </version>
  <stability>
   <release>stable</release>
   <api>stable</api>
  </stability>
  <license uri="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</license>
- <notes>Fixes a crash (SIGSEGV) on PHP 7, and on PHP 8 with function_hook = execute: calls through __call and __callStatic, and calls of closures over built-in functions. A crashed PHP process is logged in one line (log_errors). Shared memory layout 15: restart php-fpm after upgrading. See CHANGELOG.md.</notes>
+ <notes>Fixes a worker that could hang at 100% CPU when memory_limit was reached inside the extension, and turns a runaway recursion on PHP 7 into a PHP error instead of a crash. The listener starts at once whatever the open files limit is, and full tables no longer slow requests down. New: php_process_crashes_total. See CHANGELOG.md.</notes>
  <contents>
   <dir name="/">
    <file name="config.m4" role="src"/>
@@ -197,6 +197,12 @@
     <file name="109-freed-functions-execute.phpt" role="test"/>
     <file name="110-builtin-closures-execute.phpt" role="test"/>
     <file name="111-log-crash.phpt" role="test"/>
+    <file name="112-deep-recursion-execute.phpt" role="test"/>
+    <file name="113-fatal-in-own-call.phpt" role="test"/>
+    <file name="114-crashes-total.phpt" role="test"/>
+    <file name="115-target-recycling.phpt" role="test"/>
+    <file name="116-idle-clients.phpt" role="test"/>
+    <file name="117-query-fingerprint-strings.phpt" role="test"/>
     <dir name="fixtures">
      <file name="keepalive.php" role="test"/>
      <dir name="vendor">
