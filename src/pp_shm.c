@@ -180,13 +180,15 @@ int pp_shm_create(void)
 static uint32_t fill(uint32_t idx, uint64_t h, const char *name, size_t len, uint8_t category, uint16_t kind)
 {
 	pp_slot *s = &pp_slots[idx];
+	/* first: a process killed before the last line leaves the slot CLAIMING,
+	 * and this says whose it was */
+	__atomic_store_n(&s->claimer, (uint32_t) getpid(), __ATOMIC_RELEASE);
 	s->hash = h;
 	s->name_len = (uint16_t) len;
 	memcpy(s->name, name, len);
 	s->name[len] = '\0';
 	s->category = category;
 	s->kind = kind;
-	s->claimer = (uint32_t) getpid();
 	__atomic_store_n(&s->state, PP_SLOT_READY, __ATOMIC_RELEASE);
 	return idx;
 }
@@ -199,7 +201,8 @@ static bool cas_state(pp_slot *s, uint32_t from, uint32_t to)
 /*
  * Find or create the named slot for a display name. Runs on a name-cache miss
  * only: normally once per function per process. Lock-free, so a worker killed
- * mid-claim cannot block anyone: its slot just stays CLAIMING and is skipped.
+ * mid-claim cannot block anyone: its slot stays CLAIMING and is skipped until
+ * the listener frees it.
  * Returns the hidden slot of the category when every named slot is taken.
  *
  * Open addressing: a name's slot is at or after its hash in the probe order,
@@ -256,10 +259,13 @@ uint32_t pp_shm_claim(const char *name, size_t len, uint8_t category, uint16_t w
 				st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE);
 			}
 			if (st == PP_SLOT_CLAIMING) {
-				/* another worker is writing this slot's name: wait up to 10 ms */
+				/* another worker is writing this slot's name: wait up to 10 ms,
+				 * unless it is gone */
+				uint32_t by = __atomic_load_n(&s->claimer, __ATOMIC_ACQUIRE);
+				bool gone = by && kill((pid_t) by, 0) != 0 && errno == ESRCH;
 				uint64_t until = pp_mono_ns() + 10000000u;
 				while ((st = __atomic_load_n(&s->state, __ATOMIC_ACQUIRE)) == PP_SLOT_CLAIMING
-						&& pp_mono_ns() < until) {
+						&& !gone && pp_mono_ns() < until) {
 #if defined(__x86_64__) || defined(__i386__)
 					__builtin_ia32_pause();
 #elif defined(__aarch64__)

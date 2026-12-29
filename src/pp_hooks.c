@@ -23,7 +23,14 @@
 #include <time.h>
 #include <stddef.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <unistd.h>
+#if defined(__linux__) && PHP_VERSION_ID < 80300
+#include <sys/auxv.h>
+#endif
+#if defined(ZTS) && PHP_VERSION_ID < 80300
+#include <pthread.h>
+#endif
 
 #if PHP_VERSION_ID >= 80000
 #include "zend_observer.h"
@@ -917,6 +924,7 @@ static void pp_end_fn(const zend_execute_data *ex, const zend_function *func, zv
 void pp_abort_all(void)
 {
 	PPG(bailing) = true; /* so outcome() reports every call as abort */
+	PPG(quiet) = false; /* it ends here too, in a call of the extension's own: pp_end_fn must pop the frames */
 	while (PPG(frames) && PPG(depth) > 0) {
 		pp_frame *top = &PPG(frames)[PPG(depth) - 1];
 		if (top->flags & PP_FR_DEAD) {
@@ -1110,6 +1118,56 @@ static zend_never_inline void execute_closure(zend_execute_data *ex, const zend_
 	release_function(&held);
 }
 
+#if PHP_VERSION_ID < 80300 /* later engines check it themselves (zend.max_allowed_stack_size) */
+/*
+ * Where this thread's C stack ends, for the check in pp_execute_ex. The last
+ * sixteenth is kept for what the deepest call still does: built-in functions,
+ * the error handler, destructors. Unknown (an unlimited stack, an unknown
+ * thread, not Linux): no check, reserve 0.
+ */
+static void stack_bounds(void)
+{
+	PPG(stack_reserve) = 0;
+#ifdef __linux__
+	uintptr_t here = (uintptr_t) __builtin_frame_address(0), lo = 0;
+	size_t size = 0;
+	struct rlimit rl;
+	/* the main thread's stack grows down to RLIMIT_STACK below its top page,
+	 * where the kernel puts the program's file name */
+	uintptr_t top = ((uintptr_t) getauxval(AT_EXECFN) + 4096) & ~(uintptr_t) 4095;
+	if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < top) {
+		size = (size_t) rl.rlim_cur;
+		lo = top - size;
+	}
+	if (!size || here < lo || here >= top) {
+		size = 0;
+#ifdef ZTS /* a thread's stack: libpthread is linked only into thread-safe builds */
+		pthread_attr_t attr;
+		void *addr;
+		if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+			if (pthread_attr_getstack(&attr, &addr, &size) == 0) {
+				lo = (uintptr_t) addr;
+			}
+			pthread_attr_destroy(&attr);
+		}
+		if (here < lo || here - lo >= size) {
+			size = 0;
+		}
+#endif
+	}
+	PPG(stack_lo) = lo;
+	PPG(stack_reserve) = size / 16;
+#endif
+}
+
+static zend_never_inline void stack_exhausted(void)
+{
+	PPG(stack_reserve) /= 2; /* the error's own calls run in the reserve; whole again at the next request */
+	zend_error(E_ERROR, "Maximum call stack size reached: with php_prometheus on this PHP version, "
+		"each nested call uses the C stack (ulimit -s). Infinite recursion?");
+}
+#endif
+
 /*
  * Every user function call (and each generator resume) when zend_execute_ex is
  * replaced: the compiler then emits ZEND_DO_FCALL, which calls through it,
@@ -1118,6 +1176,15 @@ static zend_never_inline void execute_closure(zend_execute_data *ex, const zend_
  */
 static void pp_execute_ex(zend_execute_data *ex)
 {
+#if PHP_VERSION_ID < 80300
+	/* each PHP call is C stack here: end a runaway recursion as a PHP error, as
+	 * memory_limit would without the wrapper, before the stack's end kills the
+	 * process. One comparison: true only inside the last part of this stack,
+	 * so a coroutine's own stack (Swoole) never matches. */
+	if (UNEXPECTED((uintptr_t) __builtin_frame_address(0) - PPG(stack_lo) < PPG(stack_reserve))) {
+		stack_exhausted();
+	}
+#endif
 	const zend_function *f = ex->func;
 	/* a generator function's own call only creates the Generator: its body
 	 * runs in the resumes, whose frames carry ZEND_CALL_GENERATOR (as on 8.x,
@@ -1285,6 +1352,11 @@ void pp_lazy_free(void *p, size_t size)
 /* Per-thread memory, allocated at the thread's first request, never per call. */
 int pp_thread_alloc(void)
 {
+#if PHP_VERSION_ID < 80300
+	if (pp_cfg.hook == PP_HOOK_EXECUTE) {
+		stack_bounds(); /* every request: the limit can change, and the whole reserve is back */
+	}
+#endif
 	if (PPG(frames)) {
 		return SUCCESS;
 	}

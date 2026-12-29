@@ -732,21 +732,20 @@ pp_centry *pp_resolve_slow(const zend_function *f, uint64_t key)
 	return &PPG(scratch);
 }
 
+#define PP_CACHE_MAX 65536 /* entries, 24 bytes each */
+
 /*
  * The name cache starts at 1024 entries and doubles once half full, up to
- * four entries per max_functions slot (at least 4096). Called only where no
- * caller holds an entry pointer (the start of a call's end), since every
- * entry moves. An entry that finds no room in its probe window is dropped:
- * it is resolved again at its next call.
+ * PP_CACHE_MAX: functions that are not observed (a framework's, a library's)
+ * take an entry too, so max_functions says nothing about how many there are.
+ * Called only where no caller holds an entry pointer (the start of a call's
+ * end), since every entry moves. An entry that finds no room in its probe
+ * window is dropped: it is resolved again at its next call.
  */
 void pp_cache_grow(void)
 {
-	uint32_t max = 4096;
-	while (max < pp_cfg.max_functions * 4) {
-		max <<= 1;
-	}
 	uint32_t old = PPG(cache_mask) + 1, size = old * 2;
-	if (size > max) {
+	if (size > PP_CACHE_MAX) {
 		PPG(cache_used) = 0; /* full size: stop checking */
 		return;
 	}

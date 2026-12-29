@@ -446,6 +446,17 @@ typedef struct {
 	uint8_t  query; /* PP_QK_*: a client operation, with queries on (the entry's spare byte) */
 } pp_centry;
 
+/* The slot of an error or exception in an entrypoint, by the hash of its name:
+ * without it every notice would search the shared table, all of it once full. */
+#define PP_ERR_CACHE    32
+#define PP_ERR_RETRY_NS UINT64_C(1000000000) /* no slot was free: look again after this long */
+typedef struct {
+	uint64_t hash;     /* 0: free */
+	uint64_t retry_ns; /* set when no slot was free */
+	uint32_t slot;
+	uint32_t gen;
+} pp_errc;
+
 #define PP_CE_EXCLUDED    1u
 #define PP_CE_DISPATCHER  2u  /* matches entrypoint_callers */
 #define PP_CE_PASSTHROUGH 4u  /* matches entrypoint_passthrough: skipped looking for the caller */
@@ -462,6 +473,8 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	pp_centry  scratch;     /* used when the cache is full */
 	uint32_t   rng;
 	uint32_t   calls_since_pid_check;
+	uintptr_t  stack_lo;    /* execute backend: the lowest address of this thread's C stack */
+	size_t     stack_reserve; /* ... and how close to it a call may start; 0: not checked */
 	bool       bailing;
 	bool       quiet;       /* the extension itself is calling PHP functions: observe nothing */
 	uint32_t   cdepth;      /* open connect calls, matched by frame like pp_frame */
@@ -494,6 +507,7 @@ ZEND_BEGIN_MODULE_GLOBALS(php_prometheus)
 	char      *fpbuf;       /* query_fingerprint: the statement being normalized */
 	uint64_t  *fpseen;      /* ... SQL string hash -> query_id, for SQL this thread has seen */
 	void      *altstack;    /* log_errors: the crash handler's stack */
+	pp_errc    errs[PP_ERR_CACHE]; /* entrypoint_errors, entrypoint_exceptions */
 ZEND_END_MODULE_GLOBALS(php_prometheus)
 
 ZEND_EXTERN_MODULE_GLOBALS(php_prometheus)

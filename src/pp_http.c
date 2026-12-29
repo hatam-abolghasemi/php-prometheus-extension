@@ -55,6 +55,29 @@ static void conn_close(conn_t *c)
 	}
 }
 
+/*
+ * Every connection is taken: the one to close for a new one, so idle clients
+ * can't keep Prometheus out. The oldest that has not sent its request within
+ * EVICT_READ_MS, else the oldest still reading its response after EVICT_WRITE_MS.
+ */
+static conn_t *evict(uint64_t now)
+{
+	conn_t *idle = NULL, *slow = NULL;
+	for (int i = 0; i < MAX_CONNS; i++) {
+		conn_t *c = &conns[i];
+		if (c->state == C_READ && now - c->opened >= EVICT_READ_MS && (!idle || c->opened < idle->opened)) {
+			idle = c;
+		} else if (c->state == C_WRITE && now - c->opened >= EVICT_WRITE_MS && (!slow || c->opened < slow->opened)) {
+			slow = c;
+		}
+	}
+	conn_t *c = idle ? idle : slow;
+	if (c) {
+		c->finished = false; /* not a finished scrape */
+	}
+	return c;
+}
+
 static void respond(conn_t *c, const char *status, const char *extra, const char *body)
 {
 	out_t o = {c->out, 0, OUT_CAP};
@@ -299,6 +322,47 @@ static int try_listen(void)
 	return -EADDRINUSE;
 }
 
+#ifdef __linux__
+#ifndef SYS_close_range
+# define SYS_close_range 436 /* the same on every architecture PHP runs on; older headers don't name it */
+#endif
+
+/* Before Linux 5.9: close the descriptors /proc/self/fd lists. Trying every
+ * number up to RLIMIT_NOFILE takes minutes where a container sets it to a
+ * billion. Raw syscalls: opendir() allocates. */
+static bool close_listed(void)
+{
+	struct entry { /* linux_dirent64 */
+		uint64_t ino;
+		int64_t  off;
+		uint16_t reclen;
+		uint8_t  type;
+		char     name[];
+	};
+	char buf[4096] __attribute__((aligned(8)));
+	int dir = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (dir < 0) {
+		return false;
+	}
+	long n;
+	while ((n = syscall(SYS_getdents64, dir, buf, sizeof(buf))) > 0) {
+		for (long at = 0; at < n; ) {
+			const struct entry *e = (const struct entry *) (buf + at);
+			int fd = 0;
+			for (const char *p = e->name; *p >= '0' && *p <= '9'; p++) {
+				fd = fd * 10 + (*p - '0');
+			}
+			if (fd > 3 && fd != dir) { /* "." and ".." are 0 */
+				close(fd);
+			}
+			at += e->reclen;
+		}
+	}
+	close(dir);
+	return n == 0;
+}
+#endif
+
 static void close_inherited(int keep)
 {
 	int devnull = open("/dev/null", O_RDWR);
@@ -313,8 +377,8 @@ static void close_inherited(int keep)
 		dup2(keep, 3);
 		close(keep);
 	}
-#if defined(SYS_close_range)
-	if (syscall(SYS_close_range, 4u, ~0u, 0u) == 0) {
+#ifdef __linux__
+	if (syscall(SYS_close_range, 4u, ~0u, 0u) == 0 || close_listed()) {
 		return;
 	}
 #endif
@@ -530,11 +594,15 @@ static void listener_main(int live_rd)
 						break;
 					}
 				}
-				if (!c) {
+				if (c) {
+					free_conns--;
+				} else if ((c = evict(now)) != NULL) {
+					conn_close(c);
+				} else {
 					close(fd); /* over the connection cap */
 					continue;
 				}
-				free_conns--;
+				c->opened = now;
 				c->fd = fd;
 				c->state = C_READ;
 				c->inlen = 0;

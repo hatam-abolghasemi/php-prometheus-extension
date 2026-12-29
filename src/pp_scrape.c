@@ -9,6 +9,9 @@
 
 #include "php_prometheus.h"
 
+#define CLAIM_MS         5000
+#define CLAIM_UNKNOWN_MS 60000
+
 seen_t  *pp_seen;
 uint64_t pp_last_scrape_ns;
 
@@ -162,8 +165,8 @@ static void fold(uint32_t i)
 	pp_slot *s = &pp_slots[i];
 	pp_slot *r = (s->kind & PP_KIND_ENTRY) ? &pp_slots[PP_EP_RETIRED]
 		: &pp_slots[PP_RETIRED_BASE + (s->category < PP_MAX_CATS ? s->category : 0)];
-	pp_slot drop; /* a caller pair or a query counts calls its function's slot has already counted */
-	if (s->kind & (PP_KIND_CALLER | PP_KIND_QUERY | PP_KIND_CLERR)) {
+	pp_slot drop; /* a caller pair or a query counts calls its function's slot has already counted, a target none */
+	if (s->kind & (PP_KIND_CALLER | PP_KIND_QUERY | PP_KIND_CLERR | PP_KIND_TARGET)) {
 		memset(&drop, 0, sizeof(drop));
 		r = &drop;
 	}
@@ -192,6 +195,7 @@ static void fold(uint32_t i)
 	s->name_len = 0;
 	s->name[0] = '\0';
 	s->kind = 0;
+	__atomic_store_n(&s->claimer, 0, __ATOMIC_RELAXED); /* before the next claim says whose it is */
 	memset(&pp_seen[i], 0, sizeof(pp_seen[i]));
 	__atomic_store_n(&s->state, PP_SLOT_TOMBSTONE, __ATOMIC_RELEASE);
 	pp_add(&pp_hdr->recycled_slots, 1);
@@ -206,6 +210,47 @@ static void fold(uint32_t i)
  * than a tenth of the named slots are free: a table with room keeps every
  * series.
  */
+/* an open connection's target slot: its process reads the target's name from it */
+static bool in_use(uint32_t slot)
+{
+	for (uint32_t i = 0; pp_opens && i < pp_hdr->max_open; i++) {
+		if (__atomic_load_n(&pp_opens[i].pid, __ATOMIC_ACQUIRE) && pp_opens[i].slot == slot) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+ * A slot whose claimer was killed before it published it: free it. The claim
+ * takes well under a millisecond, so only one still there CLAIM_MS later is
+ * looked at, and only a dead process's; one killed before it left its pid
+ * (claimer 0) is freed after a minute.
+ */
+static void free_stuck_claims(uint64_t now_ms)
+{
+	for (uint32_t i = PP_FIRST_NAMED; i < pp_hdr->nslots; i++) {
+		pp_slot *s = &pp_slots[i];
+		if (EXPECTED(__atomic_load_n(&s->state, __ATOMIC_ACQUIRE) != PP_SLOT_CLAIMING)) {
+			continue;
+		}
+		if (!pp_seen[i].retire_ms) {
+			pp_seen[i].retire_ms = now_ms;
+			continue;
+		}
+		uint64_t age = now_ms - pp_seen[i].retire_ms;
+		int32_t by = (int32_t) __atomic_load_n(&s->claimer, __ATOMIC_ACQUIRE);
+		if (by ? age < CLAIM_MS || kill(by, 0) == 0 || errno != ESRCH : age < CLAIM_UNKNOWN_MS) {
+			continue;
+		}
+		memset(&pp_seen[i], 0, sizeof(pp_seen[i]));
+		s->hash = 0;
+		s->name_len = 0;
+		__atomic_store_n(&s->claimer, 0, __ATOMIC_RELAXED);
+		__atomic_store_n(&s->state, PP_SLOT_TOMBSTONE, __ATOMIC_RELEASE);
+	}
+}
+
 /* one region of named slots: [lo, lo + n) */
 static void recycle_region(uint64_t now_ms, uint64_t expiry_ms, uint32_t lo, uint32_t n)
 {
@@ -230,6 +275,7 @@ static void recycle_region(uint64_t now_ms, uint64_t expiry_ms, uint32_t lo, uin
 		uint32_t expected = PP_SLOT_READY;
 		if (pp_seen[i].changed_ms && now_ms - pp_seen[i].changed_ms >= expiry_ms
 				&& !(s->kind & PP_KIND_EP_ERR) /* folding would add errors to a category's calls */
+				&& !((s->kind & PP_KIND_CONN) && in_use(i))
 				&& __atomic_compare_exchange_n(&s->state, &expected, PP_SLOT_RETIRING, false,
 					__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
 			__atomic_add_fetch(&s->gen, 1, __ATOMIC_RELAXED);
@@ -239,16 +285,24 @@ static void recycle_region(uint64_t now_ms, uint64_t expiry_ms, uint32_t lo, uin
 	}
 }
 
-/* functions and entrypoints each in their own region, each over 90% full */
+/* functions, entrypoints, targets and queries each in their own region, each over 90% full */
 static void recycle(uint64_t now_ms)
 {
 	uint64_t expiry_ms = (uint64_t) pp_hdr->slot_idle_expiry_s * 1000u;
-	if (!expiry_ms || !pp_seen) {
+	if (!pp_seen) {
+		return;
+	}
+	free_stuck_claims(now_ms);
+	if (!expiry_ms) {
 		return;
 	}
 	recycle_region(now_ms, expiry_ms, PP_FIRST_NAMED, pp_hdr->max_functions);
 	if (pp_hdr->max_entrypoints) {
 		recycle_region(now_ms, expiry_ms, PP_FIRST_NAMED + pp_hdr->max_functions, pp_hdr->max_entrypoints);
+	}
+	if (pp_hdr->max_targets) {
+		recycle_region(now_ms, expiry_ms, PP_FIRST_NAMED + pp_hdr->max_functions + pp_hdr->max_entrypoints,
+			pp_hdr->max_targets);
 	}
 	if (pp_hdr->max_queries) {
 		recycle_region(now_ms, expiry_ms, PP_FIRST_NAMED + pp_hdr->max_functions + pp_hdr->max_entrypoints
@@ -2019,6 +2073,14 @@ bool pp_scrape_step(conn_t *c, out_t *o)
 					o_str(o, "\n");
 				}
 			}
+			if (pp_cfg.log_errors) {
+				uint64_t n = 0;
+				for (uint32_t i = 0; i < PP_MAX_CRASHES; i++) {
+					n += __atomic_load_n(&pp_hdr->crashes[i].count, __ATOMIC_RELAXED);
+				}
+				o_simple(o, "php_process_crashes_total", "counter",
+					"PHP processes that died on SIGSEGV, SIGBUS, SIGFPE, SIGILL or SIGABRT.", n, false);
+			}
 			o_simple(o, "php_gc_runs_total", "counter", "Runs of the garbage collector's cycle collection.",
 				__atomic_load_n(&pp_hdr->gc_runs, __ATOMIC_RELAXED), false);
 			o_simple(o, "php_gc_collected_total", "counter", "Values freed by the cycle collector.",
@@ -2071,7 +2133,7 @@ bool pp_scrape_step(conn_t *c, out_t *o)
 			}
 			o_simple(o, "php_prometheus_recycled_slots_total", "counter",
 				"Named slots freed after php_prometheus.slot_idle_expiry seconds without a call, "
-				"while the table was over 90% full; their counts stay in the category totals.",
+				"while their table was over 90% full; functions' counts stay in the category totals.",
 				__atomic_load_n(&pp_hdr->recycled_slots, __ATOMIC_RELAXED), false);
 			o_simple(o, "php_prometheus_sampled_calls_total", "counter",
 				"Calls whose duration was measured.", c->sampled, false);

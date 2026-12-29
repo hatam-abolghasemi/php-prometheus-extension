@@ -17,6 +17,8 @@
 #define UNIT_MAX    (10 * 1024)  /* largest block one step writes: one function's histogram */
 #define READ_MS     5000
 #define WRITE_MS    10000
+#define EVICT_READ_MS  100   /* with every connection taken, a new one takes the place of one idle this long... */
+#define EVICT_WRITE_MS 30000 /* ...or of a response not read to its end in this long */
 #define MAX_ALIASES 64
 #define ANNOUNCE_MS 10000   /* the startup line waits this long (see listener_main) */
 #define RETRY_MS    1000    /* bind retries while the port is taken... */
@@ -78,7 +80,7 @@ typedef struct {
 typedef struct {
 	uint64_t calls;
 	uint64_t changed_ms;
-	uint64_t retire_ms; /* when the listener marked the slot RETIRING */
+	uint64_t retire_ms; /* when the listener marked the slot RETIRING, or first saw it CLAIMING */
 	uint32_t top;       /* function_metrics = top: TOP_* sets the slot belongs to, until it is recycled */
 } seen_t;
 
@@ -106,6 +108,7 @@ typedef struct {
 	int      fd;
 	int      state;
 	uint64_t deadline;
+	uint64_t opened;    /* when it was accepted */
 	char     in[IN_CAP];
 	size_t   inlen;
 	char     out[OUT_CAP];

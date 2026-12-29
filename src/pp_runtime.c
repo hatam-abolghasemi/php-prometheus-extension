@@ -59,6 +59,23 @@ size_t pp_entry_label(char *out, size_t room)
 	return el;
 }
 
+/* one more of an error named in the function table; not counted when that is full */
+static void count_named_error(const char *name, size_t len)
+{
+	uint64_t h = pp_fnv1a(name, len);
+	pp_errc *e = &PPG(errs)[pp_mix(h) % PP_ERR_CACHE];
+	if (e->hash != h || (e->retry_ns ? pp_mono_ns() >= e->retry_ns
+			: __atomic_load_n(&pp_slots[e->slot].gen, __ATOMIC_RELAXED) != e->gen)) {
+		e->slot = pp_shm_claim(name, len, 0, PP_KIND_EP_ERR);
+		e->gen = __atomic_load_n(&pp_slots[e->slot].gen, __ATOMIC_RELAXED);
+		e->retry_ns = e->slot < PP_FIRST_NAMED ? pp_mono_ns() + PP_ERR_RETRY_NS : 0;
+		e->hash = h;
+	}
+	if (!e->retry_ns) {
+		pp_add(&pp_slots[e->slot].calls[0], 1);
+	}
+}
+
 /* entrypoint_errors: the error's level in the entrypoint that raised it ("" outside any) */
 static void count_entry_error(int bit)
 {
@@ -67,10 +84,7 @@ static void count_entry_error(int bit)
 	memcpy(name, level_names[bit], len);
 	name[len++] = PP_LABEL_SEP;
 	len += pp_entry_label(name + len, PP_NAME_MAX - len);
-	uint32_t idx = pp_shm_claim(name, len, 0, PP_KIND_EP_ERR);
-	if (idx >= PP_FIRST_NAMED) { /* no room: counted in php_errors_total only */
-		pp_add(&pp_slots[idx].calls[0], 1);
-	}
+	count_named_error(name, len); /* no room: counted in php_errors_total only */
 }
 
 /*
@@ -122,10 +136,7 @@ void pp_count_entry_exception(uint32_t eslot)
 	}
 	memcpy(name + len, n, el);
 	len += el;
-	uint32_t idx = pp_shm_claim(name, len, 0, PP_KIND_EP_ERR);
-	if (idx >= PP_FIRST_NAMED) {
-		pp_add(&pp_slots[idx].calls[0], 1);
-	}
+	count_named_error(name, len);
 }
 
 /*

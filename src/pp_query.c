@@ -271,14 +271,51 @@ static void sql_shape(const char *s, size_t n, shape_t *q)
  * space and none around ( ) and before ,; a list of only ? collapses to (?),
  * and repeated rows "(?), (?)" to one. Double-quoted text is taken for a
  * string (MySQL), not an identifier, so no value ever reaches /metrics.
+ *
+ * quote: what a backslash before a quote means in a string, which depends on
+ * the database. *escaped: a string has one; *open: a string never ended.
  */
-static size_t normalize(const char *s, size_t n, char *out)
+enum { BS_ESCAPES, BS_PLAIN, BS_STOP /* unknown: nothing from that string on */ };
+
+/* the end of a dollar-quoted string ($$...$$, $tag$...$tag$) at i, or 0 */
+static size_t dollar_end(const char *s, size_t i, size_t n)
+{
+	size_t t = i + 1;
+	while (t < n && s[t] != '$' && ident_char((unsigned char) s[t])) {
+		t++;
+	}
+	if (t >= n || s[t] != '$' || (s[i + 1] >= '0' && s[i + 1] <= '9')) {
+		return 0;
+	}
+	size_t len = t + 1 - i;
+	for (size_t k = t + 1; k + len <= n; k++) {
+		if (!memcmp(s + k, s + i, len)) {
+			return k + len;
+		}
+	}
+	return n; /* it never ends: all of the rest is its text */
+}
+
+/* a [quoted name] (SQL Server) at i, not an array or a subscript (PostgreSQL) */
+static bool bracket_name(const char *s, size_t i, size_t n, char prev)
+{
+	if (ident_char((unsigned char) prev) || prev == ']' || prev == ')' || prev == '?' || i + 1 >= n
+			|| !ident_char((unsigned char) s[i + 1]) || (s[i + 1] >= '0' && s[i + 1] <= '9')) {
+		return false;
+	}
+	for (i++; i < n && s[i] != ']'; i++) {
+		if (s[i] == '\'' || s[i] == '"' || s[i] == '$') {
+			return false;
+		}
+	}
+	return i < n;
+}
+
+static size_t normalize_as(const char *s, size_t n, char *out, int quote, bool *escaped, bool *open)
 {
 	size_t o = 0;
 	bool space = false;
-	if (n > PP_FP_IN) {
-		n = PP_FP_IN;
-	}
+	*escaped = *open = false;
 #define EMIT(c) do { if (o < PP_FP_IN) { out[o++] = (c); } } while (0)
 	for (size_t i = 0; i < n; ) {
 		unsigned char c = (unsigned char) s[i];
@@ -296,18 +333,31 @@ static size_t normalize(const char *s, size_t n, char *out)
 		space = false;
 		char prev = o ? out[o - 1] : ' '; /* what the token follows: a number only after a non-word */
 		if (c == '\'' || c == '"') {           /* a string: '...', "...", with \ and doubled quotes */
+			bool ended = false;
 			for (i++; i < n; i++) {
-				if (s[i] == '\\') {
+				if (s[i] == '\\' && quote != BS_PLAIN) {
 					i++;
+					if (i < n && (unsigned char) s[i] == c) {
+						*escaped = true;
+						if (quote == BS_STOP) {
+							EMIT('?');
+							return o;
+						}
+					}
 				} else if ((unsigned char) s[i] == c) {
 					if (i + 1 < n && (unsigned char) s[i + 1] == c) {
 						i++;
 					} else {
+						ended = true;
 						break;
 					}
 				}
 			}
+			*open |= !ended;
 			i++;
+			EMIT('?');
+		} else if (c == '$' && !ident_char((unsigned char) prev) && dollar_end(s, i, n)) {
+			i = dollar_end(s, i, n);
 			EMIT('?');
 		} else if ((c >= '0' && c <= '9' && !ident_char((unsigned char) prev))
 				|| (c == '.' && i + 1 < n && s[i + 1] >= '0' && s[i + 1] <= '9' && !ident_char((unsigned char) prev))) {
@@ -323,7 +373,7 @@ static size_t normalize(const char *s, size_t n, char *out)
 				|| (c == '$' && i + 1 < n && s[i + 1] >= '0' && s[i + 1] <= '9')) {
 			i = word_end(s, i + 1, n);           /* :name, $1 */
 			EMIT('?');
-		} else if (c == '`' || c == '[') {       /* a quoted identifier: kept */
+		} else if (c == '`' || (c == '[' && bracket_name(s, i, n, prev))) { /* a quoted identifier: kept */
 			char close = c == '`' ? '`' : ']';
 			EMIT((char) c);
 			for (i++; i < n && s[i] != close; i++) {
@@ -346,6 +396,18 @@ static size_t normalize(const char *s, size_t n, char *out)
 				continue;
 			}
 			EMIT((char) c);
+			if (c == ']') {
+				/* "[?, ?, ?]" -> "[?]" */
+				size_t k = o - 1;
+				while (k > 0 && (out[k - 1] == '?' || out[k - 1] == ',' || out[k - 1] == ' ')) {
+					k--;
+				}
+				if (k > 0 && out[k - 1] == '[' && out[k] == '?') {
+					o = k;
+					EMIT('?');
+					EMIT(']');
+				}
+			}
 			if (c == ')') {
 				/* "(?, ?, ?)" -> "(?)" */
 				size_t k = o - 1, q = 0;
@@ -367,6 +429,30 @@ static size_t normalize(const char *s, size_t n, char *out)
 	}
 #undef EMIT
 	return o;
+}
+
+/*
+ * 'it\'s' is one string on MySQL, and 'C:\' is one on PostgreSQL and SQLite.
+ * Read the wrong way, a value would be taken for SQL. The reading that ends
+ * every string is the database's; when that doesn't tell, the text stops at
+ * the first such string.
+ */
+static size_t normalize(const char *s, size_t n, char *out)
+{
+	bool escaped, open, open_plain, unused;
+	const bool cut = n > PP_FP_IN;
+	if (cut) {
+		n = PP_FP_IN;
+	}
+	size_t o = normalize_as(s, n, out, BS_ESCAPES, &escaped, &open);
+	if (EXPECTED(!escaped)) {
+		return o;
+	}
+	o = normalize_as(s, n, out, BS_PLAIN, &unused, &open_plain);
+	if (!cut && open != open_plain) {
+		return open ? o : normalize_as(s, n, out, BS_ESCAPES, &unused, &open);
+	}
+	return normalize_as(s, n, out, BS_STOP, &unused, &open);
 }
 
 /* the store's entry for qid: claimed if new; NULL when the store is full */
